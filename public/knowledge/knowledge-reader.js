@@ -46,10 +46,17 @@
       if (!values.length) fragment.append(make('p', '当前范围没有匹配符号。', 'empty'));
       list.replaceChildren(fragment);
     }
+    function setMenu(open) {
+      document.body.classList.toggle('nav-open', open);
+      get('kbMenu').setAttribute('aria-expanded', String(open));
+      get('kbShell').inert = open;
+      if (open) get('kbCloseMenu').focus();
+      else if (window.matchMedia('(max-width: 760px)').matches) get('kbMenu').focus();
+    }
     function route(id = '', anchor = '') {
       const params = new URLSearchParams(); if (id) params.set('manual', id); if (anchor) params.set('anchor', anchor);
       const next = '#' + params.toString(); if (location.hash === next) renderRoute(); else location.hash = next;
-      document.body.classList.remove('nav-open');
+      if (document.body.classList.contains('nav-open')) setMenu(false);
     }
     function highlight(node, text, query) {
       const words = engine.tokens(query, true).sort((a, b) => b.length - a.length);
@@ -64,7 +71,9 @@
     function home() {
       current = ''; get('kbReading').hidden = true; get('kbResults').hidden = true; get('kbHome').hidden = false;
       get('kbBreadcrumb').textContent = '文档中心'; get('kbBack').hidden = true;
-      document.querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
+      get('kbSidebar').querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
+      get('kbHomeButton').setAttribute('aria-current', 'page');
+      window.scrollTo(0, 0);
     }
     async function copy(text, button) {
       let timer;
@@ -81,8 +90,18 @@
     function focusAnchor(article, anchor) {
       article.querySelectorAll('.anchor-focus').forEach(node => node.classList.remove('anchor-focus'));
       const target = anchor && document.getElementById(anchor);
-      if (target && article.contains(target)) { target.scrollIntoView({ block: 'start' }); target.classList.add('anchor-focus'); }
-      else window.scrollTo(0, 0);
+      let chapter = '';
+      if (target && article.contains(target)) {
+        target.scrollIntoView({ block: 'start' }); target.classList.add('anchor-focus');
+        for (const entry of manuals.get(current).toc) {
+          const heading = document.getElementById(entry.anchor);
+          if (heading && (heading === target || (heading.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING))) chapter = entry.anchor;
+        }
+      } else window.scrollTo(0, 0);
+      for (const button of document.querySelectorAll('#kbNavigation [data-kb-anchor], #kbArticleToc [data-kb-anchor]')) {
+        if (chapter && button.dataset.kbAnchor === chapter && button.dataset.kbOwner === current) button.setAttribute('aria-current', 'location');
+        else button.removeAttribute('aria-current');
+      }
     }
     async function read(manual, anchor, version) {
       current = manual.id; get('kbHome').hidden = true; get('kbResults').hidden = true; get('kbReading').hidden = false;
@@ -90,7 +109,13 @@
       get('kbManualTitle').textContent = manual.title;
       get('kbManualMeta').textContent = [book.model, manual.version ? '文档 ' + manual.version : '', manual.source.repository, manual.source.commit ? 'Git ' + manual.source.commit.slice(0, 8) + (manual.source.dirty ? ' · 含未提交内容' : '') : '未取得 Git 提交'].filter(Boolean).join('  ·  ');
       const article = get('kbArticle'), query = get('kbSearch').value.trim();
-      for (const button of document.querySelectorAll('[data-kb-manual]')) { if (button.dataset.kbManual === manual.id) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current'); }
+      get('kbHomeButton').removeAttribute('aria-current');
+      for (const button of get('kbNavigation').querySelectorAll('[data-kb-manual]')) {
+        if (button.dataset.kbManual === manual.id) {
+          if (anchor) button.removeAttribute('aria-current'); else button.setAttribute('aria-current', 'page');
+          button.closest('details').open = true;
+        } else button.removeAttribute('aria-current');
+      }
       if (renderedManual === manual.id && renderedQuery === query) { focusAnchor(article, anchor); return; }
       let body = manual.body;
       if (body === undefined) {
@@ -145,8 +170,8 @@
       }
       for (const table of [...content.querySelectorAll('table')]) { const wrapper = make('div', undefined, 'table-scroll'); table.before(wrapper); wrapper.append(table); }
       article.replaceChildren(content);
-      const toc = document.createDocumentFragment(); toc.append(make('span', '本手册', 'eyebrow'));
-      for (const entry of manual.toc) { const button = make('button', entry.title); button.type = 'button'; button.addEventListener('click', () => route(manual.id, entry.anchor)); toc.append(button); }
+      const toc = document.createDocumentFragment(); toc.append(make('span', '本页目录', 'eyebrow'));
+      for (const entry of manual.toc) toc.append(chapterButton(manual, entry));
       get('kbArticleToc').replaceChildren(toc); renderedManual = manual.id; renderedQuery = query;
       focusAnchor(article, anchor);
     }
@@ -160,7 +185,9 @@
       if (!query) { renderRoute(); return; }
       const start = performance.now(), manualId = get('kbScope').value, scope = filters();
       const matches = engine.search(records, book.index, query, manualId, 40, scope);
+      if (get('kbResults').hidden) window.scrollTo(0, 0);
       get('kbHome').hidden = true; get('kbReading').hidden = true; get('kbResults').hidden = false; get('kbBack').hidden = true;
+      get('kbSidebar').querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
       get('kbBreadcrumb').textContent = '文档中心 / 搜索';
       get('kbSearchTitle').textContent = '搜索“' + query + '”';
       function render(hits, mode) {
@@ -196,15 +223,30 @@
           if (searchJob === job) get('kbSearchMeta').append(' · 已显示关键词结果。' + error.message);
         }).finally(() => { if (searchJob === job) searchJob = undefined; });
     }
+    function chapterButton(manual, entry) {
+      const button = make('button', entry.title); button.type = 'button';
+      button.dataset.kbAnchor = entry.anchor; button.dataset.kbOwner = manual.id;
+      button.addEventListener('click', () => route(manual.id, entry.anchor));
+      return button;
+    }
     for (const manual of book.manuals) {
       const option = make('option', manual.title); option.value = manual.id; get('kbScope').append(option);
       const group = make('details', undefined, 'nav-group'); group.open = book.manuals.length === 1;
       const summary = make('summary', manual.title), overview = make('button', '手册概览', 'nav-overview'); overview.type = 'button'; overview.dataset.kbManual = manual.id;
       overview.addEventListener('click', () => route(manual.id)); group.append(summary, overview);
-      for (const entry of manual.toc) { const button = make('button', entry.title); button.type = 'button'; button.addEventListener('click', () => route(manual.id, entry.anchor)); group.append(button); }
+      for (const entry of manual.toc) group.append(chapterButton(manual, entry));
       get('kbNavigation').append(group);
       const card = make('button', undefined, 'manual-card'); card.type = 'button';
-      card.append(make('span', '功能手册', 'eyebrow'), make('strong', manual.title), make('p', manual.entries.length + ' 个章节 · ' + (manual.version || '随 SDK 发布')), make('span', '开始阅读 ↗', 'card-link'));
+      const icon = make('span', undefined, 'book-icon'), body = make('span', undefined, 'card-body');
+      const arrow = make('span', '→', 'card-arrow');
+      icon.setAttribute('aria-hidden', 'true'); arrow.setAttribute('aria-hidden', 'true');
+      body.append(make('strong', manual.title));
+      const topics = manual.toc.map(entry => entry.title.trim().replace(/\s+/g, ' '));
+      const preview = topics.filter(title => !/^(文档声明|关于文档|关于本文档|引言|概述|适用范围|适用型号|写作目的|目录)$/.test(title));
+      const sample = [...new Set(preview.length ? preview : topics)].slice(0, 3);
+      if (sample.length) body.append(make('span', sample.join(' · '), 'card-chapters'));
+      body.append(make('span', manual.entries.length + ' 个章节' + (manual.version ? ' · ' + manual.version : ''), 'card-meta'));
+      card.append(icon, body, arrow);
       card.addEventListener('click', () => route(manual.id)); get('kbManualCards').append(card);
     }
     function scheduleSearch() { cancelSearch(); clearTimeout(timer); clearTimeout(suggestionTimer); suggestionTimer = setTimeout(suggestions, 100); timer = setTimeout(results, 180); }
@@ -233,8 +275,19 @@
     get('kbSymbolQuery').addEventListener('compositionend', scheduleCatalog);
     get('kbSymbolQuery').addEventListener('input', event => { if (!event.isComposing) scheduleCatalog(); }); get('kbBack').addEventListener('click', () => results(!!lastSearch));
     get('kbHomeButton').addEventListener('click', () => { get('kbSearch').value = ''; hideSuggestions(); route(); });
-    get('kbMenu').addEventListener('click', () => document.body.classList.toggle('nav-open'));
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') document.body.classList.remove('nav-open'); if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); get('kbSearch').focus(); } });
+    get('kbMenu').addEventListener('click', () => setMenu(true));
+    get('kbCloseMenu').addEventListener('click', () => setMenu(false));
+    get('kbScrim').addEventListener('click', () => setMenu(false));
+    window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
+      if (document.body.classList.contains('nav-open')) setMenu(false);
+    });
+    document.addEventListener('keydown', event => {
+      const menuOpen = document.body.classList.contains('nav-open');
+      if (event.key === 'Escape' && menuOpen) setMenu(false);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); if (menuOpen) setMenu(false); get('kbSearch').focus();
+      }
+    });
     get('kbArticle').addEventListener('click', event => { const link = event.target.closest('a[href^="#"]'); if (link && current) { event.preventDefault(); route(current, link.getAttribute('href').slice(1)); } });
     window.addEventListener('hashchange', renderRoute); renderRoute();
     const warm = () => engine.prepare(records, book.index);
@@ -243,16 +296,186 @@
   function renderPage(book, { localSemantic = false } = {}) {
     const semanticOption = localSemantic ? '<label><input id="kbLocalSemantic" type="checkbox" checked> 本机语义检索</label>' : '';
     const css = `
-.search-area{position:relative;flex:1;min-width:180px;max-width:620px}.search-area .searchbox{max-width:none}.suggestions{position:absolute;top:calc(100% + 7px);left:0;right:0;border:1px solid #dbe6dd;border-radius:9px;padding:6px;background:#fff;box-shadow:0 10px 28px #193e2915;z-index:8}.suggestions button{display:block;width:100%;border:0;border-radius:5px;background:white;padding:9px 11px;text-align:left;overflow-wrap:anywhere;font:12px/1.6 Consolas,"Microsoft YaHei",monospace}.suggestions button:hover,.suggestions button[aria-selected=true]{background:#edf4ed;color:#126b55}.filterbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-10px 0 25px}.filterbar label{font-size:11px;color:#607064;display:flex;align-items:center;gap:7px}.filterbar select{max-width:190px;padding:5px 8px;font-size:11px}.catalog-toggle{margin-left:auto;border:1px solid #dfe8e1;border-radius:6px;padding:6px 12px;background:white;color:#246d56;font-size:12px}.symbol-panel{border:1px solid #dfe8e1;border-radius:10px;padding:20px;margin-bottom:28px;background:#f8faf7}.symbol-panel h2{margin:0 0 6px;font-size:18px}.symbol-panel p{font-size:11px;color:#607064}.symbol-panel input{width:100%;border:1px solid #dfe8e1;border-radius:6px;padding:9px 12px;background:white}.symbol-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:360px;overflow:auto;margin-top:14px}.symbol-item{background:white;border:1px solid #e1e9e2;border-radius:7px;padding:11px;text-align:left;overflow-wrap:anywhere}.symbol-item code{color:#1d6b50;font-size:12px}.symbol-item small{display:block;font-size:10px;color:#607064;margin-top:4px}
-
-*{box-sizing:border-box}body{margin:0;background:#fff;color:#243438;font:14px/1.7 Inter,"Segoe UI","Microsoft YaHei",sans-serif}button,input,select{font:inherit}button{cursor:pointer}button,a,input,select{outline-offset:4px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #15756f}button{color:inherit}a{color:#17766f}button[hidden],[hidden]{display:none!important}.sidebar{position:fixed;inset:0 auto 0 0;width:258px;background:#f6f8f7;border-right:1px solid #e3e9e6;display:flex;flex-direction:column;padding:29px 18px 20px;z-index:4}.brand{display:flex;gap:12px;align-items:center;padding:0 12px 24px}.brand-mark{display:grid;place-items:center;width:36px;height:36px;background:#146b62;border-radius:10px;color:#fff;font:bold 25px Georgia}.brand strong{font-size:16px;letter-spacing:.3px}.brand small{display:block;color:#65756f;font-size:11px;letter-spacing:1px}.nav-home{background:none;border:0;text-align:left;padding:11px 12px;border-radius:7px;font-weight:600}.nav-home:hover{background:#e8efec}.nav-label{padding:26px 12px 8px;color:#607064;font-size:10px;letter-spacing:1.6px}.navigation{overflow:auto;flex:1}.nav-group{margin:2px 0 11px}.nav-group summary{padding:8px 11px;font-weight:600;cursor:pointer}.nav-group button{display:block;width:100%;padding:6px 12px 6px 27px;border:0;background:none;text-align:left;font-size:12px;color:#586b63;overflow-wrap:anywhere;line-height:1.6}.nav-group button:hover,.nav-group button[aria-current]{background:#e5efea;color:#116358;border-radius:5px}.nav-group .nav-overview{font-weight:600}.sidebar-bottom{border-top:1px solid #dfe7e2;margin-top:20px;padding:17px 12px 0;color:#607064;font-size:11px}.offline-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#2c9a72;margin-right:6px}.shell{margin-left:258px}.topbar{position:sticky;top:0;z-index:3;background:rgba(255,255,255,.97);border-bottom:1px solid #e8eeeb;min-height:76px;display:flex;align-items:center;gap:14px;padding:17px 40px}.searchbox{display:flex;align-items:center;gap:12px;max-width:620px;width:100%;background:#f6f8f7;border:1px solid #e1e9e4;border-radius:9px;padding:9px 14px;color:#6c7b73}.searchbox svg{flex-shrink:0}.searchbox input{width:100%;background:none;border:0;color:#243438;outline:none}.searchbox:focus-within{border-color:#288579;box-shadow:0 0 0 3px #eaf3ef}.searchbox kbd{font-size:10px;white-space:nowrap;border:1px solid #dce5df;border-radius:4px;padding:0 4px;color:#607064}.scope{background:#fff;border:1px solid #e1e9e4;border-radius:7px;padding:8px;max-width:180px;font-size:12px}.model-pill{margin-left:auto;white-space:nowrap;font-size:11px;color:#176556;background:#edf5ef;border:1px solid #d9e8dc;border-radius:20px;padding:4px 11px}.menu-button{display:none;border:0;background:transparent;font-size:20px}.main{max-width:1370px;margin:auto;padding:27px 44px 60px}.breadcrumb{font-size:11px;color:#7a8780;margin-bottom:34px}.hero{padding:5px 0 35px}.eyebrow{font-size:10px;letter-spacing:1.6px;color:#607064;text-transform:uppercase}.hero h1{font-size:36px;line-height:1.3;letter-spacing:-1px;margin:13px 0 17px;font-weight:650;max-width:800px}.hero p{color:#68786e;max-width:640px;font-size:14px;line-height:1.9}.version-row{display:flex;gap:20px;flex-wrap:wrap;font-size:11px;color:#607064;margin-top:24px}.section-heading{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e9eeea;padding-top:23px;margin-bottom:17px}.section-heading h2{font-size:15px;font-weight:600;margin:0}.section-heading span{font-size:11px;color:#607064}.manual-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px}.manual-card{text-align:left;background:white;border:1px solid #dfe8e1;border-radius:12px;padding:25px 24px;min-height:190px;transition:transform .15s,border-color .15s,box-shadow .15s}.manual-card:hover{transform:translateY(-2px);border-color:#83ac94;box-shadow:0 7px 24px #1c4a2a09}.manual-card strong{display:block;font-size:20px;margin:13px 0 8px;line-height:1.4}.manual-card p{font-size:12px;color:#607064;margin:0 0 19px}.card-link{font-size:12px;color:#197264}.release-note{margin-top:34px;padding:18px 21px;background:#f6f8f4;border-radius:9px;color:#607064;font-size:12px}.release-note strong{color:#4c6656;margin-right:9px}.search-title{font-size:25px;margin:0 0 8px}.search-meta{font-size:12px;color:#607064;margin:0 0 25px}.search-result{display:block;width:100%;text-align:left;border:1px solid #e1e9e3;border-radius:10px;background:white;margin-bottom:13px;padding:22px 24px}.search-result:hover{border-color:#7aa98b;background:#fbfdfb}.search-result small{color:#607064;font-size:11px}.search-result strong{display:block;font-size:18px;margin:8px 0}.search-result p{margin:0;color:#68796d;font-size:13px;line-height:1.9}.result-link{display:block;margin-top:11px;color:#27745c;font-size:11px}mark{color:inherit;background:#e8f1cf;border-radius:2px;padding:0 1px}.empty{padding:40px 15px;color:#607064}.reading-header{border-bottom:1px solid #e8eee9;padding-bottom:24px;margin-bottom:28px}.reading-header h1{font-size:30px;line-height:1.4;margin:9px 0 13px}.reading-header p{font-size:11px;color:#607064;overflow-wrap:anywhere}.back-button{background:none;border:0;padding:0;color:#348068;font-size:12px;margin-bottom:14px}.reading-grid{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:35px}.article{min-width:0;font-size:14px;line-height:1.95;color:#2f3d34}.article h2{font-size:23px;font-weight:600;border-bottom:1px solid #e3ebe4;margin:37px 0 19px;padding:0 0 10px;line-height:1.6}.article h2:first-child{margin-top:0}.article h3{font-size:18px;margin-top:28px}.article [id]{scroll-margin-top:100px}.article pre,.article .code-block{font:12px/1.8 Consolas,"Noto Sans Mono CJK SC",monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;border:1px solid #e3e9e2;border-radius:7px;padding:15px 17px;color:#314b3a}.article code{font:12px Consolas,monospace;color:#24634d;overflow-wrap:anywhere}.article table{border-collapse:collapse;width:100%;font-size:13px}.article td,.article th{border:1px solid #dfe7df;padding:9px 12px;vertical-align:top;overflow-wrap:anywhere}.article th,.article thead td{background:#f2f6f1;font-weight:600}.article .table-scroll{overflow-x:auto;margin:18px 0}.article img{max-width:100%;height:auto}.article .dita-note{background:#f3f7f2;border-left:3px solid #8aa688;padding:13px 17px;margin:19px 0;border-radius:0 6px 6px 0}.article .note-label{display:block;font-weight:600;margin-bottom:5px}.article .note-body>:first-child{margin-top:0}.article .note-body>:last-child{margin-bottom:0}.article .export-footnotes{border-top:1px solid #dae4d9;margin-top:40px;font-size:12px}.article .export-footnotes li{padding:10px 8px;margin:8px 0}.article .fn-ref{font-size:10px}.article .footnote-backlink{display:inline-block;font-size:11px;margin-top:7px}.article hr{border:0;border-top:1px solid #edf1ec;margin:30px 0}.article-toc{position:sticky;top:110px;align-self:start;border-left:1px solid #e5ece5;padding-left:17px;max-height:70vh;overflow:auto}.article-toc button{display:block;width:100%;border:0;background:none;text-align:left;color:#607064;font-size:11px;line-height:1.6;padding:6px 0;overflow-wrap:anywhere}.article-toc button:hover{color:#1b6b4b}.article-toc .eyebrow{display:block;margin-bottom:8px}.code-frame{position:relative}.code-frame pre{padding-top:35px}.code-copy{position:absolute;right:9px;top:8px;background:#fff;border:1px solid #dde7dd;border-radius:5px;color:#607064;font-size:10px;padding:2px 7px}.anchor-focus{animation:glow 1.6s ease-out}@keyframes glow{from{background:#eef6d8}to{background:transparent}}.page-footer{margin-top:40px;border-top:1px solid #e8eee7;padding-top:20px;color:#607064;font-size:10px;display:flex;gap:20px;justify-content:space-between} @media(max-width:1150px){.reading-grid{grid-template-columns:minmax(0,1fr)}.article-toc{display:none}.topbar{padding:17px 25px}.main{padding:25px 30px}.searchbox kbd{display:none}}@media(max-width:760px){.sidebar{transform:translateX(-100%);box-shadow:8px 0 30px #18371c10;transition:transform .15s}.nav-open .sidebar{transform:translateX(0)}.shell{margin-left:0}.menu-button{display:block}.topbar{padding:13px 15px;gap:8px;flex-wrap:wrap}.searchbox{flex:1;min-width:170px}.scope{max-width:130px}.model-pill{display:none}.main{padding:22px 21px}.hero h1{font-size:28px}.manual-grid{grid-template-columns:1fr}.breadcrumb{margin-bottom:24px}.page-footer{flex-wrap:wrap}}`;
+:root {
+  color-scheme: light;
+  --ink: #182f36; --muted: #526870; --accent: #086b62; --line: #d5e1df;
+  --canvas: #f7f9f8; --tint: #e0efea; --sidebar: 238px;
+  --sans: "Barlow", "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --mono: "IBM Plex Mono", Consolas, monospace;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; color: var(--ink); background: var(--canvas); font: 15px/1.65 var(--sans) }
+button, input, select { color: inherit; font: inherit }
+button, summary, select { cursor: pointer }
+button { border: 0; background: transparent }
+a { color: var(--accent) }
+:focus-visible { outline: 3px solid #138376; outline-offset: 3px }
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; z-index: 5; width: var(--sidebar); display: flex;
+  flex-direction: column; padding: 0 16px 18px; border-right: 1px solid var(--line); background: #fff;
+}
+.brand { display: flex; align-items: center; gap: 11px; padding: 24px 4px 30px }
+.brand strong { display: block; font-size: 17px; line-height: 1.35 }
+.brand .menu-button { margin-left: auto }
+.brand small { display: block; color: var(--muted); font: 11px/1.7 var(--mono); overflow-wrap: anywhere }
+.brand-mark { position: relative; flex: none; width: 36px; height: 36px; border-radius: 9px; background: #0d5754 }
+.brand-mark::before, .brand-mark::after { content: ""; position: absolute; top: 10px; width: 9px; height: 15px; border: 1.5px solid #bef2dc }
+.brand-mark::before { left: 7px; transform: skewY(15deg) } .brand-mark::after { right: 7px; transform: skewY(-15deg) }
+.nav-home { display: flex; align-items: center; gap: 10px; border-radius: 7px; padding: 10px 12px; text-align: left; font-weight: 650 }
+.nav-home[aria-current], .nav-home:hover { background: var(--tint); color: #10594f }
+.nav-label, .sidebar-bottom { color: var(--muted); font-size: 12px }
+.nav-label { margin: 27px 12px 8px }
+.navigation { min-height: 0; flex: 1; overflow: auto }
+.nav-group { padding: 3px 0 }
+.nav-group summary { position: relative; list-style: none; padding: 9px 24px 9px 12px; font-size: 14px; overflow-wrap: anywhere }
+.nav-group summary::-webkit-details-marker { display: none }
+.nav-group summary::after { content: ""; position: absolute; right: 10px; top: 17px; width: 6px; height: 6px; border: solid #728783; border-width: 1px 1px 0 0; transform: rotate(45deg) }
+.nav-group[open] summary::after { transform: rotate(135deg) }
+.nav-group[open] summary { font-weight: 650 }
+.nav-group button, .article-toc button { display: block; width: 100%; text-align: left; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere }
+.nav-group button { padding: 7px 10px 7px 23px; font-size: 13px; border-radius: 4px }
+.nav-group button:hover, .nav-group button[aria-current], .article-toc button[aria-current] { color: var(--accent); background: var(--tint) }
+.sidebar-bottom { border-top: 1px solid var(--line); padding: 15px 8px 0 }
+.offline-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #308263; margin-right: 8px }
+.shell { margin-left: var(--sidebar) }
+.topbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 14px; padding: 13px clamp(20px,3vw,50px); min-height: 66px; background: #fff; border-bottom: 1px solid var(--line) }
+.search-area { position: relative; flex: 1; min-width: 0; max-width: 680px }
+.searchbox { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; background: #f5f8f7; color: var(--muted) }
+.searchbox svg { flex-shrink: 0 }
+.searchbox input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 14px }
+.searchbox:focus-within { outline: 2px solid var(--accent); outline-offset: 1px }
+.searchbox kbd { white-space: nowrap; font: 11px var(--mono); padding: 3px 5px; border: 1px solid var(--line); border-radius: 3px; background: #fff }
+.suggestions { position: absolute; top: calc(100% + 5px); left: 0; right: 0; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 6px 20px #203c3418 }
+.suggestions button { display: block; width: 100%; padding: 9px; text-align: left; font: 13px/1.45 var(--mono); overflow-wrap: anywhere }
+.suggestions button:hover, .suggestions button[aria-selected=true] { color: var(--accent); background: var(--tint) }
+.scope { min-width: 0; max-width: 160px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: white; font-size: 12px }
+.topbar > .scope { padding: 8px; max-width: 20% }
+.catalog-toggle { margin-left: auto; color: #205c54; font-size: 13px; font-weight: 650; white-space: nowrap }
+.catalog-toggle[aria-expanded=true], .catalog-toggle:hover { text-decoration: underline; text-underline-offset: 4px }
+.menu-button, .nav-scrim { display: none }
+.main { max-width: 1480px; margin: 0 auto; padding: 0 clamp(20px,3vw,50px) 26px }
+.context-bar { display: flex; gap: 12px 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 16px 0 }
+.breadcrumb { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.filterbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center }
+.filterbar label { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); font-size: 12px }
+.filterbar input { accent-color: var(--accent) }
+.symbol-panel { margin: 0 0 18px; padding: 20px; background: #fff; border: 1px solid var(--line); border-radius: 10px }
+.symbol-panel h2 { margin: 0; font-size: 20px }
+.symbol-panel p, .empty { color: var(--muted) }
+.symbol-panel input { width: 100%; border: 1px solid var(--line); border-radius: 5px; padding: 8px 12px }
+.symbol-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 6px; max-height: 350px; overflow: auto }
+.symbol-item { text-align: left; padding: 9px; border: 1px solid var(--line); border-radius: 5px; overflow-wrap: anywhere }
+.symbol-item code { color: var(--accent) } .symbol-item small { display: block; color: var(--muted) }
+.hero { position: relative; isolation: isolate; overflow: hidden; border-radius: 14px; padding: clamp(24px,3vw,45px); color: #f4faf6; background: linear-gradient(110deg,#102d35 0%,#123e44 62%,#185456 100%) }
+.hero::before { content: ""; position: absolute; inset: 0 0 0 36%; z-index: -1; opacity: .45; background-image: linear-gradient(#91d7c521 1px,transparent 1px),linear-gradient(90deg,#91d7c521 1px,transparent 1px); background-size: 25px 25px; mask-image: linear-gradient(90deg,transparent,#000 35%) }
+.hero-copy { width: 67%; position: relative }
+.hero-model { color: #bce8d7; font: 600 13px/1.6 var(--mono); overflow-wrap: anywhere }
+.hero h1 { margin: 8px 0 24px; font-size: clamp(34px,4.1vw,58px); letter-spacing: -.04em; line-height: 1.14; overflow-wrap: anywhere }
+.version-row { display: flex; flex-wrap: wrap; gap: 6px 0; align-items: center; color: #d5e8e5; font-size: 13px }
+.version-row span { padding: 0 13px; border-left: 1px solid #698a87 }
+.version-row span:first-child { padding-left: 0; border: 0 }
+.plates { position: absolute; z-index: -1; right: 3%; top: 50%; width: 32%; height: 180px; transform: translateY(-50%); pointer-events: none }
+.plates i { position: absolute; display: block; left: 22%; top: 16%; width: 55%; height: 56%; transform: rotate(-30deg) skewX(28deg) scaleY(.85); border: 1px solid #9bd5c4; border-radius: 6px; background: #15494c; box-shadow: 0 5px 0 #183e42,0 6px 0 #689c90 }
+.plates i:nth-child(1) { margin-top: 32px; opacity: .58 }
+.plates i:nth-child(2) { margin-top: 16px; opacity: .85 }
+.plates i:last-child { background: repeating-linear-gradient(0deg,transparent 0 10px,#96d3bf20 10px 11px),repeating-linear-gradient(90deg,transparent 0 10px,#96d3bf20 10px 11px),#28615e }
+.plates i:last-child::after { content: ""; position: absolute; inset: 24% 27%; border: 1px solid #b1ddc6; outline: 1px dashed #94c9af; outline-offset: 6px; background: #346c66 }
+.section-heading { margin: 25px 0 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px }
+.section-heading h2 { margin: 0; font-size: 21px; letter-spacing: -.03em }
+.manual-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.manual-card { --book: #23655f; --cover: #deeee6; display: grid; grid-template-columns: 43px minmax(0,1fr) auto; gap: 13px; align-items: start; padding: 21px 18px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: white; transition: border-color .15s,box-shadow .15s }
+.manual-card:nth-child(4n+2) { --book: #315a83; --cover: #e4ecf6 }
+.manual-card:nth-child(4n+3) { --book: #98632b; --cover: #f6ecd9 }
+.manual-card:nth-child(4n) { --book: #675688; --cover: #eee9f6 }
+.manual-card:hover, .search-result:hover { border-color: #84aba4; box-shadow: 0 3px 12px #153d3210 }
+.book-icon { display: grid; place-items: center; width: 43px; height: 47px; border-radius: 7px; background: var(--cover); color: var(--book) }
+.book-icon::before { content: ""; width: 18px; height: 23px; border: 1.5px solid currentColor; border-radius: 2px 3px 3px 2px; background: linear-gradient(90deg,transparent 3px,currentColor 3px 4px,transparent 4px),linear-gradient(currentColor,currentColor) 8px 6px/7px 1px no-repeat,linear-gradient(currentColor,currentColor) 8px 10px/5px 1px no-repeat }
+.card-body { min-width: 0 } .manual-card strong { display: block; font-size: clamp(16px,1.4vw,20px); line-height: 1.45; overflow-wrap: anywhere }
+.card-chapters, .card-meta { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.card-chapters { margin-top: 5px }
+.card-meta { margin-top: 13px; font-variant-numeric: tabular-nums }
+.card-arrow { color: var(--book); font-size: 19px; line-height: 1.45 }
+.search-title, .reading-header h1 { margin: 4px 0 7px; font-size: clamp(25px,3vw,38px); line-height: 1.3; letter-spacing: -.035em; overflow-wrap: anywhere }
+.search-meta, .reading-header p { font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
+.search-result { display: block; text-align: left; width: 100%; margin: 10px 0; border: 1px solid var(--line); border-radius: 9px; background: white; padding: 17px 22px }
+.search-result small { color: var(--muted); font-size: 12px }
+.search-result strong { display: block; margin: 4px 0; font-size: 19px }
+.search-result p { margin: 0; color: #354e55; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere }
+.result-link, .back-button { color: var(--accent); font-size: 13px }
+.result-link { display: block; margin-top: 9px }
+mark { color: #27392e; background: #fde8a8; border-radius: 2px }
+.reading-header { margin-bottom: 20px; padding: 3px 0 15px; border-bottom: 1px solid var(--line) }
+.reading-header p { margin: 5px 0 0 }
+.back-button { padding: 3px 0 10px }
+.reading-grid { display: grid; grid-template-columns: minmax(0,1fr) 178px; gap: clamp(16px,2vw,32px); align-items: start }
+.article { min-width: 0; padding: clamp(16px,2.6vw,40px); background: #fff; border: 1px solid var(--line); border-radius: 10px; color: #293e43; font-size: 15px; line-height: 1.88; overflow-wrap: anywhere }
+.article h2,.article h3,.article h4 { color: var(--ink); line-height: 1.45; text-wrap: pretty }
+.article h2 { border-bottom: 1px solid var(--line); font-size: 23px; padding-bottom: 8px; margin: 30px 0 12px }
+.article h2:first-child { margin-top: 0 } .article h3 { font-size: 19px; margin: 24px 0 8px }
+.article [id] { scroll-margin-top: 86px !important }
+.article img { max-width: 100%; height: auto }
+.article pre,.article .code-block { margin: 16px 0; border: 1px solid #d4e2df; border-radius: 6px; background: #f1f6f5; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--mono) }
+.article code { color: #185c53; font: 13px/1.65 var(--mono) }
+.code-frame { position: relative } .article .code-frame pre { padding-top: 38px }
+.code-copy { position: absolute; right: 8px; top: 7px; border: 1px solid var(--line); border-radius: 4px; background: white; padding: 2px 8px; font-size: 12px }
+.table-scroll { overflow-x: auto; margin: 16px 0; max-width: 100% }
+.article table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6 }
+.article th,.article td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top }
+.article thead td,.article th { color: #254d46; background: #e7f0ec; font-weight: 650 }
+.article tbody tr:nth-child(even) { background: #f8faf9 }
+.article .dita-note { padding: 12px 16px; border-left: 3px solid #478c79; background: #edf5f1; margin: 18px 0 }
+.article .note-label { display: block; font-weight: 650 }
+.article .note-body > :first-child { margin-top: 0 } .article .note-body > :last-child { margin-bottom: 0 }
+.article .oxy-insert { color: #176147; text-decoration: underline } .article .oxy-delete { color: #963f36; text-decoration: line-through }
+.article hr,.article .export-footnotes { border: 0; border-top: 1px solid var(--line); margin-top: 28px }
+.article .export-footnotes { font-size: 13px } .article .fn-ref { font-size: .8em }
+.article .export-footnotes li { margin: 8px 0; padding: 6px 4px } .article .footnote-backlink { display: inline-block; margin-top: 5px }
+.article-toc { position: sticky; top: 85px; padding-left: 12px; border-left: 1px solid var(--line); max-height: calc(100vh - 105px); overflow: auto }
+.article-toc .eyebrow { display: block; font-size: 13px; font-weight: 650; margin-bottom: 8px }
+.article-toc button { border-radius: 4px; font-size: 12px; padding: 5px 7px }
+.article-toc button:hover { color: var(--accent) }
+.anchor-focus { animation: anchor-flash 1.6s ease-out }
+@keyframes anchor-flash { from { background-color: #ffecad } }
+.page-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 30px; padding: 15px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px }
+@media (max-width: 1150px) {
+  :root { --sidebar: 210px }
+  .reading-grid { grid-template-columns: minmax(0,1fr) }
+  .article-toc { display: none }
+  .manual-card { gap: 9px; padding: 16px 12px }
+}
+@media (max-width: 760px) {
+  .sidebar { transform: translateX(-100%); visibility: hidden; width: min(300px,84vw) }
+  .nav-open .sidebar { transform: none; visibility: visible }
+  .nav-open .nav-scrim { display: block; position: fixed; inset: 0; background: #132d3680; z-index: 4 }
+  .menu-button { display: inline-grid; place-items: center; min-width: 36px; height: 38px; font-size: 20px }
+  .shell { margin: 0 } .topbar { gap: 5px; padding: 9px 12px; min-height: 58px }
+  .topbar > .scope { max-width: 25% } .searchbox { gap: 5px; padding: 7px } .searchbox kbd { display: none }
+  .catalog-toggle { font-size: 12px } .main { padding: 0 14px 20px }
+  .context-bar { padding: 10px 0; gap: 6px 12px } .filterbar { gap: 5px 9px }
+  .manual-grid { grid-template-columns: minmax(0,1fr) } .manual-card { padding: 16px; gap: 12px }
+  .hero { padding: 24px 20px } .hero-copy { width: 76% } .hero h1 { margin: 6px 0 17px }
+  .plates { right: -9%; opacity: .6; height: 100px } .section-heading { margin-top: 20px }
+  .article { padding: 15px } .article [id] { scroll-margin-top: 70px !important }
+}
+@media (max-width: 420px) {
+  .topbar { flex-wrap: wrap } .search-area { min-width: 130px } .topbar > .scope { max-width: 87px }
+  .catalog-toggle { font-size: 11px; padding-inline: 2px } .breadcrumb { display: none }
+  .version-row span { padding-inline: 8px } .hero-copy { width: 82% }
+}
+@media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; transition: none !important } }
+`;
     const json = JSON.stringify(book).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     const count = book.manuals.reduce((sum, manual) => sum + manual.entries.length, 0);
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';${localSemantic ? " connect-src 'self';" : ''} base-uri 'none'; form-action 'none'"><title>${escape(book.title)}</title><style>${css}</style></head><body>
-<aside class="sidebar"><div class="brand"><span class="brand-mark">m.</span><div><strong>开发者文档</strong><small>MODULE DOCUMENTATION</small></div></div><button id="kbHomeButton" class="nav-home" type="button">⌂ &nbsp; 文档中心</button><div class="nav-label">功能与手册</div><nav id="kbNavigation" class="navigation" aria-label="功能手册目录"></nav><div class="sidebar-bottom"><span class="offline-dot"></span>离线可用 · 无需连接服务器<br>${escape(book.model)} / SDK ${escape(book.sdkVersion)}</div></aside>
-<div class="shell"><header class="topbar"><button id="kbMenu" class="menu-button" type="button" aria-label="打开或关闭文档目录">☰</button><div class="search-area"><label class="searchbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 5 5" stroke="currentColor" stroke-width="1.5"/></svg><input id="kbSearch" type="search" maxlength="200" aria-label="搜索知识库" placeholder="搜索命令、参数或使用方法…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="kbSuggestions" aria-expanded="false"><kbd>Ctrl K</kbd></label><div id="kbSuggestions" class="suggestions" role="listbox" aria-label="搜索建议" hidden></div></div><select id="kbScope" class="scope" aria-label="搜索范围"><option value="">全部手册</option></select><span class="model-pill">${escape(book.model)}</span></header>
-<main class="main"><div id="kbBreadcrumb" class="breadcrumb">文档中心</div><div class="filterbar">${semanticOption}<label>开发方式<select id="kbMode" class="scope"><option value="">全部方式</option><option value="AT">AT 命令</option><option value="OC">OpenCPU</option><option value="other">通用</option></select></label><label>功能模块<select id="kbModule" class="scope"><option value="">全部模块</option></select></label><button id="kbCatalogToggle" class="catalog-toggle" type="button" aria-expanded="false" aria-controls="kbSymbols">命令 / API 索引</button></div><section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>正式定义优先定位；未确认定义的符号显示原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section><section id="kbHome"><div class="hero"><span class="eyebrow">DEVELOPER KNOWLEDGE BASE</span><h1>${escape(book.title)}</h1><p>从接口说明到使用示例，快速找到开发所需的内容。手册按本次发布配置筛选，搜索与阅读使用同一份发布内容。</p><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 份功能手册</span><span>${count} 个可检索章节</span></div></div><div class="section-heading"><h2>浏览功能手册</h2><span>按功能组织，随版本交付</span></div><div id="kbManualCards" class="manual-grid"></div><div class="release-note"><strong>关于此版本</strong>内容固定于本次发布快照。可搜索完整 AT 命令、参数名和中文关键词，结果可直接定位原文。</div></section>
-<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><span class="eyebrow">FUNCTION MANUAL</span><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>由 DITA 文档工作台生成 · ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
+<aside id="kbSidebar" class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><strong>开发者文档</strong><small>${escape(book.model)}</small></div><button id="kbCloseMenu" class="menu-button" type="button" aria-label="关闭目录">×</button></div>
+<button id="kbHomeButton" class="nav-home" type="button"><span aria-hidden="true">⌂</span> 文档中心</button><div class="nav-label">手册目录</div><nav id="kbNavigation" class="navigation" aria-label="功能手册目录"></nav><div class="sidebar-bottom"><span class="offline-dot"></span>离线知识库</div></aside>
+<button id="kbScrim" class="nav-scrim" type="button" tabindex="-1" aria-label="关闭目录"></button>
+<div class="shell" id="kbShell"><header class="topbar"><button id="kbMenu" class="menu-button" type="button" aria-controls="kbSidebar" aria-expanded="false" aria-label="打开文档目录">☰</button><div class="search-area"><label class="searchbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 5 5" stroke="currentColor" stroke-width="1.5"/></svg><input id="kbSearch" type="search" maxlength="200" aria-label="搜索知识库" placeholder="搜索命令、参数或使用方法…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="kbSuggestions" aria-expanded="false"><kbd>Ctrl K</kbd></label><div id="kbSuggestions" class="suggestions" role="listbox" aria-label="搜索建议" hidden></div></div><select id="kbScope" class="scope" aria-label="搜索范围"><option value="">全部手册</option></select><button id="kbCatalogToggle" class="catalog-toggle" type="button" aria-expanded="false" aria-controls="kbSymbols">命令 / API 索引</button></header>
+<main class="main"><div class="context-bar"><div id="kbBreadcrumb" class="breadcrumb">文档中心</div><div class="filterbar">${semanticOption}<label>开发方式<select id="kbMode" class="scope"><option value="">全部方式</option><option value="AT">AT 命令</option><option value="OC">OpenCPU</option><option value="other">通用</option></select></label><label>功能模块<select id="kbModule" class="scope"><option value="">全部模块</option></select></label></div></div>
+<section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>优先定位到定义，其余符号可查看原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section>
+<section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div></section>
+<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
 <script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()});</script></body></html>`;
   }
   const api = { renderPage };
