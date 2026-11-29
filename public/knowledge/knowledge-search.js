@@ -13,6 +13,20 @@
     function tokens(text, _question = false) {
       return [...new Set(sdk.normalize(text).match(/at\+[a-z0-9_]+|[a-z0-9_]+|[\u3400-\u9fff]{1,2}/g) || [])];
     }
+    /** Literal source terms, in priority order, for revealing a selected result. @param {string} query */
+    function highlightTerms(query) {
+      const raw = sdk.normalize(query);
+      if (!raw) return [];
+      const terms = new Set([raw]);
+      for (const [alias, term] of Object.entries(profile.technicalAliases)) {
+        if (raw.includes(alias) || raw === term) { terms.add(term); terms.add(alias); }
+      }
+      for (const [alias, replacement] of Object.entries(profile.synonyms)) {
+        if (raw.includes(sdk.normalize(alias))) for (const term of sdk.normalize(replacement).split(/\s+/)) terms.add(term);
+      }
+      for (const word of tokens(raw)) if (word.length > 1) terms.add(word);
+      return [...terms];
+    }
     /** @param {import('./knowledge-contracts').SearchRecord} record */
     function metadata(record) {
       const symbols = [...new Set([...(record.symbols || []), ...(record.title + ' ' + record.text).match(/AT\+[A-Z0-9_]+|\b[A-Za-z_][A-Za-z0-9_]*_[A-Za-z0-9_]*/gi) || []])];
@@ -65,7 +79,7 @@
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index */
     function prepare(records, index) { engine(records, index); }
-    return { tokens, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
+    return { tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
   }
   function runtimeSource() { return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ')'; }
   const api = { createSearchEngine, runtimeSource };

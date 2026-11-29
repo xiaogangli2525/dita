@@ -57,7 +57,7 @@ test('reader retains anchor DOM, defers IME searches and ignores stale lazy manu
   await page.locator('#kbResultList .search-result').first().waitFor();
   await page.locator('#kbResultList .search-result').first().click();
   await page.locator('#kbArticle mark').first().waitFor();
-  assert.equal(await page.evaluate(() => window.savedPre === document.querySelector('#kbArticle pre')), false);
+  assert.equal(await page.evaluate(() => window.savedPre === document.querySelector('#kbArticle pre')), true);
   const lazy = structuredClone(book); lazy.manuals.forEach(manual => delete manual.body);
   const requests = [], waiting = [];
   await page.route('http://reader.test/**', async route => {
@@ -92,6 +92,46 @@ test('reader retains anchor DOM, defers IME searches and ignores stale lazy manu
   assert.equal(await page.locator('#kbShell').evaluate(node => node.inert), false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
+});
+test('selected symbols and search evidence stay marked in the original chapter or row', async t => {
+  const body = '<h2 id="first">基础</h2>' + '<p>UART</p>'.repeat(310) +
+    '<h2 id="second">资源</h2><p>cm_port_reader</p><p>调用 <code>cm_port_<b>read</b></code>。</p>' +
+    '<table><tr id="uart"><td><span>UA</span><b>RT</b></td><td>4</td></tr><tr id="iic"><td>IIC</td><td>3</td></tr></table>';
+  const manual = { id: 'm-111111111111', title: '资源手册', source: {}, body,
+    toc: [{ anchor: 'first', title: '基础' }, { anchor: 'second', title: '资源' }],
+    entries: [{ anchor: 'first', title: '基础', text: 'UART' }, { anchor: 'second', title: '资源', text: 'cm_port_reader / cm_port_read UART IIC' }] };
+  const book = { schema: 1, title: 'KB', model: 'M', sdkVersion: 'v1', generatedAt: '2026-01-01', manuals: [manual] };
+  book.index = createSearchEngine().build(manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title })));
+  const browser = await chromium.launch({ headless: true, ...(process.env.DITA_CHROMIUM_EXECUTABLE ? { executablePath: process.env.DITA_CHROMIUM_EXECUTABLE } : {}) });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('http://reader.test/', route => route.fulfill({ contentType: 'text/html', body: renderPage(book, { localSemantic: true }) }));
+  await page.route('http://reader.test/search', route => {
+    const row = route.request().postDataJSON().query.includes('串口') ? 'uart' : 'iic';
+    return route.fulfill({ json: { searchMode: 'hybrid', hits: [{ position: 1, reason: '语义相关片段', excerpt: row.toUpperCase(), chunk: { sourceAnchor: row } }] } });
+  });
+  await page.goto('http://reader.test/');
+  await page.locator('#kbCatalogToggle').click();
+  await page.locator('.symbol-item').filter({ has: page.getByText('cm_port_read', { exact: true }) }).click();
+  await page.locator('#kbArticle code mark').first().waitFor();
+  assert.equal((await page.locator('#kbArticle mark.kb-hit').allTextContents()).join(''), 'cm_port_read');
+  assert.equal(await page.locator('#kbArticle code b').innerText(), 'read');
+  const search = page.locator('#kbSearch'), nearest = page.locator('#kbArticle .kb-hit-context');
+  for (const [query, row] of [['支持多少串口', 'uart'], ['总线数量', 'iic']]) {
+    await search.fill(query); await search.press('Enter');
+    await page.locator('#kbResultList button', { hasText: '语义相关片段' }).click();
+    await page.locator('#' + row + '.kb-hit-context').waitFor();
+    assert.equal(await nearest.count(), 1);
+    assert.equal((await page.locator('#kbArticle mark.kb-hit').allTextContents()).join(''), row === 'uart' ? 'UART' : '');
+    if (row === 'uart') {
+      await page.reload(); await page.locator('#uart mark.kb-hit').first().waitFor();
+      assert.equal(await page.locator('#uart').innerText(), 'UART\t4');
+    }
+  }
+  await page.locator('#kbNavigation [data-kb-anchor="second"]').click();
+  await page.locator('#second mark.kb-hit').waitFor();
+  assert.equal(await nearest.getAttribute('id'), 'second');
+  assert.equal(await page.locator('#kbArticle').innerText().then(text => text.includes('cm_port_reader')), true);
 });
 const hash = value => createHash('sha256').update(value).digest('hex');
 test('real HTTP knowledge delivery works across repositories and from a moved offline folder', async t => {
