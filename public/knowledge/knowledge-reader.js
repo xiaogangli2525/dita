@@ -9,7 +9,7 @@
     const manuals = new Map(book.manuals.map(manual => [manual.id, manual]));
     const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title, mode: manual.mode, module: manual.module })));
     let current = '', timer, suggestionTimer, catalogTimer, activeSuggestion = -1, searchJob, lastSearch;
-    let composing = false, renderedManual = '', renderedQuery = '', viewVersion = 0;
+    let composing = false, renderedManual = '', viewVersion = 0;
     const bodies = new Map(), metadata = new Map();
     const semantic = get('kbLocalSemantic');
     function cancelSearch() { searchJob?.abort(); searchJob = undefined; }
@@ -41,7 +41,7 @@
       get('kbSymbolCount').textContent = values.length + ' 个符号' + (values.length > 150 ? ' · 仅显示前 150 个，请输入前缀缩小范围' : '');
       for (const item of values.slice(0, 150)) {
         const button = make('button', undefined, 'symbol-item'); button.type = 'button'; button.append(make('code', item.symbol), make('small', item.record.manualTitle + ' · ' + (item.defined ? '定义' : '出现位置')));
-        button.addEventListener('click', () => { get('kbSymbols').hidden = true; get('kbCatalogToggle').setAttribute('aria-expanded', 'false'); route(item.record.manualId, item.record.anchor); }); fragment.append(button);
+        button.addEventListener('click', () => { get('kbSymbols').hidden = true; get('kbCatalogToggle').setAttribute('aria-expanded', 'false'); route(item.record.manualId, item.record.anchor, item.symbol); }); fragment.append(button);
       }
       if (!values.length) fragment.append(make('p', '当前范围没有匹配符号。', 'empty'));
       list.replaceChildren(fragment);
@@ -53,15 +53,16 @@
       if (open) get('kbCloseMenu').focus();
       else if (window.matchMedia('(max-width: 760px)').matches) get('kbMenu').focus();
     }
-    function route(id = '', anchor = '') {
-      const params = new URLSearchParams(); if (id) params.set('manual', id); if (anchor) params.set('anchor', anchor);
+    function route(id = '', anchor = '', find = '') {
+      const params = new URLSearchParams(); if (id) params.set('manual', id); if (anchor) params.set('anchor', anchor); if (find) params.set('find', find);
       const next = '#' + params.toString(); if (location.hash === next) renderRoute(); else location.hash = next;
       if (document.body.classList.contains('nav-open')) setMenu(false);
     }
+    const escapePattern = word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     function highlight(node, text, query) {
-      const words = engine.tokens(query, true).sort((a, b) => b.length - a.length);
+      const words = engine.highlightTerms(query).sort((a, b) => b.length - a.length);
       if (!words.length) { node.textContent = text; return; }
-      const escaped = words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      const escaped = words.map(escapePattern);
       const regex = new RegExp(escaped.join('|'), 'gi'); let last = 0;
       for (const match of text.matchAll(regex)) {
         node.append(document.createTextNode(text.slice(last, match.index)), make('mark', match[0])); last = match.index + match[0].length;
@@ -87,12 +88,73 @@
       } finally { clearTimeout(timer); }
       button.textContent = '已复制'; setTimeout(() => { button.textContent = '复制代码'; }, 1600);
     }
-    function focusAnchor(article, anchor) {
-      article.querySelectorAll('.anchor-focus').forEach(node => node.classList.remove('anchor-focus'));
+    function clearHit(article) {
+      for (const mark of article.querySelectorAll('mark.kb-hit')) {
+        const parent = mark.parentNode;
+        mark.replaceWith(document.createTextNode(mark.textContent)); parent.normalize();
+      }
+      article.querySelector('.kb-hit-context')?.classList.remove('kb-hit-context');
+    }
+    // Search only the chosen source block, or the chapter when a result has no finer anchor.
+    function revealHit(article, target, toc, query) {
+      const patterns = engine.highlightTerms(query).map(term => {
+        const literal = escapePattern(term);
+        const identifier = /^at\+[a-z0-9_]+$|^[a-z][a-z0-9]*_[a-z0-9_]*$|^-?(?:0x[\da-f]+|\d+)$/i.test(term);
+        return new RegExp(identifier ? '(?<![a-z0-9_])' + literal + '(?![a-z0-9_])' : literal, 'iu');
+      });
+      if (!patterns.length) return null;
+      const chapter = toc.findIndex(entry => entry.anchor === target.id);
+      const next = chapter >= 0 && toc[chapter + 1] && document.getElementById(toc[chapter + 1].anchor);
+      const walker = document.createTreeWalker(chapter >= 0 ? article : target, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = target;
+      let group, nodes = [], best;
+      function consider() {
+        if (!nodes.length) return;
+        const value = nodes.map(node => node.data).join('');
+        for (let priority = 0; priority < (best?.priority ?? patterns.length); priority++) {
+          const match = patterns[priority].exec(value);
+          if (match) { best = { nodes, priority, start: match.index, end: match.index + match[0].length }; break; }
+        }
+        nodes = [];
+      }
+      for (let node = walker.nextNode(); node && node !== next; node = walker.nextNode()) {
+        if (node.nodeType !== Node.TEXT_NODE) {
+          if (node.matches('br,button,del,[hidden]')) consider();
+          continue;
+        }
+        const parent = node.parentElement;
+        if (parent.closest('button,del,[hidden],script,style')) continue;
+        const block = parent.closest('h1,h2,h3,h4,h5,h6,p,pre,li,td,th,dt,dd,div,section,article');
+        if (block !== group) { consider(); if (best?.priority === 0) break; group = block; }
+        nodes.push(node);
+      }
+      consider();
+      if (!best) return null;
+      let offset = 0, first;
+      for (const node of best.nodes) {
+        const end = offset + node.length, from = Math.max(best.start, offset), to = Math.min(best.end, end);
+        if (to > from) {
+          const range = document.createRange(); range.setStart(node, from - offset); range.setEnd(node, to - offset);
+          const mark = make('mark', undefined, 'kb-hit'); range.surroundContents(mark); first ||= mark;
+        }
+        offset = end;
+        if (offset >= best.end) break;
+      }
+      return first;
+    }
+    function focusAnchor(article, anchor, query) {
+      clearHit(article);
+      article.querySelector('.anchor-focus')?.classList.remove('anchor-focus');
       const target = anchor && document.getElementById(anchor);
       let chapter = '';
       if (target && article.contains(target)) {
-        target.scrollIntoView({ block: 'start' }); target.classList.add('anchor-focus');
+        target.classList.add('anchor-focus');
+        const hit = query && revealHit(article, target, manuals.get(current).toc, query);
+        if (query) {
+          const context = hit ? hit.closest('tr') || hit.closest('p,li,pre,h1,h2,h3,h4,h5,h6') : target;
+          context?.classList.add('kb-hit-context');
+        }
+        (hit || target).scrollIntoView({ block: hit && !target.contains(hit) ? 'center' : 'start' });
         for (const entry of manuals.get(current).toc) {
           const heading = document.getElementById(entry.anchor);
           if (heading && (heading === target || (heading.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING))) chapter = entry.anchor;
@@ -103,12 +165,12 @@
         else button.removeAttribute('aria-current');
       }
     }
-    async function read(manual, anchor, version) {
+    async function read(manual, anchor, query, version) {
       current = manual.id; get('kbHome').hidden = true; get('kbResults').hidden = true; get('kbReading').hidden = false;
       get('kbBack').hidden = !get('kbSearch').value.trim(); get('kbBreadcrumb').textContent = '文档中心 / ' + manual.title;
       get('kbManualTitle').textContent = manual.title;
       get('kbManualMeta').textContent = [book.model, manual.version ? '文档 ' + manual.version : '', manual.source.repository, manual.source.commit ? 'Git ' + manual.source.commit.slice(0, 8) + (manual.source.dirty ? ' · 含未提交内容' : '') : '未取得 Git 提交'].filter(Boolean).join('  ·  ');
-      const article = get('kbArticle'), query = get('kbSearch').value.trim();
+      const article = get('kbArticle');
       get('kbHomeButton').removeAttribute('aria-current');
       for (const button of get('kbNavigation').querySelectorAll('[data-kb-manual]')) {
         if (button.dataset.kbManual === manual.id) {
@@ -116,7 +178,7 @@
           button.closest('details').open = true;
         } else button.removeAttribute('aria-current');
       }
-      if (renderedManual === manual.id && renderedQuery === query) { focusAnchor(article, anchor); return; }
+      if (renderedManual === manual.id) { focusAnchor(article, anchor, query); return; }
       let body = manual.body;
       if (body === undefined) {
         article.replaceChildren(make('p', '正在加载手册…')); get('kbArticleToc').replaceChildren(); renderedManual = '';
@@ -133,12 +195,7 @@
         if (version !== viewVersion) return;
       }
       const template = document.createElement('template'); template.innerHTML = body;
-      const content = template.content, words = engine.tokens(query, true), nodes = [];
-      if (words.length) {
-        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT); let node;
-        while ((node = walker.nextNode()) && nodes.length < 300) if (words.some(word => node.data.toLowerCase().includes(word))) nodes.push(node);
-        for (const text of nodes) { const fragment = document.createDocumentFragment(); highlight(fragment, text.data, query); text.replaceWith(fragment); }
-      }
+      const content = template.content;
       for (const img of content.querySelectorAll('img')) {
         img.loading = 'lazy'; img.decoding = 'async';
         if (img.hasAttribute('width') || img.hasAttribute('height')) continue;
@@ -172,13 +229,13 @@
       article.replaceChildren(content);
       const toc = document.createDocumentFragment(); toc.append(make('span', '本页目录', 'eyebrow'));
       for (const entry of manual.toc) toc.append(chapterButton(manual, entry));
-      get('kbArticleToc').replaceChildren(toc); renderedManual = manual.id; renderedQuery = query;
-      focusAnchor(article, anchor);
+      get('kbArticleToc').replaceChildren(toc); renderedManual = manual.id;
+      focusAnchor(article, anchor, query);
     }
     function renderRoute() {
       cancelSearch(); clearTimeout(timer); hideSuggestions(); viewVersion++;
       const params = new URLSearchParams(location.hash.slice(1)), manual = manuals.get(params.get('manual'));
-      if (manual) void read(manual, params.get('anchor'), viewVersion); else home();
+      if (manual) void read(manual, params.get('anchor'), (params.get('find') || '').slice(0, 200), viewVersion); else home();
     }
     function results(useSemantic = false) {
       cancelSearch(); clearTimeout(timer); viewVersion++; const query = get('kbSearch').value.trim().slice(0, 200);
@@ -199,7 +256,7 @@
           const record = records[match.position], button = make('button', undefined, 'search-result'); button.type = 'button';
           const heading = make('strong'), excerpt = make('p'); highlight(heading, record.title, query); highlight(excerpt, match.excerpt || engine.excerpt(record.text, query), query);
           button.append(make('small', record.manualTitle + '  /  ' + match.reason), heading, excerpt, make('span', '查看原文 →', 'result-link'));
-          button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor)); fragment.append(button);
+          button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor, query)); fragment.append(button);
         }
         list.replaceChildren(fragment);
       }
@@ -226,7 +283,7 @@
     function chapterButton(manual, entry) {
       const button = make('button', entry.title); button.type = 'button';
       button.dataset.kbAnchor = entry.anchor; button.dataset.kbOwner = manual.id;
-      button.addEventListener('click', () => route(manual.id, entry.anchor));
+      button.addEventListener('click', () => route(manual.id, entry.anchor, entry.title));
       return button;
     }
     for (const manual of book.manuals) {
@@ -435,6 +492,10 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 .article-toc .eyebrow { display: block; font-size: 13px; font-weight: 650; margin-bottom: 8px }
 .article-toc button { border-radius: 4px; font-size: 12px; padding: 5px 7px }
 .article-toc button:hover { color: var(--accent) }
+.article mark.kb-hit { color: #382300; background: #ffca52; border-radius: 2px; box-shadow: 0 2px #945000; scroll-margin-block: 85px }
+.article .kb-hit-context { box-shadow: inset 3px 0 #be7610; background-color: #fff6de }
+.article tr.kb-hit-context > :is(td,th) { background-color: #fff6de }
+.article :is(h1,h2,h3,h4,h5,h6).anchor-focus { color: #075e57; border-inline-start: 3px solid #168779; padding-inline-start: .45em }
 .anchor-focus { animation: anchor-flash 1.6s ease-out }
 @keyframes anchor-flash { from { background-color: #ffecad } }
 .page-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 30px; padding: 15px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px }
