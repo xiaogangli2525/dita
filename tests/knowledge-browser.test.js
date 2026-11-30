@@ -183,7 +183,7 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     ]);
     assert.ok(book.manuals[2].toc.some(entry => entry.title === '适用型号'));
     assert.ok(book.manuals.every(manual => manual.toc.some(entry => entry.title === '引言')));
-    const archive = unzipSync(publication.build().zip);
+    const archive = unzipSync(new Uint8Array(await publication.build().zip.arrayBuffer()));
     for (const manual of manuals) assert.equal(strFromU8(archive['docs/manuals/' + manual.id + '.html']), manual.html);
     assert.equal(preparePackage({ ...request, mergeFrontMatter: false }).book.manuals[1].body, manuals[1].body);
     assert.equal(preparePackage({ ...request, manuals: [manuals[1]] }).book.commonChapters, undefined);
