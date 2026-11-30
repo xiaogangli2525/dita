@@ -192,7 +192,7 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     assert.equal(engine.search(records, book.index, '版权归属声明').filter(hit => records[hit.position].title === '文档声明').length, 1);
     for (const manual of manuals) assert.ok(engine.search(records, book.index, '版权归属声明', manual.id).some(hit => records[hit.position].title === '文档声明'));
     const mergedPath = path.join(temporary, 'merged-front.html'); await fs.writeFile(mergedPath, publication.html);
-    const reader = await context.newPage();
+    const reader = await browser.newPage();
     try {
       await reader.goto(pathToFileURL(mergedPath).href);
       assert.equal(await reader.locator('#kbCommonList button').count(), 3);
