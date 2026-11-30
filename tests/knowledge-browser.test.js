@@ -166,6 +166,45 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     assert.ok(manual.entries[0].structure.units.some(unit => unit.text === 'UART*4'));
     assert.match(manual.body, /<del class="oxy-delete">2<\/del><ins class="oxy-insert">4<\/ins>/);
   });
+  await t.test('merged front matter preserves source differences, standalone manuals and old paragraph links', async () => {
+    const manuals = await page.evaluate(() => ['111111111111', '222222222222', '333333333333'].map((suffix, i) => {
+      const id = 'm-' + suffix, title = '测试手册' + i;
+      const html = '<h2 id="sec-1">文档声明</h2><p id="original">版权归属声明</p>' +
+        '<h2 id="sec-2">适用型号</h2><p>' + (i === 2 ? 'M2' : 'M1') + '</p>' +
+        '<h2 id="sec-3">引言</h2><p>手册用途' + i + '</p><h2 id="sec-4">修订记录</h2><table><tr><th>版本</th></tr><tr><td>V1.' + i + '</td></tr></table>' +
+        '<h2 id="sec-5">接口</h2><p>正文</p>';
+      return { id, title, model: 'M1', html, source: { repository: title }, ...window.DitaKnowledgeDocument.extractManual(html, id) };
+    }));
+    const { preparePackage } = require('../public/knowledge/knowledge-package');
+    const request = { title: '测试知识库', sdkVersion: 'v1', model: 'M1', manuals };
+    const publication = preparePackage(request), { book } = publication;
+    assert.deepEqual(book.commonChapters.map(chapter => [chapter.title, chapter.sources.length]), [
+      ['文档声明', 3], ['适用型号', 2], ['修订记录', 1], ['修订记录', 1], ['修订记录', 1]
+    ]);
+    assert.ok(book.manuals[2].toc.some(entry => entry.title === '适用型号'));
+    assert.ok(book.manuals.every(manual => manual.toc.some(entry => entry.title === '引言')));
+    const archive = unzipSync(publication.build().zip);
+    for (const manual of manuals) assert.equal(strFromU8(archive['docs/manuals/' + manual.id + '.html']), manual.html);
+    assert.equal(preparePackage({ ...request, mergeFrontMatter: false }).book.manuals[1].body, manuals[1].body);
+    assert.equal(preparePackage({ ...request, manuals: [manuals[1]] }).book.commonChapters, undefined);
+    const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title })));
+    const engine = createSearchEngine();
+    assert.equal(engine.search(records, book.index, '版权归属声明').filter(hit => records[hit.position].title === '文档声明').length, 1);
+    for (const manual of manuals) assert.ok(engine.search(records, book.index, '版权归属声明', manual.id).some(hit => records[hit.position].title === '文档声明'));
+    const mergedPath = path.join(temporary, 'merged-front.html'); await fs.writeFile(mergedPath, publication.html);
+    const reader = await context.newPage();
+    try {
+      await reader.goto(pathToFileURL(mergedPath).href);
+      assert.equal(await reader.locator('#kbCommonList button').count(), 2);
+      assert.equal(await reader.locator('#kbVersions button').count(), 3);
+      assert.match(await reader.locator('.card-chapters').last().innerText(), /手册用途2/);
+      await reader.goto(pathToFileURL(mergedPath).href + '#manual=' + manuals[1].id + '&anchor=' + manuals[1].id + '--original');
+      await reader.reload();
+      await reader.locator('#kbArticle .anchor-focus').waitFor();
+      assert.equal(await reader.locator('#kbArticle .anchor-focus').innerText(), '版权归属声明');
+      assert.match(await reader.locator('#kbManualMeta').innerText(), /测试手册2/);
+    } finally { await reader.close(); }
+  });
   async function addCurrent() {
     await page.click('#knowledgeAdd'); await page.waitForFunction(() => !document.getElementById('knowledgeAdd').disabled && (document.getElementById('knowledgeStatus').textContent.includes('已加入') || document.getElementById('knowledgeError').textContent), null, { timeout: 60000 });
     assert.equal(await page.locator('#knowledgeError').innerText(), '');

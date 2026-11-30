@@ -7,6 +7,21 @@
       const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
     };
     const manuals = new Map(book.manuals.map(manual => [manual.id, manual]));
+    const commonLinks = new Map(), sharedViews = new Map();
+    for (const chapter of book.commonChapters || []) {
+      const owner = chapter.sources[0], canonical = owner.ids;
+      const view = { id: 'common/' + canonical[0], title: chapter.title, body: chapter.body, toc: [{ title: chapter.title, anchor: canonical[0] }],
+        owners: chapter.sources.map(source => manuals.get(source.manualId).title) };
+      sharedViews.set(view.id, view);
+      for (const source of chapter.sources) {
+        const links = commonLinks.get(source.manualId) || new Map();
+        source.ids.forEach((id, i) => {
+          const position = source.positions[i];
+          links.set(id, { view, anchor: position ? canonical[0] + '--common-' + position : canonical[0] });
+        });
+        commonLinks.set(source.manualId, links);
+      }
+    }
     const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title, mode: manual.mode, module: manual.module })));
     let current = '', timer, suggestionTimer, catalogTimer, activeSuggestion = -1, searchJob, lastSearch;
     let composing = false, renderedManual = '', viewVersion = 0;
@@ -149,13 +164,13 @@
       let chapter = '';
       if (target && article.contains(target)) {
         target.classList.add('anchor-focus');
-        const hit = query && revealHit(article, target, manuals.get(current).toc, query);
+        const hit = query && revealHit(article, target, (manuals.get(current) || sharedViews.get(current)).toc, query);
         if (query) {
           const context = hit ? hit.closest('tr') || hit.closest('p,li,pre,h1,h2,h3,h4,h5,h6') : target;
           context?.classList.add('kb-hit-context');
         }
         (hit || target).scrollIntoView({ block: hit && !target.contains(hit) ? 'center' : 'start' });
-        for (const entry of manuals.get(current).toc) {
+        for (const entry of (manuals.get(current) || sharedViews.get(current)).toc) {
           const heading = document.getElementById(entry.anchor);
           if (heading && (heading === target || (heading.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING))) chapter = entry.anchor;
         }
@@ -169,7 +184,15 @@
       current = manual.id; get('kbHome').hidden = true; get('kbResults').hidden = true; get('kbReading').hidden = false;
       get('kbBack').hidden = !get('kbSearch').value.trim(); get('kbBreadcrumb').textContent = '文档中心 / ' + manual.title;
       get('kbManualTitle').textContent = manual.title;
-      get('kbManualMeta').textContent = [book.model, manual.version ? '文档 ' + manual.version : '', manual.source.repository, manual.source.commit ? 'Git ' + manual.source.commit.slice(0, 8) + (manual.source.dirty ? ' · 含未提交内容' : '') : '未取得 Git 提交'].filter(Boolean).join('  ·  ');
+      get('kbManualMeta').textContent = manual.owners ? (manual.title === '修订记录' ? '所属手册：' : '适用于：') + manual.owners.join('、') : [book.model, manual.version ? '文档 ' + manual.version : '', manual.source.repository, manual.source.commit ? 'Git ' + manual.source.commit.slice(0, 8) + (manual.source.dirty ? ' · 含未提交内容' : '') : '未取得 Git 提交'].filter(Boolean).join('  ·  ');
+      const references = get('kbCommonLinks'); references.replaceChildren();
+      for (const chapter of book.commonChapters || []) {
+        const source = chapter.sources.find(item => item.manualId === manual.id);
+        if (source) {
+          const button = make('button', chapter.title); button.type = 'button';
+          button.addEventListener('click', () => route(manual.id, source.ids[0])); references.append(button);
+        }
+      }
       const article = get('kbArticle');
       get('kbHomeButton').removeAttribute('aria-current');
       for (const button of get('kbNavigation').querySelectorAll('[data-kb-manual]')) {
@@ -234,8 +257,10 @@
     }
     function renderRoute() {
       cancelSearch(); clearTimeout(timer); hideSuggestions(); viewVersion++;
-      const params = new URLSearchParams(location.hash.slice(1)), manual = manuals.get(params.get('manual'));
-      if (manual) void read(manual, params.get('anchor'), (params.get('find') || '').slice(0, 200), viewVersion); else home();
+      const params = new URLSearchParams(location.hash.slice(1)), id = params.get('manual'), anchor = params.get('anchor');
+      const common = commonLinks.get(id)?.get(anchor);
+      const manual = common?.view || manuals.get(id) || sharedViews.get(id);
+      if (manual) void read(manual, common?.anchor || anchor, (params.get('find') || '').slice(0, 200), viewVersion); else home();
     }
     function results(useSemantic = false) {
       cancelSearch(); clearTimeout(timer); viewVersion++; const query = get('kbSearch').value.trim().slice(0, 200);
@@ -255,7 +280,7 @@
         for (const match of hits) {
           const record = records[match.position], button = make('button', undefined, 'search-result'); button.type = 'button';
           const heading = make('strong'), excerpt = make('p'); highlight(heading, record.title, query); highlight(excerpt, match.excerpt || engine.excerpt(record.text, query), query);
-          button.append(make('small', record.manualTitle + '  /  ' + match.reason), heading, excerpt, make('span', '查看原文 →', 'result-link'));
+          button.append(make('small', (record.sharedKey ? '公共说明' : record.manualTitle) + '  /  ' + match.reason), heading, excerpt, make('span', '查看原文 →', 'result-link'));
           button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor, query)); fragment.append(button);
         }
         list.replaceChildren(fragment);
@@ -286,6 +311,32 @@
       button.addEventListener('click', () => route(manual.id, entry.anchor, entry.title));
       return button;
     }
+    if (book.commonChapters) {
+      const panel = get('kbCommon'), links = get('kbCommonList'), versions = get('kbVersions');
+      const nav = make('details', undefined, 'nav-group'); nav.append(make('summary', '公共说明'));
+      for (const chapter of book.commonChapters) {
+        if (chapter.title === '修订记录') continue;
+        const source = chapter.sources[0], view = commonLinks.get(source.manualId).get(source.ids[0]).view;
+        const button = chapterButton(view, view.toc[0]); links.append(button);
+        if (chapter.sources.length < book.manuals.length) links.append(make('small', '（' + view.owners.join('、') + '）'));
+        nav.append(chapterButton(view, view.toc[0]));
+      }
+      const scopes = new Set(book.manuals.map(manual => manual.scopeSummary));
+      if (scopes.size === 1 && book.manuals[0].scopeSummary) get('kbScopeSummary').textContent = '适用模组：' + book.manuals[0].scopeSummary;
+      if (links.children.length) get('kbNavigation').append(nav);
+      else links.hidden = true;
+      for (const manual of book.manuals) {
+        const revision = manual.entries.find(entry => /^(关于文档|关于本文档|修订记录)$/.test(entry.title) && entry.text.includes('修订记录'));
+        if (!revision && !manual.version) continue;
+        const row = make('tr'), detail = make('td');
+        if (revision) detail.append(chapterButton(manual, { title: '查看修订记录', anchor: revision.anchor }));
+        else detail.textContent = '—';
+        const versionsInText = revision?.text.match(/\bV\d+(?:\.\d+)+\b/gi) || [];
+        row.append(make('th', manual.title), make('td', manual.version || [...new Set(versionsInText)].join('、') || '—'), detail); versions.append(row);
+      }
+      get('kbVersionList').hidden = !versions.children.length;
+      panel.hidden = !book.commonChapters.length && !versions.children.length && !get('kbScopeSummary').textContent;
+    }
     for (const manual of book.manuals) {
       const option = make('option', manual.title); option.value = manual.id; get('kbScope').append(option);
       const group = make('details', undefined, 'nav-group'); group.open = book.manuals.length === 1;
@@ -301,8 +352,10 @@
       const topics = manual.toc.map(entry => entry.title.trim().replace(/\s+/g, ' '));
       const preview = topics.filter(title => !/^(文档声明|关于文档|关于本文档|引言|概述|适用范围|适用型号|写作目的|目录)$/.test(title));
       const sample = [...new Set(preview.length ? preview : topics)].slice(0, 3);
-      if (sample.length) body.append(make('span', sample.join(' · '), 'card-chapters'));
-      body.append(make('span', manual.entries.length + ' 个章节' + (manual.version ? ' · ' + manual.version : ''), 'card-meta'));
+      const intro = book.commonChapters && manual.entries.find(entry => /^(引言|概述|前言|写作目的)$/.test(entry.title));
+      const description = intro && intro.text.replace(intro.title, '').trim();
+      if (description || sample.length) body.append(make('span', description || sample.join(' · '), 'card-chapters'));
+      body.append(make('span', manual.toc.length + ' 个章节' + (manual.version ? ' · ' + manual.version : ''), 'card-meta'));
       card.append(icon, body, arrow);
       card.addEventListener('click', () => route(manual.id)); get('kbManualCards').append(card);
     }
@@ -461,6 +514,11 @@ a { color: var(--accent) }
 .search-result p { margin: 0; color: #354e55; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere }
 .result-link, .back-button { color: var(--accent); font-size: 13px }
 .result-link { display: block; margin-top: 9px }
+.common-panel { margin-top: 24px; padding: 16px 20px; background: #fff; border: 1px solid var(--line); border-radius: 8px }
+.common-panel h2 { margin: 0 0 8px; font-size: 18px } .common-panel summary { cursor: pointer }
+.common-panel button, .common-links button { color: var(--accent); padding: 4px 12px 4px 0; text-decoration: underline }
+.common-panel table { border-collapse: collapse; margin-top: 8px } .common-panel th,.common-panel td { text-align: left; padding: 5px 12px 5px 0 }
+.card-chapters { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
 mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 .reading-header { margin-bottom: 20px; padding: 3px 0 15px; border-bottom: 1px solid var(--line) }
 .reading-header p { margin: 5px 0 0 }
@@ -527,7 +585,7 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; transition: none !important } }
 `;
     const json = JSON.stringify(book).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    const count = book.manuals.reduce((sum, manual) => sum + manual.entries.length, 0);
+    const count = book.manuals.reduce((sum, manual) => sum + manual.toc.length, 0) + (book.commonChapters?.length || 0);
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';${localSemantic ? " connect-src 'self';" : ''} base-uri 'none'; form-action 'none'"><title>${escape(book.title)}</title><style>${css}</style></head><body>
 <aside id="kbSidebar" class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><strong>开发者文档</strong><small>${escape(book.model)}</small></div><button id="kbCloseMenu" class="menu-button" type="button" aria-label="关闭目录">×</button></div>
 <button id="kbHomeButton" class="nav-home" type="button"><span aria-hidden="true">⌂</span> 文档中心</button><div class="nav-label">手册目录</div><nav id="kbNavigation" class="navigation" aria-label="功能手册目录"></nav><div class="sidebar-bottom"><span class="offline-dot"></span>离线知识库</div></aside>
@@ -535,8 +593,8 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 <div class="shell" id="kbShell"><header class="topbar"><button id="kbMenu" class="menu-button" type="button" aria-controls="kbSidebar" aria-expanded="false" aria-label="打开文档目录">☰</button><div class="search-area"><label class="searchbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 5 5" stroke="currentColor" stroke-width="1.5"/></svg><input id="kbSearch" type="search" maxlength="200" aria-label="搜索知识库" placeholder="搜索命令、参数或使用方法…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="kbSuggestions" aria-expanded="false"><kbd>Ctrl K</kbd></label><div id="kbSuggestions" class="suggestions" role="listbox" aria-label="搜索建议" hidden></div></div><select id="kbScope" class="scope" aria-label="搜索范围"><option value="">全部手册</option></select><button id="kbCatalogToggle" class="catalog-toggle" type="button" aria-expanded="false" aria-controls="kbSymbols">命令 / API 索引</button></header>
 <main class="main"><div class="context-bar"><div id="kbBreadcrumb" class="breadcrumb">文档中心</div><div class="filterbar">${semanticOption}<label>开发方式<select id="kbMode" class="scope"><option value="">全部方式</option><option value="AT">AT 命令</option><option value="OC">OpenCPU</option><option value="other">通用</option></select></label><label>功能模块<select id="kbModule" class="scope"><option value="">全部模块</option></select></label></div></div>
 <section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>优先定位到定义，其余符号可查看原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section>
-<section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div></section>
-<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
+<section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div><section class="common-panel" id="kbCommon" hidden><h2>公共说明</h2><div id="kbScopeSummary"></div><div id="kbCommonList"></div><details id="kbVersionList"><summary>各手册版本与修订记录</summary><table><thead><tr><th>手册</th><th>版本</th><th>修订记录</th></tr></thead><tbody id="kbVersions"></tbody></table></details></section></section>
+<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
 <script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()});</script></body></html>`;
   }
   const api = { renderPage };

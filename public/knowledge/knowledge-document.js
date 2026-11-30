@@ -7,6 +7,67 @@
     .filter(link => !omitDeleted || !link.closest('del.oxy-delete'))
     .map(link => link.getAttribute('href')?.slice(1) ?? ''))];
   // Only published HTML reaches this adapter; it never parses unfiltered DITA.
+  /** Capture exact, moveable HTML ranges after DITA conditions, notes and images have been resolved.
+   * @param {HTMLElement} body @param {readonly {title:string,anchor:string}[]} toc */
+  function frontCandidates(body, toc) {
+    const candidates = [];
+    const doc = body.ownerDocument;
+    for (const [i, entry] of toc.entries()) {
+      if (!/^(文档声明|适用型号|适用范围|关于文档|关于本文档|引言|前言|概述|写作目的|目录|修订记录)$/.test(entry.title)) break;
+      const revision = /^(关于文档|关于本文档|修订记录)$/.test(entry.title);
+      const title = revision ? '修订记录' : /^适用(型号|范围)$/.test(entry.title) ? '适用型号' : entry.title === '文档声明' ? entry.title : '';
+      if (!title) continue;
+      const heading = doc.getElementById(entry.anchor);
+      const next = toc[i + 1] ? doc.getElementById(toc[i + 1].anchor) : body.querySelector('.export-footnotes');
+      if (heading?.parentNode !== body || (toc[i + 1] && !next) || (next && next.parentNode !== body)) continue;
+      const range = doc.createRange(); range.setStartBefore(heading);
+      if (next) range.setEndBefore(next); else range.setEnd(body, body.childNodes.length);
+      const holder = doc.createElement('div'); holder.append(range.cloneContents());
+      // A section depending on local footnotes, another anchor or IDREFs stays in its manual.
+      if (holder.querySelector('[href^="#"], [aria-labelledby], [aria-describedby], [headers], [for], [name]') || holder.firstElementChild?.children.length) continue;
+      if (revision) {
+        // Move a self-contained history only. An "About" page with other guidance stays intact.
+        const rest = /** @type {HTMLElement} */ (holder.cloneNode(true));
+        if (rest.querySelectorAll('table').length !== 1 || !rest.querySelector('table')?.textContent.includes('版本')) continue;
+        rest.querySelector('table')?.remove();
+        if (rest.querySelector('img,svg,a') || !/^(关于文档|关于本文档|修订记录)(修订记录)?$/.test(rest.textContent.replace(/\s/g, ''))) continue;
+      }
+      const html = holder.innerHTML, ids = [], positions = [];
+      const elements = [...holder.querySelectorAll('*')];
+      for (const [position, el] of elements.entries()) {
+        if (el.id) { ids.push(el.id); positions.push(position); }
+        el.id = position ? entry.anchor + '--common-' + position : entry.anchor;
+      }
+      if (new Set(ids).size !== ids.length) continue;
+      const display = holder.innerHTML;
+      for (const el of elements) { el.removeAttribute('id'); el.removeAttribute('data-kb-block'); }
+      if (!holder.firstElementChild) continue;
+      holder.firstElementChild.textContent = title;
+      // Column widths may vary between otherwise identical applicability tables.
+      if (title === '适用型号') for (const col of holder.querySelectorAll('col')) {
+        col.style.removeProperty('width'); if (!col.style.length) col.removeAttribute('style');
+      }
+      let scopeSummary;
+      if (title === '适用型号') {
+        const table = holder.querySelector('table'), rows = table && [...table.rows];
+        const outside = /** @type {HTMLElement} */ (holder.cloneNode(true));
+        outside.querySelectorAll('table, hr').forEach(el => el.remove());
+        const simple = /^(适用型号|适用范围)(适用模组)?$/.test(outside.textContent.replace(/\s/g, '')) && !holder.querySelector('img, svg, sup, a');
+        if (simple && holder.querySelectorAll('table').length === 1 && rows && rows.length > 1 && rows[0].cells.length === 2 &&
+            rows[0].cells[0].textContent.trim() === '模组系列' && rows[0].cells[1].textContent.trim() === '模组子型号' &&
+            rows.slice(1).every(row => row.cells.length === 2)) {
+          const values = rows.slice(1).map(row => [...row.cells].map(cell => {
+            const copy = /** @type {HTMLElement} */ (cell.cloneNode(true)); copy.querySelectorAll('del').forEach(el => el.remove());
+            return copy.textContent.trim();
+          }).join(' / '));
+          // Only short, plain model codes can be summarized without losing qualifiers.
+          if (values.every(value => /^[a-z0-9][a-z0-9._-]* \/ [a-z0-9][a-z0-9._-]*$/i.test(value))) scopeSummary = values.join('、');
+        }
+      }
+      candidates.push({ title, anchor: entry.anchor, html, display, ids, positions, signature: holder.innerHTML, scopeSummary });
+    }
+    return candidates;
+  }
   /** @param {string} html @param {string} id */
   function extractManual(html, id, Parser = root.DOMParser) {
     if (!/^m-[a-f0-9]{12,64}$/.test(id)) throw new Error('知识库手册标识无效');
@@ -46,7 +107,7 @@
       return { anchor: heading.id, title, text, structure: structure.seal(title, text, blocks.units, blocks.warnings) };
     });
     const toc = entries.map(({ anchor, title }) => ({ anchor, title }));
-    return { body: doc.body.innerHTML, toc, entries };
+    return { body: doc.body.innerHTML, toc, entries, frontCandidates: frontCandidates(doc.body, toc) };
   }
   /** @param {string} body @param {string} anchor */
   function chapterPage(body, anchor, Parser = root.DOMParser) {
@@ -61,6 +122,6 @@
     const notes = ids.map(id => doc.getElementById(id)?.outerHTML || '').join('');
     return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:24px;color:#253744;font:14px/1.8 system-ui,sans-serif}h2{font-size:22px}h3{font-size:18px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #d5e0e6;padding:9px;vertical-align:top}th{background:#f1f5f8}pre{white-space:pre-wrap;background:#f3f6f8;padding:12px;overflow-wrap:anywhere;font:12px/1.7 Consolas,monospace}img{max-width:100%}.dita-note{padding:10px 14px;background:#f0f6fa;border-left:3px solid #527f9b}a{color:#356c94}[data-chunk-active]{outline:3px solid #c18c39;outline-offset:3px;background-color:#fff5df!important}li{margin:8px 0}.footnote-backlink{font-size:12px}</style>' + holder.outerHTML + (notes ? '<section><h3>本章关联注脚</h3><ol>' + notes + '</ol></section>' : '') + '</html>';
   }
-  const api = { extractManual, chapterPage };
+  const api = { extractManual, chapterPage, frontCandidates };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeDocument = api;
 })(typeof window === 'undefined' ? globalThis : window);
