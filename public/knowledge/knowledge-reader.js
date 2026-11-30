@@ -352,7 +352,7 @@
       const topics = manual.toc.map(entry => entry.title.trim().replace(/\s+/g, ' '));
       const preview = topics.filter(title => !/^(文档声明|关于文档|关于本文档|引言|概述|适用范围|适用型号|写作目的|目录)$/.test(title));
       const sample = [...new Set(preview.length ? preview : topics)].slice(0, 3);
-      const intro = book.commonChapters && manual.entries.find(entry => /^(引言|概述|前言|写作目的)$/.test(entry.title));
+      const intro = book.commonChapters && manual.entries.find(entry => !entry.sharedKey && /^(引言|概述|前言|写作目的)$/.test(entry.title));
       const description = intro && intro.text.replace(intro.title, '').trim();
       if (description || sample.length) body.append(make('span', description || sample.join(' · '), 'card-chapters'));
       body.append(make('span', manual.toc.length + ' 个章节' + (manual.version ? ' · ' + manual.version : ''), 'card-meta'));

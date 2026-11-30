@@ -15,7 +15,7 @@
     for (const [i, entry] of toc.entries()) {
       if (!/^(文档声明|适用型号|适用范围|关于文档|关于本文档|引言|前言|概述|写作目的|目录|修订记录)$/.test(entry.title)) break;
       const revision = /^(关于文档|关于本文档|修订记录)$/.test(entry.title);
-      const title = revision ? '修订记录' : /^适用(型号|范围)$/.test(entry.title) ? '适用型号' : entry.title === '文档声明' ? entry.title : '';
+      const title = revision ? '修订记录' : /^适用(型号|范围)$/.test(entry.title) ? '适用型号' : /^(文档声明|引言|前言|概述|写作目的)$/.test(entry.title) ? entry.title : '';
       if (!title) continue;
       const heading = doc.getElementById(entry.anchor);
       const next = toc[i + 1] ? doc.getElementById(toc[i + 1].anchor) : body.querySelector('.export-footnotes');
@@ -25,6 +25,9 @@
       const holder = doc.createElement('div'); holder.append(range.cloneContents());
       // A section depending on local footnotes, another anchor or IDREFs stays in its manual.
       if (holder.querySelector('[href^="#"], [aria-labelledby], [aria-describedby], [headers], [for], [name]') || holder.firstElementChild?.children.length) continue;
+      // Embedded SVG and inline CSS can reference IDs through url(#...) or xlink:href.
+      if ([...holder.querySelectorAll('*')].some(element => [...element.attributes].some(attr =>
+        /url\(\s*['"]?#/i.test(attr.value) || (attr.localName === 'href' && attr.value.startsWith('#'))))) continue;
       if (revision) {
         // Move a self-contained history only. An "About" page with other guidance stays intact.
         const rest = /** @type {HTMLElement} */ (holder.cloneNode(true));
