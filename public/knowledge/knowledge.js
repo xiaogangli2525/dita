@@ -19,12 +19,13 @@
         prefixes: get('knowledgePrefixes').checked, mode: get('knowledgeMode').value, module: get('knowledgeModule').value,
         paths: [...get('knowledgeSources').querySelectorAll('input:checked')].map(input => input.value) });
     }
-    function read() { return { title: get('knowledgeTitle').value, model: chosenModel || get('knowledgeModel').value.trim(), sdkVersion: get('knowledgeSdk').value, sources: [...recipes.values()] }; }
+    function read() { return { mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel || get('knowledgeModel').value.trim(), sdkVersion: get('knowledgeSdk').value, sources: [...recipes.values()] }; }
     function restore(plan) {
       if (busy) throw Error('请等待当前加入操作完成');
       if (plan.sources.length && !validModel(plan.model)) throw Error('包含手册来源的方案须填写有效的交付型号，例如 ML307G。');
       error('');
       parts.clear(); recipes.clear(); preferences.clear(); sourceStates.clear(); for (const recipe of plan.sources) recipes.set(sourceKey(recipe.repositoryRoot, recipe.path), recipe);
+      get('knowledgeMergeFront').checked = plan.mergeFrontMatter !== false;
       chosenModel = plan.sources.length ? plan.model : ''; get('knowledgeModel').value = plan.model; get('knowledgeTitle').value = plan.title; get('knowledgeSdk').value = plan.sdkVersion;
       invalidate(); renderCollection(); if (get('knowledgeDialog').open) void refreshSources();
     }
@@ -46,6 +47,7 @@
     } });
     function readyParts() { return [...recipes].map(([key, recipe]) => parts.has(key) ? root.DitaKnowledgeMetadata.applyMetadata(parts.get(key), recipe) : null); }
     function controls() {
+      get('knowledgeMergeFront').disabled = busy;
       get('knowledgeSemantic').disabled = busy;
       get('knowledgeRebuild').disabled = busy || !get('knowledgeSemantic').checked;
       get('knowledgeCompact').disabled = busy || !get('knowledgeSemantic').checked;
@@ -234,7 +236,7 @@
     async function build(options) {
       if (!compiled) {
         const manuals = readyParts(); if (!manuals.length || manuals.some(part => !part)) throw Error('请先重新核对所有手册来源');
-        compiled = await publisher.prepare({ title: get('knowledgeTitle').value, model: chosenModel, sdkVersion: get('knowledgeSdk').value, manuals }, options);
+        compiled = await publisher.prepare({ mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel, sdkVersion: get('knowledgeSdk').value, manuals }, options);
       }
       return compiled;
     }
@@ -273,6 +275,7 @@
       }
     }
     const preview = () => publish(true), download = () => publish(false);
+    get('knowledgeMergeFront').addEventListener('change', invalidate);
     get('knowledgeSemantic').addEventListener('change', controls);
     get('knowledgeSourcesAdd').addEventListener('click', () => sources.show());
     get('knowledgeBatchCheck').addEventListener('click', () => batch());

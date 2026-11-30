@@ -21,7 +21,16 @@
         chunk: { unitId: chunk.unitId, sourceAnchor: chunk.sourceAnchor || chunk.anchor, sourcePath: chunk.sourcePath || record.sourcePath || '',
           start: chunk.start, end: chunk.end, kind: chunk.kind, section: chunk.section || [], noteIds: chunk.noteIds || [] } });
     }
-    const semanticHits = [...byChapter.values()].sort((a, b) => b.similarity - a.similarity);
+    // Filtering first keeps a shared chapter findable within each source manual.
+    function distinct(hits) {
+      const seen = new Set();
+      return hits.filter(hit => {
+        const key = records[hit.position].sharedKey || hit.position;
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      });
+    }
+    const semanticHits = distinct([...byChapter.values()].sort((a, b) => b.similarity - a.similarity));
     const eligibleLexical = lexical.filter(hit => inScope(records[hit.position]));
     const lexicalRank = new Map(eligibleLexical.map((hit, rank) => [hit.position, rank]));
     const combined = semanticHits.filter(hit => hit.similarity >= 0.55).map((hit, rank) => ({
@@ -43,7 +52,7 @@
         return evidence?.similarity >= 0.55 ? { ...hit, chunk: evidence.chunk } : hit;
       });
     }
-    return combined.sort((a, b) => b.score - a.score).slice(0, limit);
+    return distinct(combined.sort((a, b) => b.score - a.score)).slice(0, limit);
   }
   const api = { rank };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeRanking = api;

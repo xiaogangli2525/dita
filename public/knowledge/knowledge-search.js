@@ -49,7 +49,7 @@
     function rows(records) {
       return records.map((record, index) => {
         const aliases = aliasesFor(record);
-        return { id: String(index), manualId: record.manualId, url: record.manualId + '#' + (record.anchor || index), title: record.title, text: record.text,
+        return { id: String(index), manualId: record.manualId, url: record.sharedKey || record.manualId + '#' + (record.anchor || index), title: record.title, text: record.text,
         docTitle: record.manualTitle || '', module: record.module || record.manualTitle || '', mode: record.mode || 'other',
         aliases, kind: record.kind || 'guide', ...metadata(record) }; });
     }

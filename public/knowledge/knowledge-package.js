@@ -6,10 +6,36 @@
   const zip = typeof module !== 'undefined' ? require('./knowledge-zip') : root.DitaKnowledgeZip;
   const limits = typeof module !== 'undefined' ? require('./knowledge-limits') : root.DitaKnowledgeLimits;
   const semanticData = typeof module !== 'undefined' ? require('./knowledge-semantic') : root.DitaKnowledgeSemantic;
+  /** @param {import('./knowledge-contracts').KnowledgeManual[]} manuals */
+  function collectCommon(manuals) {
+    /** @type {Map<string, {manual:import('./knowledge-contracts').KnowledgeManual, item:import('./knowledge-contracts').FrontCandidate}[]>} */
+    const groups = new Map();
+    for (const manual of manuals) for (const item of manual.frontCandidates || []) {
+      if (!manual.body.includes(item.html) || !item.ids.length || item.ids[0] !== item.anchor) continue;
+      const grouping = item.title === '修订记录' ? manual.id + '/' + item.anchor : item.signature;
+      const group = groups.get(grouping) || []; group.push({ manual, item }); groups.set(grouping, group);
+    }
+    /** @type {import('./knowledge-contracts').CommonChapter[]} */
+    const chapters = [];
+    for (const group of groups.values()) {
+      const first = group[0].item;
+      if ((group.length < 2 && first.title !== '修订记录') || new Set(group.map(member => member.manual.id)).size !== group.length) continue;
+      const key = 'common/' + first.anchor;
+      for (const member of group) {
+        const { manual, item } = member;
+        const at = manuals.findIndex(row => row.id === manual.id), current = manuals[at];
+        manuals[at] = { ...current, body: current.body.replace(item.html, ''),
+          toc: current.toc.filter(entry => entry.anchor !== item.anchor),
+          entries: current.entries.map(entry => entry.anchor === item.anchor && first.title !== '修订记录' ? { ...entry, sharedKey: key } : entry) };
+      }
+      chapters.push({ title: first.title, body: first.display, sources: group.map(({ manual, item }) => ({ manualId: manual.id, ids: item.ids, positions: item.positions })) });
+    }
+    return chapters;
+  }
   /** @param {import('./knowledge-contracts').KnowledgeRequest} request
    * @param {(progress:import('./knowledge-contracts').PublishProgress)=>void} [onProgress]
    * @param {{takeOwnership?:boolean}} [options] The Worker already owns a structured clone. */
-  function preparePackage({ title, model, sdkVersion, manuals, generatedAt = new Date().toISOString() }, onProgress = () => {}, { takeOwnership = false } = {}) {
+  function preparePackage({ title, model, sdkVersion, manuals, mergeFrontMatter = true, generatedAt = new Date().toISOString() }, onProgress = () => {}, { takeOwnership = false } = {}) {
     onProgress({ stage: 'validate' });
     title = String(title || '').trim(); model = String(model || '').trim(); sdkVersion = String(sdkVersion || '').trim();
     if (!title || title.length > 160 || !sdkVersion || sdkVersion.length > 80 || !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,79}$/u.test(model)) throw new Error('请填写标题、有效型号和 SDK 版本');
@@ -22,18 +48,21 @@
     }
     if (size > limits.SOURCE_BYTES) throw new Error('本版知识库内容超过 40 MB，请减少手册后重试');
     if (!takeOwnership) manuals = structuredClone(manuals);
+    const combined = [...manuals];
+    const commonChapters = mergeFrontMatter && combined.length > 1 ? collectCommon(combined) : [];
+    manuals = combined;
     /** @template T @param {T} value @returns {T} */
     function freeze(value) {
       if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); }
       return value;
     }
-    const manifest = { schema: 1, title, model, sdkVersion, generatedAt, renderer: 'offline-knowledge-v1', search: { schema: 2, engine: 'sdk-search-1.2.2' },
+    const manifest = { schema: 1, title, model, sdkVersion, generatedAt, renderer: 'offline-knowledge-v1', mergeFrontMatter, search: { schema: 2, engine: 'sdk-search-1.2.2' },
       manuals: manuals.map(manual => ({ id: manual.id, title: manual.title, version: manual.version, model, capturedAt: manual.capturedAt,
         mode: manual.mode || 'other', module: manual.module || manual.title, searchEntries: manual.entries.map(entry => ({ sourcePath: entry.sourcePath || '', fingerprint: entry.fingerprint || '', kind: entry.kind || 'guide', aliases: entry.aliases || [], definedSymbols: entry.definedSymbols || [] })),
         file: 'manuals/' + manual.id + '.html', chapters: manual.entries.length, source: manual.source, report: manual.report, htmlSha256: manual.htmlSha256 })) };
     /** @type {import('./knowledge-contracts').KnowledgeBook} */
-    const book = { schema: 1, title, model, sdkVersion, generatedAt, index: { schema: 2, compiled: {} }, manuals: manuals.map(manual => ({ id: manual.id, title: manual.title,
-      version: manual.version, mode: manual.mode || 'other', module: manual.module || manual.title, body: manual.body, toc: manual.toc, entries: manual.entries,
+    const book = { schema: 1, title, model, sdkVersion, generatedAt, index: { schema: 2, compiled: {} }, ...(mergeFrontMatter && manuals.length > 1 ? { commonChapters } : {}), manuals: manuals.map(manual => ({ id: manual.id, title: manual.title,
+      version: manual.version, ...(mergeFrontMatter && manuals.length > 1 ? { scopeSummary: manual.frontCandidates?.find(item => item.title === '适用型号')?.scopeSummary } : {}), mode: manual.mode || 'other', module: manual.module || manual.title, body: manual.body, toc: manual.toc, entries: manual.entries,
       source: { repository: manual.source.repository, commit: manual.source.commit, dirty: manual.source.dirty } })) };
     const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title, mode: manual.mode, module: manual.module })));
     onProgress({ stage: 'index' });

@@ -185,8 +185,10 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
   });
   await stage('saved plans restore both sources and recapture all without workspace navigation', async () => {
+    assert.equal(await page.isChecked('#knowledgeMergeFront'), true); await page.uncheck('#knowledgeMergeFront');
     await page.click('#knowledgePlanSave'); await page.waitForFunction(() => document.getElementById('knowledgeStatus').textContent.includes('方案已保存'));
     await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton'); await page.locator('.knowledge-part').first().waitFor();
+    assert.equal(await page.isChecked('#knowledgeMergeFront'), false);
     assert.equal(await page.locator('.knowledge-part').count(), 2); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), true); await check(); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
     assert.equal(await page.evaluate(() => window.DitaApp.state.root), http); assert.deepEqual(errors, []);
     for (const [name, bytes] of original) assert.deepEqual(await fs.readFile(path.join(http, name)), bytes);

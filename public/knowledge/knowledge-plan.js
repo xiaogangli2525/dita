@@ -41,7 +41,8 @@
         ...(revision ? { revision } : {}), version: text(source.version, 80, 'version'), filterPath, prefixes: source.prefixes, mode: /** @type {'OC'|'AT'|'other'} */ (mode),
         module: text(source.module || '', 80, 'module'), overrides: metadata, ...(previous ? { previous } : {}) };
     });
-    return { schema: 1, id, title: text(value.title, 160, 'title'), model: text(value.model, 80, 'model'), sdkVersion: text(value.sdkVersion, 80, 'sdkVersion'), sources };
+    if (value.mergeFrontMatter !== undefined && typeof value.mergeFrontMatter !== 'boolean') throw Error('公共前置章节选项无效');
+    return { schema: 1, id, ...(value.mergeFrontMatter === false ? { mergeFrontMatter: false } : {}), title: text(value.title, 160, 'title'), model: text(value.model, 80, 'model'), sdkVersion: text(value.sdkVersion, 80, 'sdkVersion'), sources };
   }
   /** @param {(import('../review/review-contracts').ReviewStorage & {readonly length: number, key(index: number): string|null}) | null} storage */
   function createPlanStore(storage) {
