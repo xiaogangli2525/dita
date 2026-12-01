@@ -37,7 +37,7 @@
         await post('verify', bundle.receipt);
         if (!current()) throw Error('编辑内容已变化，请重新核对');
       }
-      await verify();
+      // The batch controller verifies every receipt after all captures have finished.
       const part = { ...result.part, source: { ...result.part.source, revision: recipe.revision || '', assets: bundle.receipt.files.filter(file => assets.has(file.path)) } };
       return { part, current, verify };
     }
