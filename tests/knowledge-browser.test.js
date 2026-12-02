@@ -172,6 +172,9 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
       const html = '<h2 id="sec-1">文档声明</h2><p id="original">版权归属声明</p>' +
         '<h2 id="sec-2">适用型号</h2><p>' + (i === 2 ? 'M2' : 'M1') + '</p>' +
         '<h2 id="sec-20">前言</h2><p>共同的前言正文</p><h2 id="sec-3">引言</h2><p>手册用途' + i + '</p><h2 id="sec-4">修订记录</h2><table><tr><th>版本</th></tr><tr><td>V1.' + i + '</td></tr></table>' +
+        '<h2 id="sec-6">关于本文档</h2><table><tr><th>SDK 版本</th><th>适用接口</th></tr><tr><td>V1.2</td><td>UART</td></tr></table>' +
+        '<h2 id="sec-7">关于文档</h2><table><tr><th>版本</th><th>变更内容</th></tr><tr><td>V3.0</td><td>新增接口</td></tr></table>' +
+        '<h2 id="sec-8">关于本文档</h2><p>此册独有的使用说明</p><h3>修订记录</h3><table><tr><th>版本</th></tr><tr><td>V4.1</td></tr></table>' +
         '<h2 id="sec-5">接口</h2><p>正文</p>';
       return { id, title, model: 'M1', html, source: { repository: title }, ...window.DitaKnowledgeDocument.extractManual(html, id) };
     }));
@@ -179,10 +182,10 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     const request = { title: '测试知识库', sdkVersion: 'v1', model: 'M1', manuals };
     const publication = preparePackage(request), { book } = publication;
     assert.deepEqual(book.commonChapters.map(chapter => [chapter.title, chapter.sources.length]), [
-      ['文档声明', 3], ['适用型号', 2], ['前言', 3], ['修订记录', 1], ['修订记录', 1], ['修订记录', 1]
+      ['文档声明', 3], ['适用型号', 2], ['前言', 3], ...Array.from({ length: 6 }, () => ['修订记录', 1])
     ]);
     assert.ok(book.manuals[2].toc.some(entry => entry.title === '适用型号'));
-    assert.ok(book.manuals.every(manual => manual.toc.some(entry => entry.title === '引言')));
+    assert.ok(book.manuals.every(manual => ['引言', '关于本文档'].every(title => manual.toc.some(entry => entry.title === title))));
     const archive = unzipSync(new Uint8Array(await publication.build().zip.arrayBuffer()));
     for (const manual of manuals) assert.equal(strFromU8(archive['docs/manuals/' + manual.id + '.html']), manual.html);
     assert.equal(preparePackage({ ...request, mergeFrontMatter: false }).book.manuals[1].body, manuals[1].body);
@@ -196,7 +199,10 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     try {
       await reader.goto(pathToFileURL(mergedPath).href);
       assert.equal(await reader.locator('#kbCommonList button').count(), 3);
-      assert.equal(await reader.locator('#kbVersions button').count(), 3);
+      assert.equal(await reader.locator('#kbVersions button').count(), 9);
+      await reader.locator('#kbVersionList summary').click();
+      await reader.locator('#kbVersions button').nth(1).click();
+      await reader.locator('#kbArticle').getByText('新增接口').waitFor();
       assert.match(await reader.locator('.card-chapters').last().innerText(), /手册用途2/);
       await reader.goto(pathToFileURL(mergedPath).href + '#manual=' + manuals[1].id + '&anchor=' + manuals[1].id + '--original');
       await reader.reload();

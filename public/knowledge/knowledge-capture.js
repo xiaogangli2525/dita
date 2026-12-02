@@ -21,8 +21,10 @@
           const value = node.getAttribute('product');
           if (root.DitaManualCore.productValues(value).some(root.DitaModelDiscovery.isModel) && !root.DitaManualCore.matches([value], model)) throw new Error(path + '：仍有明确属于其它型号的正文，请选择能排除这些内容的 DITAVAL 后重新加入。');
         }
+        return doc.documentElement.getAttribute('id') || '';
       }
-      for (const entry of prepared.entries) checkProducts(entry.path, prepared.files.get(entry.path).current);
+      const visible = prepared.entries;
+      const topicKeys = visible.map(entry => [entry.path, checkProducts(entry.path, prepared.files.get(entry.path).current)]);
       for (const note of prepared.noteDefinitions.values()) checkProducts(note.path, note.xml);
       await A.manual.verifyRules(snapshot); check();
       async function loadImageBytes(imagePath) {
@@ -57,8 +59,9 @@
         provenance = await response.json();
       } catch (error) { check(); console.warn('知识库来源信息不可用：', error.name); }
       const id = 'm-' + (await hash(snapshot.root + '\n' + snapshot.path)).slice(0, 16);
-      const extracted = root.DitaKnowledgeDocument.extractManual(html, id);
-      const visible = prepared.entries;
+      // Publication already collapses repeated references to the same source Topic.
+      const chapterIds = await Promise.all(topicKeys.map(async key => 'topic-' + (await hash(JSON.stringify(key))).slice(0, 32)));
+      const extracted = root.DitaKnowledgeDocument.extractManual(html, id, undefined, chapterIds);
       if (visible.length !== extracted.entries.length) throw new Error('发布章节与来源映射不一致');
       const engine = root.DitaKnowledgeSearch.createSearchEngine();
       for (const [index, entry] of extracted.entries.entries()) {

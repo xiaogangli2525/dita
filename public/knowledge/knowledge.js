@@ -19,13 +19,16 @@
         prefixes: get('knowledgePrefixes').checked, mode: get('knowledgeMode').value, module: get('knowledgeModule').value,
         paths: [...get('knowledgeSources').querySelectorAll('input:checked')].map(input => input.value) });
     }
-    function read() { return { mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel || get('knowledgeModel').value.trim(), sdkVersion: get('knowledgeSdk').value, sources: [...recipes.values()] }; }
+    function read() { return { semantic: get('knowledgeSemantic').checked, compact: get('knowledgeCompact').checked, mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel || get('knowledgeModel').value.trim(), sdkVersion: get('knowledgeSdk').value, sources: [...recipes.values()] }; }
     function restore(plan) {
       if (busy) throw Error('请等待当前加入操作完成');
       if (plan.sources.length && !validModel(plan.model)) throw Error('包含手册来源的方案须填写有效的交付型号，例如 ML307G。');
       error('');
       parts.clear(); recipes.clear(); preferences.clear(); sourceStates.clear(); for (const recipe of plan.sources) recipes.set(sourceKey(recipe.repositoryRoot, recipe.path), recipe);
       get('knowledgeMergeFront').checked = plan.mergeFrontMatter !== false;
+      get('knowledgeSemantic').checked = plan.semantic === true;
+      get('knowledgeCompact').checked = plan.compact === true;
+      get('knowledgeRebuild').checked = false;
       chosenModel = plan.sources.length ? plan.model : ''; get('knowledgeModel').value = plan.model; get('knowledgeTitle').value = plan.title; get('knowledgeSdk').value = plan.sdkVersion;
       invalidate(); renderCollection(); if (get('knowledgeDialog').open) void refreshSources();
     }
@@ -33,25 +36,36 @@
     const metadata = root.DitaKnowledgeMetadataUI.createMetadataUI({ get, error, save(key, overrides) {
       const recipe = recipes.get(key); recipe.overrides = overrides; invalidate(); renderCollection();
     } });
-    const sources = root.DitaKnowledgeSources.createSourcesUI({ A, get, error, status, add(recipe, old) {
+    function addSources(input, old, skipExisting = false) {
       if (busy) throw Error('请等待当前核对完成');
       const model = chosenModel || get('knowledgeModel').value.trim();
       if (!validModel(model)) throw Error('请先在发布窗口填写具体交付型号');
-      const clean = root.DitaKnowledgePlan.normalizePlan({ schema: 1, id: 'draft', title: get('knowledgeTitle').value, model, sdkVersion: get('knowledgeSdk').value, sources: [recipe] }).sources[0];
-      const key = sourceKey(clean.repositoryRoot, clean.path), previous = old && sourceKey(old.repositoryRoot, old.path);
-      if (key !== previous && recipes.has(key)) throw Error('方案中已有此仓库的相同入口，请通过已有卡片“编辑来源”。');
-      if (!recipes.has(key) && recipes.size - (previous ? 1 : 0) >= 30) throw Error('最多组合 30 份手册');
-      if (previous && previous !== key) { recipes.delete(previous); parts.delete(previous); sourceStates.delete(previous); }
-      recipes.set(key, clean);
-      parts.delete(key); sourceStates.delete(key); chosenModel = model; invalidate(); renderCollection();
-    } });
+      const keyFor = recipe => sourceKey(recipe.repositoryRoot, recipe.path);
+      const previous = old && keyFor(old);
+      const additions = skipExisting ? input.filter(recipe => !recipes.has(keyFor(recipe))) : input;
+      if (!additions.length) return 0;
+      if (recipes.size + additions.length - (previous ? 1 : 0) > 30) throw Error('最多组合 30 份手册，请减少所选来源');
+      const clean = root.DitaKnowledgePlan.normalizePlan({ ...read(), id: 'draft', schema: 1, model, sources: additions }).sources;
+      for (const recipe of clean) {
+        if (keyFor(recipe) !== previous && recipes.has(keyFor(recipe))) throw Error('方案中已有此仓库的相同入口，请通过已有卡片“编辑来源”。');
+      }
+      if (previous && previous !== keyFor(clean[0])) { recipes.delete(previous); parts.delete(previous); sourceStates.delete(previous); }
+      for (const recipe of clean) {
+        const key = keyFor(recipe);
+        recipes.set(key, recipe); parts.delete(key); sourceStates.delete(key);
+      }
+      chosenModel = model; invalidate(); renderCollection();
+      return clean.length;
+    }
+    const sources = root.DitaKnowledgeSources.createSourcesUI({ A, get, error, status, add: (recipe, old) => addSources([recipe], old) });
+    const bulk = root.DitaKnowledgeBulkSources.createController({ A, get, status, add: rows => addSources(rows, null, true) });
     function readyParts() { return [...recipes].map(([key, recipe]) => parts.has(key) ? root.DitaKnowledgeMetadata.applyMetadata(parts.get(key), recipe) : null); }
     function controls() {
       get('knowledgeMergeFront').disabled = busy;
       get('knowledgeSemantic').disabled = busy;
       get('knowledgeRebuild').disabled = busy || !get('knowledgeSemantic').checked;
       get('knowledgeCompact').disabled = busy || !get('knowledgeSemantic').checked;
-      for (const id of ['knowledgeTitle', 'knowledgeSdk', 'knowledgeVersion', 'knowledgeFilter', 'knowledgePrefixes', 'knowledgeMode', 'knowledgeModule', 'knowledgePlan', 'knowledgePlanSave', 'knowledgePlanLoad', 'knowledgePlanNew', 'knowledgePlanExport', 'knowledgePlanImport', 'knowledgeSourcesAdd', 'knowledgeBatchCheck', 'knowledgeBatchRetry']) get(id).disabled = busy;
+      for (const id of ['knowledgeTitle', 'knowledgeSdk', 'knowledgeVersion', 'knowledgeFilter', 'knowledgePrefixes', 'knowledgeMode', 'knowledgeModule', 'knowledgePlan', 'knowledgePlanSave', 'knowledgePlanLoad', 'knowledgePlanNew', 'knowledgePlanExport', 'knowledgePlanImport', 'knowledgeSourcesAdd', 'knowledgeBulkOpen', 'knowledgeBatchCheck', 'knowledgeBatchRetry']) get(id).disabled = busy;
       get('knowledgeAdd').disabled = busy || loading || filterFailed; get('knowledgeFilter').disabled = busy || loading;
       get('knowledgeBatchCheck').disabled = busy || loading || !recipes.size; get('knowledgeBatchRetry').disabled = busy || loading || ![...recipes.keys()].some(key => !parts.has(key)); get('knowledgeBatchCancel').hidden = !busy;
       get('knowledgeBatchCancel').textContent = generatingVectors ? '取消向量生成' : publishing ? '取消发布' : '取消核对';
@@ -209,7 +223,12 @@
           catch (cause) { if (!active()) return; sourceStates.set(key, { state: 'error', message: cause.message }); staged.delete(key); }
         }
         if (!active()) return;
-        for (const [key, { part }] of staged) {
+        for (const [key, result] of staged) {
+          if (!result.current()) {
+            sourceStates.set(key, { state: 'error', message: '编辑内容已变化，请保存后重新核对' });
+            staged.delete(key); continue;
+          }
+          const { part } = result;
           parts.set(key, part); const recipe = recipes.get(key); recipes.set(key, { ...recipe, title: part.title, previous: { htmlSha256: part.htmlSha256, capturedAt: part.capturedAt } });
           sourceStates.set(key, { state: 'success', message: '已核对 · ' + (part.source.commit?.slice(0, 8) || '无提交信息') + (part.source.dirty ? ' · 含已保存但未提交内容' : '') });
         }
@@ -277,6 +296,11 @@
     const preview = () => publish(true), download = () => publish(false);
     get('knowledgeMergeFront').addEventListener('change', invalidate);
     get('knowledgeSemantic').addEventListener('change', controls);
+    get('knowledgeBulkOpen').addEventListener('click', () => {
+      const model = chosenModel || get('knowledgeModel').value.trim();
+      if (!validModel(model)) { error('请先填写具体交付型号'); get('knowledgeModel').focus(); return; }
+      error(''); bulk.show(model);
+    });
     get('knowledgeSourcesAdd').addEventListener('click', () => sources.show());
     get('knowledgeBatchCheck').addEventListener('click', () => batch());
     get('knowledgeBatchRetry').addEventListener('click', () => batch([...recipes.keys()].filter(key => !parts.has(key))));

@@ -161,6 +161,7 @@
       clearHit(article);
       article.querySelector('.anchor-focus')?.classList.remove('anchor-focus');
       const target = anchor && document.getElementById(anchor);
+      get('kbReferenceMissing').hidden = !anchor || Boolean(target && article.contains(target));
       let chapter = '';
       if (target && article.contains(target)) {
         target.classList.add('anchor-focus');
@@ -260,11 +261,13 @@
       const params = new URLSearchParams(location.hash.slice(1)), id = params.get('manual'), anchor = params.get('anchor');
       const common = commonLinks.get(id)?.get(anchor);
       const manual = common?.view || manuals.get(id) || sharedViews.get(id);
+      get('kbReferenceMissing').hidden = !id || Boolean(manual);
       if (manual) void read(manual, common?.anchor || anchor, (params.get('find') || '').slice(0, 200), viewVersion); else home();
     }
     function results(useSemantic = false) {
       cancelSearch(); clearTimeout(timer); viewVersion++; const query = get('kbSearch').value.trim().slice(0, 200);
       if (!query) { renderRoute(); return; }
+      get('kbReferenceMissing').hidden = true;
       const start = performance.now(), manualId = get('kbScope').value, scope = filters();
       const matches = engine.search(records, book.index, query, manualId, 40, scope);
       if (get('kbResults').hidden) window.scrollTo(0, 0);
@@ -326,12 +329,16 @@
       if (links.children.length) get('kbNavigation').append(nav);
       else links.hidden = true;
       for (const manual of book.manuals) {
-        const revision = manual.entries.find(entry => /^(关于文档|关于本文档|修订记录)$/.test(entry.title) && entry.text.includes('修订记录'));
-        if (!revision && !manual.version) continue;
-        const row = make('tr'), detail = make('td');
-        if (revision) detail.append(chapterButton(manual, { title: '查看修订记录', anchor: revision.anchor }));
-        else detail.textContent = '—';
-        const versionsInText = revision?.text.match(/\bV\d+(?:\.\d+)+\b/gi) || [];
+        const moved = new Set(book.commonChapters.filter(chapter => chapter.title === '修订记录' && chapter.sources[0].manualId === manual.id)
+          .map(chapter => chapter.sources[0].ids[0]));
+        const histories = manual.entries.filter(entry => moved.has(entry.anchor) || entry.revisionHistory || entry.title === '修订记录');
+        if (!histories.length && !manual.version) continue;
+        const row = make('tr'), detail = make('td'), versionsInText = [];
+        for (const entry of histories) {
+          detail.append(chapterButton(manual, { title: '查看修订记录', anchor: entry.anchor }));
+          versionsInText.push(...(entry.text.match(/\bV\d+(?:\.\d+)+\b/gi) || []));
+        }
+        if (!histories.length) detail.textContent = '—';
         row.append(make('th', manual.title), make('td', manual.version || [...new Set(versionsInText)].join('、') || '—'), detail); versions.append(row);
       }
       get('kbVersionList').hidden = !versions.children.length;
@@ -593,7 +600,7 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 <div class="shell" id="kbShell"><header class="topbar"><button id="kbMenu" class="menu-button" type="button" aria-controls="kbSidebar" aria-expanded="false" aria-label="打开文档目录">☰</button><div class="search-area"><label class="searchbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 5 5" stroke="currentColor" stroke-width="1.5"/></svg><input id="kbSearch" type="search" maxlength="200" aria-label="搜索知识库" placeholder="搜索命令、参数或使用方法…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="kbSuggestions" aria-expanded="false"><kbd>Ctrl K</kbd></label><div id="kbSuggestions" class="suggestions" role="listbox" aria-label="搜索建议" hidden></div></div><select id="kbScope" class="scope" aria-label="搜索范围"><option value="">全部手册</option></select><button id="kbCatalogToggle" class="catalog-toggle" type="button" aria-expanded="false" aria-controls="kbSymbols">命令 / API 索引</button></header>
 <main class="main"><div class="context-bar"><div id="kbBreadcrumb" class="breadcrumb">文档中心</div><div class="filterbar">${semanticOption}<label>开发方式<select id="kbMode" class="scope"><option value="">全部方式</option><option value="AT">AT 命令</option><option value="OC">OpenCPU</option><option value="other">通用</option></select></label><label>功能模块<select id="kbModule" class="scope"><option value="">全部模块</option></select></label></div></div>
 <section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>优先定位到定义，其余符号可查看原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section>
-<section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div><section class="common-panel" id="kbCommon" hidden><h2>公共说明</h2><div id="kbScopeSummary"></div><div id="kbCommonList"></div><details id="kbVersionList"><summary>各手册版本与修订记录</summary><table><thead><tr><th>手册</th><th>版本</th><th>修订记录</th></tr></thead><tbody id="kbVersions"></tbody></table></details></section></section>
+<p id="kbReferenceMissing" role="status" hidden>当前知识库版本找不到此引用，请通过目录或搜索重新定位。</p><section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div><section class="common-panel" id="kbCommon" hidden><h2>公共说明</h2><div id="kbScopeSummary"></div><div id="kbCommonList"></div><details id="kbVersionList"><summary>各手册版本与修订记录</summary><table><thead><tr><th>手册</th><th>版本</th><th>修订记录</th></tr></thead><tbody id="kbVersions"></tbody></table></details></section></section>
 <section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
 <script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()});</script></body></html>`;
   }

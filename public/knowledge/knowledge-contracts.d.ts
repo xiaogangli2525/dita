@@ -1,7 +1,7 @@
 import type { DeliveryReport } from '../data-contracts';
 export interface FrontCandidate { scopeSummary?:string; title:string; anchor:string; html:string; signature:string; display:string; ids:string[]; positions:number[] }
 export interface CommonChapter { title:string; body:string; sources:{ manualId:string; ids:string[]; positions:number[] }[] }
-export interface KnowledgeEntry { readonly sharedKey?: string; readonly structure?: import('./knowledge-structure').KnowledgeStructure; readonly anchor: string; readonly title: string; readonly text: string;
+export interface KnowledgeEntry { readonly revisionHistory?: boolean; readonly sharedKey?: string; readonly structure?: import('./knowledge-structure').KnowledgeStructure; readonly anchor: string; readonly title: string; readonly text: string;
   readonly sourcePath?: string; readonly fingerprint?: string; readonly kind?: string; readonly aliases?: readonly string[];
   readonly symbols?: readonly string[]; readonly definedSymbols?: readonly string[] }
 export interface SearchRecord { readonly sharedKey?: string; readonly structure?: import('./knowledge-structure').KnowledgeStructure; readonly sourcePath?:string; readonly title: string; readonly text: string; readonly manualId: string; readonly manualTitle?: string;
@@ -14,7 +14,7 @@ export interface KnowledgeRecipe {
   readonly version: string; readonly filterPath: string; readonly prefixes: boolean; readonly mode: 'OC'|'AT'|'other'; readonly module: string;
   readonly overrides: Readonly<Record<string, EntryOverride>>; readonly previous?: { readonly htmlSha256: string; readonly capturedAt: string };
 }
-export interface KnowledgePlan { readonly mergeFrontMatter?: boolean; readonly schema: 1; readonly id: string; readonly title: string; readonly model: string;
+export interface KnowledgePlan { readonly semantic?: boolean; readonly compact?: boolean; readonly mergeFrontMatter?: boolean; readonly schema: 1; readonly id: string; readonly title: string; readonly model: string;
   readonly sdkVersion: string; readonly sources: readonly KnowledgeRecipe[] }
 export interface KnowledgeSource {
   readonly revision?: string; readonly assets?: readonly {readonly path:string; readonly sha256:string|null}[]; readonly repository: string; readonly branch: string; readonly commit: string | null; readonly dirty: boolean | null;

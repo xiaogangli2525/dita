@@ -31,9 +31,15 @@
       if (revision) {
         // Move a self-contained history only. An "About" page with other guidance stays intact.
         const rest = /** @type {HTMLElement} */ (holder.cloneNode(true));
-        if (rest.querySelectorAll('table').length !== 1 || !rest.querySelector('table')?.textContent.includes('版本')) continue;
-        rest.querySelector('table')?.remove();
-        if (rest.querySelector('img,svg,a') || !/^(关于文档|关于本文档|修订记录)(修订记录)?$/.test(rest.textContent.replace(/\s/g, ''))) continue;
+        const tables = rest.querySelectorAll('table');
+        if (tables.length !== 1) continue;
+        const table = tables[0], headers = [...(table.rows[0]?.cells || [])].map(cell => cell.textContent.trim());
+        if (table.rows.length < 2 || !headers.some(value => /^(文档)?版本(号)?$/.test(value))) continue;
+        const caption = table.caption?.textContent.trim();
+        table.remove();
+        const outside = rest.textContent.replace(/\s/g, '');
+        if (rest.querySelector('img,svg,a') || !/^(关于文档|关于本文档|修订记录)(修订记录)?$/.test(outside)) continue;
+        if (!outside.endsWith('修订记录') && caption !== '修订记录' && !headers.some(value => /^(修订|修改|变更)(内容|说明|记录|日期)$/.test(value))) continue;
       }
       const html = holder.innerHTML, ids = [], positions = [];
       const elements = [...holder.querySelectorAll('*')];
@@ -71,24 +77,32 @@
     }
     return candidates;
   }
-  /** @param {string} html @param {string} id */
-  function extractManual(html, id, Parser = root.DOMParser) {
+  /** @param {string} html @param {string} id @param {typeof DOMParser} [Parser] @param {readonly string[]} [chapterIds] */
+  function extractManual(html, id, Parser = root.DOMParser, chapterIds) {
     if (!/^m-[a-f0-9]{12,64}$/.test(id)) throw new Error('知识库手册标识无效');
     const doc = new Parser().parseFromString(html, 'text/html');
     doc.querySelectorAll('script,iframe,object,embed,link,meta,base,form,input,button').forEach(node => node.remove());
+    const headings = [...doc.body.querySelectorAll(':scope > h2[id]')].filter(node => /^sec-\d+$/.test(node.id));
+    if (!headings.length) throw new Error('手册没有可发布的章节');
+    const sections = new Map();
+    if (chapterIds) {
+      if (chapterIds.length !== headings.length || new Set(chapterIds).size !== chapterIds.length ||
+          chapterIds.some(anchor => !/^topic-[a-f0-9]{32}$/.test(anchor))) throw Error('发布章节与来源标识不一致');
+      headings.forEach((node, index) => sections.set(node.id, chapterIds[index]));
+    }
+    // Rewrite both ends of cross-topic links, including explicit DITA element IDs.
+    const qualify = (/** @type {string} */ anchor) => id + '--' + anchor.replace(/^sec-\d+(?=$|-node-)/, key => sections.get(key) || key);
     for (const element of doc.querySelectorAll('*')) {
       for (const attr of [...element.attributes]) if (/^on/i.test(attr.name)) element.removeAttribute(attr.name);
-      if (element.id) element.id = id + '--' + element.id;
+      if (element.id) element.id = qualify(element.id);
       const href = element.getAttribute('href');
       if (href !== null) {
-        if (href.startsWith('#')) element.setAttribute('href', '#' + id + '--' + href.slice(1));
+        if (href.startsWith('#')) element.setAttribute('href', '#' + qualify(href.slice(1)));
         else if (!/^(https?:|mailto:)/i.test(href)) throw new Error('知识库包含不可离线定位的链接：' + href);
       }
       if (element.localName === 'img' && !/^data:image\//i.test(element.getAttribute('src') || '')) throw new Error('知识库图片未打包为离线资源');
     }
     doc.body.querySelectorAll(':scope > h1,:scope > .publication-scope,:scope > .publication-version,:scope > nav.toc').forEach(node => node.remove());
-    const headings = [...doc.body.querySelectorAll('h2[id]')].filter(node => node.id.startsWith(id + '--sec-'));
-    if (!headings.length) throw new Error('手册没有可发布的章节');
     const footnotes = doc.body.querySelector('.export-footnotes');
     // Keep revision markup in the reader. Index the text with deletions omitted.
     const indexTree = (/** @type {Node} */ node) => structure.tree(node, { omitDeleted: true });
@@ -106,8 +120,12 @@
       });
       const text = structure.prose([structure.rawText(indexed), ...notes].join(' '));
       const title = structure.rawText(indexTree(heading)).trim(), blocks = structure.extract(indexed, noteMap, heading.id);
+      // An About chapter can contain useful guidance alongside a real revision history.
+      // Keep that chapter in place and still link its history from the version table.
+      const hasHistory = /^(关于文档|关于本文档)$/.test(title) && [...content.querySelectorAll('h2,h3,h4,h5,h6,caption')]
+        .some(node => structure.rawText(indexTree(node)).trim() === '修订记录');
       range.deleteContents(); range.insertNode(content);
-      return { anchor: heading.id, title, text, structure: structure.seal(title, text, blocks.units, blocks.warnings) };
+      return { anchor: heading.id, title, text, ...(hasHistory ? { revisionHistory: true } : {}), structure: structure.seal(title, text, blocks.units, blocks.warnings) };
     });
     const toc = entries.map(({ anchor, title }) => ({ anchor, title }));
     return { body: doc.body.innerHTML, toc, entries, frontCandidates: frontCandidates(doc.body, toc) };
@@ -116,7 +134,7 @@
   function chapterPage(body, anchor, Parser = root.DOMParser) {
     const doc = new Parser().parseFromString(body, 'text/html'), heading = doc.getElementById(anchor);
     if (!heading) throw Error('章节原文不存在，请重新核对来源');
-    const headings = [...doc.querySelectorAll('h2[id]')].filter(node => /^m-[a-f0-9]+--sec-\d+$/.test(node.id));
+    const headings = [...doc.querySelectorAll('h2[id]')].filter(node => /^m-[a-f0-9]+--(?:sec-\d+|topic-[a-f0-9]{32})$/.test(node.id));
     const next = headings[headings.indexOf(heading) + 1], footnotes = doc.querySelector('.export-footnotes');
     const range = doc.createRange(); range.setStartBefore(heading);
     if (next) range.setEndBefore(next); else if (footnotes) range.setEndBefore(footnotes); else range.setEnd(doc.body, doc.body.childNodes.length);

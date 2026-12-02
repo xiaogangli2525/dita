@@ -186,10 +186,22 @@ test('one publication plan captures real HTTP and a separate Git manual without 
   });
   await stage('saved plans restore both sources and recapture all without workspace navigation', async () => {
     assert.equal(await page.isChecked('#knowledgeMergeFront'), true); await page.uncheck('#knowledgeMergeFront');
+    await page.check('#knowledgeSemantic');
+    await page.locator('.knowledge-vector-options summary').click();
+    await page.check('#knowledgeCompact'); await page.check('#knowledgeRebuild');
     await page.click('#knowledgePlanSave'); await page.waitForFunction(() => document.getElementById('knowledgeStatus').textContent.includes('方案已保存'));
     await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton'); await page.locator('.knowledge-part').first().waitFor();
     assert.equal(await page.isChecked('#knowledgeMergeFront'), false);
+    assert.equal(await page.isChecked('#knowledgeSemantic'), true);
+    assert.equal(await page.isChecked('#knowledgeCompact'), true);
+    assert.equal(await page.isChecked('#knowledgeRebuild'), false);
     assert.equal(await page.locator('.knowledge-part').count(), 2); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), true); await check(); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
+    if (process.env.BLINK_MODELS) {
+      const zip = await archive();
+      assert.equal(JSON.parse(strFromU8(zip['docs/knowledge.json'])).semantic.schema, 2);
+      assert.equal(JSON.parse(strFromU8(zip['docs/manifest.json'])).semantic.vectorEncoding, 'int8');
+    }
+    await page.uncheck('#knowledgeSemantic');
     assert.equal(await page.evaluate(() => window.DitaApp.state.root), http); assert.deepEqual(errors, []);
     for (const [name, bytes] of original) assert.deepEqual(await fs.readFile(path.join(http, name)), bytes);
   });
@@ -263,6 +275,69 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     await page.locator('#knowledgeSources input[value="http_httpsusermanual.ditamap"]').check(); await page.click('#knowledgeAdd');
     assert.match(await page.locator('#knowledgeError').innerText(), /分支.*编辑来源/);
     assert.match(await page.locator('#knowledgeCollection').innerText(), /another-branch/);
+  });
+
+  await stage('bulk addition resolves ambiguous inputs and preserves existing recipes', async () => {
+    await fs.writeFile(path.join(tcp, 'resources.ditamap'), '<map><title>外设手册</title><topicref href="uart.dita"/></map>');
+    await fs.writeFile(path.join(tcp, 'uart.dita'), '<topic id="uart"><title>UART</title><body><p id="pins">引脚设置</p></body></topic>');
+    await fs.writeFile(path.join(tcp, 'gpio.dita'), '<topic id="gpio"><title>GPIO</title><body><p><xref href="uart.dita#uart/pins">串口引脚</xref></p></body></topic>');
+    await page.click('#knowledgeBulkOpen'); await page.check('#knowledgeBulkAll'); await page.click('#knowledgeBulkRead');
+    const row = name => page.locator('.knowledge-bulk-row').filter({ has: page.getByRole('checkbox', { name, exact: true }) });
+    const httpRow = row('HTTP文档库'), tcpRow = row('TCP文档库');
+    await tcpRow.getByLabel('手册入口').waitFor();
+    assert.equal(await tcpRow.getByLabel('手册入口').inputValue(), '');
+    assert.equal(await page.isDisabled('#knowledgeBulkAdd'), true);
+    await httpRow.getByLabel('手册入口').selectOption(map);
+    await httpRow.getByLabel('正文条件过滤').selectOption('filters/filter_tbd.ditaval');
+    await tcpRow.getByLabel('手册入口').selectOption('resources.ditamap');
+    await tcpRow.getByLabel('正文条件过滤').selectOption('g.ditaval');
+    await page.selectOption('#knowledgeBulkMode', 'OC'); await page.click('#knowledgeBulkAdd');
+    await page.locator('#knowledgeBulkDialog').waitFor({ state: 'hidden' });
+    assert.match(await page.locator('#knowledgeStatus').innerText(), /已加入 1 份来源，已有 1 份/);
+    assert.equal(await page.locator('.knowledge-part').count(), 2);
+    const old = page.locator('.knowledge-part').filter({ hasText: 'another-branch' });
+    await old.getByRole('button', { name: '移除' }).click();
+    assert.match(await page.locator('.knowledge-part').innerText(), /OC/);
+  });
+
+  await stage('exported references survive insertion, reordering and repeated topicrefs, and reject deleted chapters', async () => {
+    await page.uncheck('#knowledgeSemantic');
+    async function publish() {
+      await check();
+      const files = await archive(), book = JSON.parse(strFromU8(files['docs/knowledge.json']));
+      const json = path.join(temporary, 'current.json');
+      await fs.writeFile(json, files['docs/knowledge.json']);
+      return { manual: book.manuals[0], files, json };
+    }
+    const first = await publish(), original = first.manual.entries[0].anchor, id = first.manual.id;
+    assert.match(original, /--topic-[a-f0-9]{32}$/);
+    const read = (json, anchor) => execFileSync(process.execPath, ['bin/blink-cli.js', '--kb', json, '--get', id + '#' + anchor, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const mapFile = path.join(tcp, 'resources.ditamap');
+    const writeMap = names => fs.writeFile(mapFile, '<map><title>外设手册</title>' + names.map(name => '<topicref href="' + name + '.dita"/>').join('') + '</map>');
+    await writeMap(['gpio', 'uart', 'uart']);
+    const updated = await publish();
+    assert.deepEqual(updated.manual.entries.map(entry => entry.title), ['GPIO', 'UART']);
+    assert.equal(JSON.parse(read(updated.json, original)).title, 'UART');
+    assert.throws(() => read(updated.json, id + '--sec-0'), /找不到/);
+    const reader = await browser.newPage(), file = path.join(temporary, 'reordered.html');
+    try {
+      const { pathToFileURL } = require('node:url');
+      await fs.writeFile(file, updated.files['docs/index.html']);
+      const base = pathToFileURL(file).href + '#manual=' + id + '&anchor=';
+      await reader.goto(base + updated.manual.entries[0].anchor);
+      await reader.locator('#kbArticle').getByText('串口引脚').click();
+      await reader.locator('#kbArticle .anchor-focus').filter({ hasText: '引脚设置' }).waitFor();
+      await writeMap(['uart', 'gpio']);
+      assert.equal(JSON.parse(read((await publish()).json, original)).title, 'UART');
+      await writeMap(['gpio']);
+      await fs.writeFile(path.join(tcp, 'gpio.dita'), '<topic id="gpio"><title>GPIO</title><body><p>独立引脚</p></body></topic>');
+      const removed = await publish();
+      assert.throws(() => read(removed.json, original), /找不到/);
+      await fs.writeFile(file, removed.files['docs/index.html']);
+      await reader.goto(base + original); await reader.reload();
+      await reader.locator('#kbReferenceMissing').waitFor();
+      assert.equal(await reader.locator('#kbArticle .anchor-focus').count(), 0);
+    } finally { await reader.close(); }
   });
 
 });
