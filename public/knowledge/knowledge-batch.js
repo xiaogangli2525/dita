@@ -31,7 +31,7 @@
           return Response.json({ error: '发布快照未包含文件：' + path }, { status: 404 });
         } }
       };
-      const result = await root.DitaKnowledgeCapture.createCapture(isolated).collect(recipe.path, { model, version: recipe.version, filterPath: recipe.filterPath, prefixes: recipe.prefixes }, signal);
+      const result = await root.DitaKnowledgeCapture.createCapture(isolated).collect(recipe.path, { model, version: recipe.version, filterPath: recipe.filterPath, prefixes: recipe.prefixes, previous: recipe.previous }, signal);
       async function verify() {
         if (!current()) throw Error('编辑内容已变化，请保存后重新核对');
         await post('verify', bundle.receipt);

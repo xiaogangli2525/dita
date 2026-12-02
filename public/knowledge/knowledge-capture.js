@@ -1,7 +1,7 @@
 'use strict';
 (function (root) {
   function createCapture(A) {
-    async function collect(path, { model, version = '', filterPath = '', prefixes = false }, signal) {
+    async function collect(path, { model, version = '', filterPath = '', prefixes = false, previous }, signal) {
       const workspace = A.api.token;
       const snapshot = await A.manual.capture(path, { filterPath, model, includeTopic: root.DitaKnowledgePlan.includesTopic });
       function check() {
@@ -54,11 +54,19 @@
       const hash = root.DitaBrowserFiles.sha256;
       let provenance = { commit: null, branch: snapshot.branch, dirty: null };
       try {
-        const response = await A.api.request('/api/provenance', { signal });
+        const response = await A.api.request('/api/provenance?knowledge=1', { signal });
         if (!response.ok) throw Error(await A.api.error(response));
         provenance = await response.json();
-      } catch (error) { check(); console.warn('知识库来源信息不可用：', error.name); }
-      const id = 'm-' + (await hash(snapshot.root + '\n' + snapshot.path)).slice(0, 16);
+      } catch (error) {
+        check();
+        if (!previous) throw Error('无法读取手册来源标识，请重试：' + error.message);
+        console.warn('知识库来源信息不可用：', error.name);
+      }
+      // Older saved plans can reproduce the exact path-based IDs in shipped packages.
+      // Once captured, the plan carries the ID across a deliberate source remap.
+      const scope = previous ? (previous.referenceRoot || snapshot.root) :
+        (provenance.repositoryId ? 'git:' + provenance.repositoryId : snapshot.root);
+      const id = previous?.manualId || 'm-' + (await hash(scope + '\n' + snapshot.path)).slice(0, 16);
       // Publication already collapses repeated references to the same source Topic.
       const chapterIds = await Promise.all(topicKeys.map(async key => 'topic-' + (await hash(JSON.stringify(key))).slice(0, 32)));
       const extracted = root.DitaKnowledgeDocument.extractManual(html, id, undefined, chapterIds);

@@ -38,6 +38,25 @@ test('isolated captures from different repositories keep same-path documents and
   await fs.appendFile(path.join(roots[1], 'topics/a.dita'), '<!-- changed after capture -->');
   await assert.rejects(call('verify', b.receipt), /已变化/);
 });
+test('portable repository identity follows Git history or a normalized remote and separates forks', async t => {
+  const { base, roots: [root, other], access, command } = await setup(t);
+  const copy = path.join(base, 'renamed-copy');
+  command(base, 'clone', '--quiet', root, copy);
+  const id = async repositoryRoot => (await access.open({ repositoryRoot })).repositoryId();
+  const original = await id(root);
+  assert.match(original, /^[a-f0-9]{64}$/);
+  assert.equal(await id(copy), original);
+  assert.notEqual(await id(other), original);
+  command(copy, '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '--allow-empty', '-qm', 'later release');
+  assert.equal(await id(copy), original);
+  command(root, 'remote', 'add', 'origin', 'https://example.invalid/team/sdk.git');
+  command(copy, 'remote', 'set-url', 'origin', 'git@example.invalid:team/sdk.git');
+  const hosted = await id(root);
+  assert.equal(await id(copy), hosted);
+  command(copy, 'remote', 'set-url', 'origin', 'https://example.invalid/other/sdk');
+  assert.notEqual(await id(copy), hosted);
+});
+
 test('a branch, tag or commit reads Git objects without checking out over dirty files', async t => {
   const { roots: [root], call, recipe, command } = await setup(t), source = path.join(root, 'topics/a.dita');
   command(root, 'switch', '-c', 'release'); await fs.writeFile(source, '<topic id="release"><title>发布版</title><body><p>AT+RELEASE</p></body></topic>'); command(root, 'add', '.'); command(root, '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'release');

@@ -47,13 +47,18 @@ def get_args(argv):
 
 def manual_id(manuals, query):
     key = query.strip().lower()
-    exact = [m for m in manuals if key in (m["id"].lower(), m["title"].lower())]
-    if exact:
-        return exact[0]["id"]
-    matches = [m for m in manuals if key in m["title"].lower()]
-    if len(matches) != 1:
-        raise ValueError("找不到手册或匹配到多份手册，请使用完整手册名称或 ID")
-    return matches[0]["id"]
+    for manual in manuals:
+        if manual["id"].lower() == key:
+            return manual["id"]
+    exact = [m for m in manuals if key == m["title"].lower()]
+    matches = exact or [m for m in manuals if key in m["title"].lower()]
+    if len(matches) == 1:
+        return matches[0]["id"]
+    if matches:
+        candidates = [f'{m["title"]} [{m["id"]}] · {m.get("module") or (m.get("source") or {}).get("repository") or m["title"]}'
+                      for m in matches]
+        raise ValueError("--manual 匹配到多份手册，请指定 ID：\n" + "\n".join(candidates))
+    raise ValueError("找不到手册：" + query)
 
 
 def chapter(manuals, args, base):

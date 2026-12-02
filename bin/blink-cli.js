@@ -65,11 +65,13 @@ function parseArgs(args) {
 
 function resolveManual(book, value) {
   const key = String(value).trim().toLocaleLowerCase();
-  const exact = book.manuals.find(manual => manual.id.toLocaleLowerCase() === key || manual.title.toLocaleLowerCase() === key);
-  if (exact) return exact;
-  const matches = book.manuals.filter(manual => manual.title.toLocaleLowerCase().includes(key));
+  const byId = book.manuals.find(manual => manual.id.toLocaleLowerCase() === key);
+  if (byId) return byId;
+  const exact = book.manuals.filter(manual => manual.title.toLocaleLowerCase() === key);
+  const matches = exact.length ? exact : book.manuals.filter(manual => manual.title.toLocaleLowerCase().includes(key));
   if (matches.length === 1) return matches[0];
-  if (matches.length > 1) throw new Error('--manual 匹配到多份手册，请使用完整手册名称或 ID');
+  if (matches.length > 1) throw new Error('--manual 匹配到多份手册，请指定 ID：\n' +
+    matches.map(manual => manual.title + ' [' + manual.id + '] · ' + (manual.module || manual.source?.repository || manual.title)).join('\n'));
   throw new Error('找不到手册：' + value);
 }
 
