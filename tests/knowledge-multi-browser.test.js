@@ -38,7 +38,19 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     await page.locator('#knowledgeSourceDialog').waitFor({ state: 'hidden' });
   }
   async function check(button = '#knowledgeBatchCheck') { await page.click(button); await page.waitForFunction(() => !document.getElementById('knowledgeBatchCheck').disabled && document.getElementById('knowledgeStatus').textContent.startsWith('核对完成'), null, { timeout: 90000 }); }
-  async function archive() { assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false, await page.locator('#knowledgeCollection').innerText()); const waiting = page.waitForEvent('download'); await page.click('#knowledgeDownload'); const download = await waiting; return unzipSync(new Uint8Array(await fs.readFile(await download.path()))); }
+  async function archive() {
+    assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false, await page.locator('#knowledgeCollection').innerText());
+    const semantic = await page.isChecked('#knowledgeSemantic');
+    const waiting = page.waitForEvent('download', { timeout: semantic ? 120000 : 20000 });
+    await page.click('#knowledgeDownload');
+    let download;
+    try { download = await waiting; }
+    catch (cause) {
+      const status = await page.locator('#knowledgeStatus').innerText(), error = await page.locator('#knowledgeError').innerText();
+      throw Error('等待知识库下载失败：' + status + ' ' + error, { cause });
+    }
+    return unzipSync(new Uint8Array(await fs.readFile(await download.path())));
+  }
   async function stage(name, action) { let passed = false; await t.test(name, async () => { await action(); passed = true; }); assert.ok(passed, 'Stop after failed batch workflow: ' + name); }
   await stage('cross-repository routes keep the origin, workspace-token and repository allowlist guards', async () => {
     const endpoint = 'http://127.0.0.1:' + port + '/api/knowledge/catalog';
