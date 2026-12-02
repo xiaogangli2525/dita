@@ -53,6 +53,8 @@ test('portable repository identity follows Git history or a normalized remote an
   command(copy, 'remote', 'set-url', 'origin', 'git@example.invalid:team/sdk.git');
   const hosted = await id(root);
   assert.equal(await id(copy), hosted);
+  command(copy, 'remote', 'set-url', 'origin', 'git@example.invalid:/team/sdk.git');
+  assert.equal(await id(copy), hosted);
   command(copy, 'remote', 'set-url', 'origin', 'https://example.invalid/other/sdk');
   assert.notEqual(await id(copy), hosted);
 });

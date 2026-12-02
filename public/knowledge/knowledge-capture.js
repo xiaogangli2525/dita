@@ -59,7 +59,7 @@
         provenance = await response.json();
       } catch (error) {
         check();
-        if (!previous) throw Error('无法读取手册来源标识，请重试：' + error.message);
+        if (!previous) throw Error('无法读取手册来源标识，请重试：' + error.message, { cause: error });
         console.warn('知识库来源信息不可用：', error.name);
       }
       // Older saved plans can reproduce the exact path-based IDs in shipped packages.

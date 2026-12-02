@@ -70,8 +70,13 @@ function resolveManual(book, value) {
   const exact = book.manuals.filter(manual => manual.title.toLocaleLowerCase() === key);
   const matches = exact.length ? exact : book.manuals.filter(manual => manual.title.toLocaleLowerCase().includes(key));
   if (matches.length === 1) return matches[0];
-  if (matches.length > 1) throw new Error('--manual 匹配到多份手册，请指定 ID：\n' +
-    matches.map(manual => manual.title + ' [' + manual.id + '] · ' + (manual.module || manual.source?.repository || manual.title)).join('\n'));
+  if (matches.length > 1) {
+    const candidates = matches.map(manual => {
+      const labels = new Set([manual.module, manual.source?.repository].filter(label => label && label !== manual.title));
+      return [manual.title + ' [' + manual.id + ']', ...labels].join(' · ');
+    });
+    throw new Error('--manual 匹配到多份手册，请指定 ID：\n' + candidates.join('\n'));
+  }
   throw new Error('找不到手册：' + value);
 }
 

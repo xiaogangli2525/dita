@@ -55,8 +55,11 @@ def manual_id(manuals, query):
     if len(matches) == 1:
         return matches[0]["id"]
     if matches:
-        candidates = [f'{m["title"]} [{m["id"]}] · {m.get("module") or (m.get("source") or {}).get("repository") or m["title"]}'
-                      for m in matches]
+        candidates = []
+        for manual in matches:
+            labels = (manual.get("module"), (manual.get("source") or {}).get("repository"))
+            details = dict.fromkeys(label for label in labels if label and label != manual["title"])
+            candidates.append(" · ".join([f'{manual["title"]} [{manual["id"]}]', *details]))
         raise ValueError("--manual 匹配到多份手册，请指定 ID：\n" + "\n".join(candidates))
     raise ValueError("找不到手册：" + query)
 
