@@ -81,7 +81,7 @@
     return { issues, excludedRevisions, oxygenRevisions };
   }
 
-  function prepare(snapshot, model = '', validateProject = true, { useRules = true, prefixes = false } = {}) {
+  function prepare(snapshot, model = '', validateProject = true, { useRules = true, prefixes = false, requireNoteReview = false } = {}) {
     const profile = profileOf(snapshot);
     const plan = resolver.planMap(snapshot.map, model, profile), files = resolver.scopeFiles(snapshot.files, plan, profile);
     let excludedRevisions, oxygenRevisions;
@@ -120,10 +120,13 @@
       prefixes, profile, activeOrigins,
       knownModels: [...(snapshot.project.models || []), ...discoverModels(snapshot, profile).models]
     }) : { files };
-    if (projection.issues?.length) {
-      const message = projection.issues.some(item => item.kind === 'model-scope') ?
-        '有注脚的型号范围需要核对，请使用独立规则后再导出' : '注脚规则已过期，请重新核对后导出';
-      throw Object.assign(new Error(message), { issues: [...projection.issues, ...projection.noteReview] });
+    if (projection.issues?.length || requireNoteReview && projection.noteReview?.length) {
+      const issues = [...projection.issues, ...projection.noteReview];
+      const message = issues.some(item => item.kind === 'model-scope') ?
+        '有注脚的型号范围需要核对，请使用独立规则后再导出' :
+        issues.some(item => item.kind === 'stale-rule') ? '注脚规则已过期，请重新核对后导出' :
+          '有型号注脚需核对，请启用明确型号前缀筛选或确认独立规则';
+      throw Object.assign(new Error(message), { issues });
     }
     const result = baseline && !projection.applied && !projection.prefixApplied ? baseline : publish(projection.files, projection);
     result.oxygenRevisions = oxygenRevisions;
@@ -202,6 +205,19 @@
     return [...paths].map(path => snapshot.buffers.get(path)).filter(file => file?.dirty);
   }
 
-  const api = { prepare, listNotes, saveCandidates, discoverModels, listModels };
+  const noteRevision = note => JSON.stringify([note.before, note.context, note.conditions]);
+  function describeNoteIssues(issues, digest) {
+    return Promise.all((issues || []).filter(item => ['prefix', 'model-scope', 'stale-rule'].includes(item.kind)).map(async item => {
+      const { path, kind, message, note } = item;
+      const locator = { path, kind, message, xmlPath: note?.xmlPath || item.xmlPath };
+      if (!note) return locator;
+      let line = 1;
+      for (let index = 0; index < note.start; index++) if (note.source[index] === '\n') line++;
+      const text = note.text.replace(/\s+/g, ' ').trim();
+      return { ...locator, line, excerpt: text.length > 180 ? text.slice(0, 180) + '…' : text, fingerprint: await digest(noteRevision(note)) };
+    }));
+  }
+
+  const api = { prepare, listNotes, saveCandidates, discoverModels, listModels, describeNoteIssues, noteRevision };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaManualDomain = api;
 })(typeof window === 'undefined' ? globalThis : window);

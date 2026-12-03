@@ -56,3 +56,11 @@
 .knowledge-bulk-row>label{display:flex;align-items:center;gap:8px}
 .knowledge-bulk-row .knowledge-source-meta{margin:8px 0 0}
 .knowledge-bulk-row small{color:var(--muted)}
+
+.knowledge-note-issues{font-size:12px;margin-top:10px}
+.knowledge-note-issues summary{color:var(--danger);cursor:pointer}
+.knowledge-note-issues ul{list-style:none;padding:0;margin:5px 0 0}
+.knowledge-note-issues li{border-top:1px solid var(--border);padding:8px 0;overflow-wrap:anywhere}
+.knowledge-note-issues li p{margin:4px 0}
+.knowledge-note-issues li small{display:block;color:var(--muted)}
+.knowledge-note-issues li button{position:static;font-size:11px;margin-top:6px;padding:4px 8px;border:1px solid var(--border);border-radius:5px}

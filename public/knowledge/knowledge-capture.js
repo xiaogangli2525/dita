@@ -11,8 +11,7 @@
       check();
       const unsaved = A.manual.saveCandidates(snapshot);
       if (unsaved.length) throw new Error('请先保存手册中的修改：' + unsaved.map(file => file.path).join('、'));
-      const prepared = A.manual.prepare(snapshot, model, true, { prefixes });
-      if (prepared.noteReview?.length) throw new Error(prepared.noteReview.some(item => item.kind === 'prefix') ? '有型号注脚需核对：请启用明确型号前缀筛选，或先在“交付手册”中确认独立规则。' : '有型号注脚范围需逐段确认，请先在“交付手册”中处理独立规则。');
+      const prepared = A.manual.prepare(snapshot, model, true, { prefixes, requireNoteReview: true });
       // The selected model scopes Map branches and notes. Reject incompatible
       // conditions in the remaining body before it can enter the search index.
       function checkProducts(path, content) {

@@ -65,7 +65,7 @@
       const originals=notes.listFootnotes(file.current,path),matched=new Map(),replacements=[];
       for(const rule of rules){
         const note=originals.find(note=>note.xmlPath===rule.xmlPath);
-        if(!matches(rule,note)){issues.push({path,kind:'stale-rule',note,message:'注脚规则已过期，请重新核对：'+rule.xmlPath});continue;}
+        if(!matches(rule,note)){issues.push({path,kind:'stale-rule',xmlPath:rule.xmlPath,note,message:'注脚规则已过期，请重新核对：'+rule.xmlPath});continue;}
         if(!active(note))continue;
         let inner=partition(note).render(rule.decisions,model);filteredParts+=rule.decisions.filter(d=>d.scope==='models'&&!d.models.includes(model)).length;
         if(prefixes){const compact=modelText.analyze({...note,before:'<fn>'+inner+'</fn>',inner},model,{knownModels});if(!compact.excluded&&!compact.unresolved.length)inner=compact.inner;}

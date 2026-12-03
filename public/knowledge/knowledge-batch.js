@@ -6,6 +6,10 @@
       async function post(endpoint, body) {
         if (signal?.aborted) throw Error('已取消核对');
         const response = await A.api.request('/api/knowledge/' + endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+        if (endpoint === 'capture' && response.status === 422) {
+          const details = await response.json();
+          throw Object.assign(Error(details.error), { noteIssues: details.noteIssues });
+        }
         if (!response.ok) throw Error(await A.api.error(response)); return response.json();
       }
       const bundle = await post('capture', { ...recipe, model });

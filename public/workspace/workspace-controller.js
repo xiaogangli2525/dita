@@ -40,13 +40,13 @@
       session.setRepositories((await response.json()).repositories);
       renderWorkspaceSwitches();
     }
-    async function switchWorkspace(kind) {
+    async function switchWorkspace(kind, target) {
       if (busy || A.saving) {
         renderWorkspaceSwitches(); setStatus('当前操作尚未完成，请稍后切换'); return;
       }
       if (!allowDiscard()) { renderWorkspaceSwitches(); return; }
       const branch = kind === 'branch', label = branch ? '分支' : '仓库';
-      const value = (branch ? dom.branchSelect : dom.repositorySelect).value;
+      const value = target ?? (branch ? dom.branchSelect : dom.repositorySelect).value;
       busy = true; setSwitching(true); setStatus('正在切换' + label + '…');
       try {
         const response = await request('/api/' + kind, {
@@ -84,7 +84,7 @@
       finally { busy = false; setSwitching(false); }
     }
     return { reloadWorkspace, loadRepositories, refreshWorkspaceTree, initialize,
-      selectRepository: () => switchWorkspace('repository'), selectBranch: () => switchWorkspace('branch'),
+      selectRepository: target => switchWorkspace('repository', target), selectBranch: () => switchWorkspace('branch'),
       get busy() { return busy; } };
   }
   const api = { createController };

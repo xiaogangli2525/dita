@@ -24,6 +24,7 @@
       if (busy) throw Error('请等待当前加入操作完成');
       if (plan.sources.length && !validModel(plan.model)) throw Error('包含手册来源的方案须填写有效的交付型号，例如 ML307G。');
       error('');
+      get('knowledgeQuickIssues').replaceChildren();
       parts.clear(); recipes.clear(); preferences.clear(); sourceStates.clear(); for (const recipe of plan.sources) recipes.set(sourceKey(recipe.repositoryRoot, recipe.path), recipe);
       get('knowledgeMergeFront').checked = plan.mergeFrontMatter !== false;
       get('knowledgeSemantic').checked = plan.semantic === true;
@@ -73,7 +74,67 @@
       const ready = !busy && !loading && recipes.size > 0 && readyParts().every(part => part && !part.staleMetadata.length);
       get('knowledgePreview').disabled = busy || !ready; get('knowledgeChunkPreview').disabled = busy || !ready; get('knowledgeDownload').disabled = busy || !ready; get('knowledgeClear').disabled = busy || !recipes.size;
       for (const input of get('knowledgeSources').querySelectorAll('input')) input.disabled = busy || loading;
-      for (const button of get('knowledgeCollection').querySelectorAll('button')) button.disabled = busy;
+      for (const id of ['knowledgeCollection', 'knowledgeQuickIssues']) {
+        for (const button of get(id).querySelectorAll('button')) button.disabled = busy;
+      }
+    }
+    async function openNoteIssue(recipe, issue, recheck) {
+      if (busy || A.workspace.busy) return;
+      const dialog = get('knowledgeDialog'), model = chosenModel || get('knowledgeModel').value.trim();
+      if (recipe.repositoryRoot !== A.state.root) {
+        if ([...A.state.filesMap.values()].some(file => file.dirty)) {
+          error('当前文档有未保存修改。请先保存，再打开其他文档库的注脚规则。');
+          return;
+        }
+        remember(); dialog.close();
+        await A.workspace.selectRepository(recipe.repositoryRoot);
+        if (recipe.repositoryRoot !== A.state.root) {
+          await show(); error('未能切换到注脚所在的文档库，请检查工作区状态。'); return;
+        }
+      }
+      if (recipe.branch !== (A.state.currentBranch || '')) {
+        if (!dialog.open) await show();
+        error('文档库当前分支与发布方案不同。请切换到 ' + recipe.branch + ' 后重新核对来源。'); return;
+      }
+      const related = [...parts.keys()].filter(key => {
+        const source = recipes.get(key);
+        return !source.revision && source.repositoryRoot === recipe.repositoryRoot && source.branch === recipe.branch;
+      });
+      await A.noteRules.show(issue, {
+        scope: recipe.path, model, closeLabel: '返回知识库核对',
+        captureOptions: { model, filterPath: recipe.filterPath, includeTopic: root.DitaKnowledgePlan.includesTopic },
+        async onClose(updated) {
+          if (!dialog.open) await show();
+          if (updated) recheck(related);
+        }
+      });
+    }
+    function renderNoteIssues(parent, issues, recipe, recheck) {
+      if (!issues?.length) return;
+      const details = document.createElement('details'), summary = document.createElement('summary'), list = document.createElement('ul');
+      details.className = 'knowledge-note-issues';
+      summary.textContent = issues.length + ' 条注脚需核对';
+      const labels = { prefix: '可按型号前缀筛选', 'model-scope': '需逐段确认型号', 'stale-rule': '独立规则已过期' };
+      for (const issue of issues) {
+        const row = document.createElement('li'), location = document.createElement('strong');
+        const excerpt = document.createElement('p'), reason = document.createElement('small');
+        location.textContent = issue.path + (issue.line ? ' · 第 ' + issue.line + ' 行' : issue.xmlPath ? ' · 注脚位置 ' + issue.xmlPath : '');
+        excerpt.textContent = issue.excerpt || '原注脚无法定位，请检查对应的独立规则。';
+        reason.textContent = labels[issue.kind] + ' · ' + issue.message;
+        row.append(location, excerpt, reason);
+        if (recipe.revision) {
+          const hint = document.createElement('small');
+          hint.textContent = '此来源锁定了 Git 版本。请在工作区确认并提交规则，再选择包含规则的新版本。';
+          row.append(hint);
+        } else if (issue.fingerprint && A.noteRules) {
+          const button = document.createElement('button'); button.type = 'button';
+          button.textContent = recipe.repositoryRoot === A.state.root ? '核对这条注脚' : '切换到此库并核对注脚';
+          button.addEventListener('click', () => { void openNoteIssue(recipe, issue, recheck); });
+          row.append(button);
+        }
+        list.append(row);
+      }
+      details.append(summary, list); parent.append(details);
     }
     function renderCollection() {
       const list = get('knowledgeCollection'); list.replaceChildren();
@@ -102,7 +163,9 @@
         if (part) action('检索属性', () => metadata.show(key, raw, recipe));
         action('移除', () => { parts.delete(key); recipes.delete(key); sourceStates.delete(key); if (!recipes.size) chosenModel = ''; invalidate(); renderCollection(); });
         const progress = document.createElement('p'); progress.className = 'knowledge-source-state'; progress.textContent = sourceStates.get(key)?.message || '';
-        actions.className = 'knowledge-part-actions'; card.append(title, source, details, policy, progress, actions); list.append(card);
+        card.append(title, source, details, policy, progress);
+        renderNoteIssues(card, sourceStates.get(key)?.noteIssues, recipe, related => batch([key, ...related]));
+        actions.className = 'knowledge-part-actions'; card.append(actions); list.append(card);
       }
       controls();
     }
@@ -166,6 +229,7 @@
     function cancel() { remember(); abort?.abort(); publisher.dispose(); compiled = null; operation++; for (const [key, value] of sourceStates) if (!parts.has(key) && value.state !== 'error') sourceStates.set(key, { state: 'pending', message: '已取消，需重新核对' }); busy = false; publishing = false; generatingVectors = false; loading = false; get('knowledgePublishProgress').hidden = true; controls(); }
     async function add() {
       if (busy || loading || filterFailed) return;
+      get('knowledgeQuickIssues').replaceChildren();
       const model = get('knowledgeModel').value.trim(), version = get('knowledgeVersion').value.trim();
       const paths = [...get('knowledgeSources').querySelectorAll('input:checked')].map(input => input.value);
       if (!validModel(model)) { error('请填写具体型号，例如 ML307G。'); return; }
@@ -179,9 +243,11 @@
       remember(); const settings = { ...preferences.get(workspaceKey()), model, version }, repositoryRoot = A.state.root, branch = A.state.currentBranch || '';
       const generation = ++operation, workspace = A.api.token;
       abort = new AbortController(); busy = true; controls(); error('');
+      let checkingPath;
       try {
         const staged = [];
         for (const [index, path] of paths.entries()) {
+          checkingPath = path;
           status('正在检查并加入 ' + (index + 1) + '/' + paths.length + ' · ' + path);
           staged.push({ ...(await capture.collect(path, { ...settings, previous: recipes.get(sourceKey(repositoryRoot, path))?.previous }, abort.signal)), path });
           if (generation !== operation || workspace !== A.api.token) return;
@@ -195,7 +261,13 @@
           parts.set(key, part); sourceStates.delete(key);
         }
         chosenModel = model; invalidate(); renderCollection(); status('已加入 ' + staged.length + ' 份手册快照，可预览或继续添加。');
-      } catch (cause) { if (generation === operation) { error(cause.message); status('加入未完成，已添加的其它手册仍保留。'); } }
+      } catch (cause) {
+        if (generation !== operation) return;
+        const issues = await root.DitaManualDomain.describeNoteIssues(cause.issues, root.DitaBrowserFiles.sha256);
+        if (generation !== operation) return;
+        error(cause.message); status('加入未完成，已添加的其它手册仍保留。');
+        renderNoteIssues(get('knowledgeQuickIssues'), issues, { repositoryRoot, branch, path: checkingPath, filterPath: settings.filterPath }, () => add());
+      }
       finally { if (generation === operation) { busy = false; controls(); } }
     }
     async function batch(keys = [...recipes.keys()]) {
@@ -214,7 +286,10 @@
           try {
             const result = await batchCapture.collect(recipe, chosenModel, signal); if (!active()) return;
             staged.set(key, result); sourceStates.set(key, { state: 'success', message: '内容检查通过，等待整批来源复核' });
-          } catch (cause) { if (!active()) return; sourceStates.set(key, { state: 'error', message: cause.message }); }
+          } catch (cause) {
+            if (!active()) return;
+            sourceStates.set(key, { state: 'error', message: cause.message, noteIssues: cause.noteIssues });
+          }
           renderCollection();
         }
         for (const [key, result] of staged) {
@@ -315,7 +390,16 @@
     for (const id of ['knowledgeTitle', 'knowledgeSdk']) get(id).addEventListener('input', invalidate);
     for (const id of ['knowledgeVersion', 'knowledgePrefixes', 'knowledgeMode', 'knowledgeModule']) get(id).addEventListener('change', remember);
     get('knowledgeFilter').addEventListener('change', () => { if (busy || loading || !get('knowledgeFilter').options.length || get('knowledgeFilter').selectedOptions[0]?.disabled) return; filterFailed = false; remember(); controls(); error(''); });
-    A.events.on('workspace:willChange', () => { cancel(); chunkPreview.close(); get('knowledgeMetadataDialog').close(); get('knowledgePreviewDialog').close(); get('knowledgeDialog').close(); });
+    A.events.on('note-rules:changed', () => {
+      let changed = false;
+      for (const [key, recipe] of recipes) {
+        if (recipe.revision || recipe.repositoryRoot !== A.state.root || recipe.branch !== (A.state.currentBranch || '') || !parts.delete(key)) continue;
+        sourceStates.set(key, { state: 'pending', message: '注脚规则已更新，需重新核对' });
+        changed = true;
+      }
+      if (changed) { invalidate(); renderCollection(); }
+    });
+    A.events.on('workspace:willChange', () => { get('knowledgeQuickIssues').replaceChildren(); cancel(); chunkPreview.close(); get('knowledgeMetadataDialog').close(); get('knowledgePreviewDialog').close(); get('knowledgeDialog').close(); });
     return { show, get lastManifest() { return lastManifest; } };
   }
   root.DitaKnowledge = { createController };
