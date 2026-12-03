@@ -71,3 +71,31 @@ test('document and selection context retain inline model conditions rather than 
   assert.deepEqual(part.conditions,['product=ML307R','audience=developer']);
   const selected = core.target(xml,part.start,part.end);assert.deepEqual(selected.parts[0].conditions,part.conditions);
 });
+
+test('risk review detects changed APIs, outcomes, negation and inequalities', () => {
+  for (const [before,after] of [['cm_ftp_open','cm_ftp_close'],['返回成功','返回失败'],['可同时使用','不可同时使用'],['≥4','≤4']]) {
+    const scope = core.documentTarget('<topic><title>' + before + '</title></topic>');
+    assert.ok(core.applyResult(scope,{summary:'',questions:[],edits:[{id:'t0',before,after}]}).changes[0].reviewFlags.length);
+  }
+});
+
+test('partial review rebinds repeated text by exact offsets after escaping and deletion', () => {
+  const scope = core.documentTarget('<topic><title>例</title><body><p>同</p><p>同</p><p>同</p></body></topic>');
+  const raw = { summary:'', questions:[], edits: ['','a&b','c'].map((after,i)=>({id:'t'+(i+1),before:'同',after})) };
+  const split = core.partition(scope,raw,new Set(['t1','t2']));
+  assert.match(split.accepted.content, /a&amp;b<\/p><p>同/);
+  assert.equal(split.remaining.edits[0].id,'t2');
+  assert.equal(split.result.content,core.applyResult(scope,raw).content);
+});
+
+test('real HTTP manual ranks definitions and quantity evidence above incidental references', async () => {
+  const fs = require('node:fs'), dir = require('node:path').join(__dirname, '../examples/http_httpsusermanual/topics');
+  const files = fs.readdirSync(dir).filter(path => path.endsWith('.dita')).map(path => ({path,current:fs.readFileSync(dir+'/'+path,'utf8')}));
+  const context = require('../public/ai/ai-context').createContext({manual:{scopePath:()=>'',capture:()=>({files})}});
+  for (const query of ['AT+MHTTPCREATE','能同时建几个连接','HTTP能同时建几个连接','改一下HTTP实例数量的说明']) {
+    const first = (await context.locate('manual',query,'')).chapters[0];
+    assert.equal(first.path,'r_at_mhttpcreate.dita', query);
+    assert.match(first.title,/创建HTTP实例/);
+    if (!query.startsWith('AT+')) assert.match(first.text,/最多可同时建立/);
+  }
+});

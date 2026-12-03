@@ -21,7 +21,7 @@
       if (source === file.current) return { ...record, source };
       let indexed = run.live.get(path);
       if (indexed?.source !== source) {
-        indexed = { source, records: core.rebase(file, source, run.byPath.get(path), run.snapshot.map) };
+        indexed = { source, records: core.rebase(file, source, run.byPath.get(path), run.snapshot.map, run.snapshot.noteRules?.config) };
         run.live.set(path, indexed);
       }
       const match = indexed.records.get(ref.id);
@@ -71,7 +71,7 @@
       }
       const warnings = [...report.warnings, ...report.errors];
       const omitted = [...run.outcomes.values()].reduce((total, item) => total + (item.result?.omitted || 0), 0);
-      if (omitted) warnings.push(omitted + ' 条模型建议的证据未通过校验。');
+      if (omitted) warnings.push(omitted + ' 条模型建议的证据未通过校验或适用型号不重叠。');
       if (warnings.length) {
         const details = document.createElement('details'), summary = document.createElement('summary'), list = document.createElement('ul');
         details.open = report.errors.length > 0 || report.discarded > 0;
@@ -96,6 +96,8 @@
         const check = () => {
           if (report !== run || findingState(run, key, finding) !== 'pending') throw Error('这条建议的证据已变化，请重新扫描。');
         };
+        const comparison = document.createElement('div');
+        comparison.className = 'ai-scan-comparison'; card.append(comparison);
         for (const ref of finding.evidence) {
           const original = run.records.get(ref.id), path = original.input.path;
           const live = resolve(run, ref), record = live || original;
@@ -143,6 +145,12 @@
                 const item = resolve(run, ref);
                 prepare({ path, source: item.source, start: item.start, end: item.end }, finding, {
                   check,
+                  partial() {
+                    this.check = () => {
+                      if (report !== run || !contextCurrent(run) || !finding.evidence.every(other => other.id === ref.id || resolve(run, other)))
+                        throw Error('关联证据已变化，请重新扫描。');
+                    };
+                  },
                   applied() {
                     run.applied.set(key, ref);
                     render();
@@ -155,7 +163,7 @@
             });
             actions.append(edit);
           }
-          row.append(location, quote, actions); card.append(row);
+          row.append(location, quote, actions); comparison.append(row);
         }
         results.append(card);
       }
@@ -224,7 +232,7 @@
       try {
         const snapshot = await A.manual.capture(target);
         if (ticket !== opening || workspace !== A.api.token) return null;
-        const { records, warnings } = core.collect(snapshot.files.values(), snapshot.map);
+        const { records, warnings } = core.collect(snapshot.files.values(), snapshot.map, snapshot.noteRules?.config);
         const { batches } = core.plan(records, scope.value === 'manual', { all: true });
         const model = profile();
         const cached = reset ? { outcomes: new Map(), restored: false } : scanStore.load(snapshot, batches, model);
@@ -249,6 +257,7 @@
     }
     async function scan(mode) {
       if (controller || loading || !targets?.[scope.value] || !available()) return;
+      if (mode !== 'new' && report && outdated(report)) { get('aiScanUpdate').click(); return; }
       const request = new AbortController(); controller = request; controls(); activity();
       const active = () => controller === request;
       try {
@@ -294,7 +303,15 @@
       finally { if (active()) { controller = null; controls(); activity(); render(); } }
     }
     start.addEventListener('click', () => scan('new'));
-    get('aiScanUpdate').addEventListener('click', () => scan('resume'));
+    get('aiScanUpdate').addEventListener('click', async () => {
+      if (controller || loading) return;
+      const run = await prepareReport(false);
+      if (!run || report !== run) return;
+      const done = [...run.outcomes.values()].filter(item => item.status === 'done').length;
+      const todo = run.batches.length - run.outcomes.size;
+      status.textContent = '已复用 ' + done + ' 批，待扫描 ' + todo + ' 批，失败待重试 ' +
+        (run.outcomes.size - done) + ' 批。' + (todo ? '点击“继续剩余批次”开始请求模型。' : '');
+    });
     get('aiScanResume').addEventListener('click', () => scan('resume'));
     get('aiScanRetry').addEventListener('click', () => scan('retry'));
     scope.addEventListener('change', () => prepareReport(false));

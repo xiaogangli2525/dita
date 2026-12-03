@@ -49,6 +49,10 @@ test('AI authoring runs through the local provider, review and shared document h
       input.instruction.includes('简短') ? { summary: '继续精简，保留先前润色', questions: [], edits: [{ id: first.id, before: first.text, after: previous.replace('然后', '') }] } :
       input.instruction.includes('先润色') ? { summary: '已润色可确定的部分', questions: ['尚未提供超时值。'], edits: [{ id: first.id, before: first.text, after: first.text.replace('发送', '发起') }] } :
       { summary: input.instruction.includes('恶意') ? '<img src=x onerror=alert(1)>' : '使描述更清晰', questions: [], edits: [{ id: input.instruction.includes('非法') ? 'outside' : first.id, before: first.text, after: first.text.replace('发送', '发起') }] };
+    if (input.instruction === '混合提案') {
+      const part = input.document.parts.find(item => item.text.includes('120'));
+      result.edits.push({ id: part.id, before: part.text, after: part.text.replace('120','60') });
+    }
     const send = () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: input.instruction.includes('HTTP验收') ? '\x60\x60\x60json\n' + JSON.stringify(result) + '\n\x60\x60\x60' : JSON.stringify(result) } }] })); };
     if (input.instruction.includes('慢速')) { const timer = setTimeout(() => { timers.delete(timer); send(); }, 1200); timers.add(timer); } else send();
   });
@@ -252,7 +256,7 @@ test('AI authoring runs through the local provider, review and shared document h
     const independent = page.locator('.ai-scan-card').filter({ hasText: '核对证书步骤表述' });
     await conflict.waitFor();
     assert.equal(await conflict.locator('.ai-scan-evidence').count(), 2);
-    assert.match(await page.locator('#aiScanStatus').innerText(), /完成 2\/2 批/);
+    assert.match(await page.locator('#aiScanStatus').innerText(), /完成 3\/3 批/);
     assert.equal(await page.getByText('虚构建议', { exact: true }).count(), 0);
     await conflict.locator('.ai-scan-evidence').filter({ hasText: 'b.dita' }).getByRole('button', { name: '定位原文' }).click();
     await page.locator('#visualEditor .footnote-located').filter({ hasText: '示例使用毫秒' }).waitFor();
@@ -262,7 +266,7 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await page.locator('#aiDialog').isVisible(), true);
     assert.equal(await page.locator('#aiSend').isDisabled(), true);
     await page.fill('#aiReply', '以参数表为准，示例用秒'); await page.click('#aiSend');
-    await page.locator('#aiApply:enabled').waitFor();
+    await page.locator('.ai-change input').check();
     assert.match(await page.locator('#aiTechnicalReview').innerText(), /单位变化/);
     await page.click('#aiApply');
     await page.waitForFunction(() => window.DitaApp.state.filesMap.get('b.dita').current.includes('示例使用秒'));
@@ -303,6 +307,7 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.locator('#aiScanUpdate:enabled').click();
+    await page.locator('#aiScanResume:visible').click();
     await page.waitForFunction(() => document.getElementById('aiScanCancel').hidden && !document.getElementById('aiScanStatus').textContent.includes('正在'));
     assert.equal(await page.locator('.ai-scan-freshness').count(), 0);
     assert.equal(await page.locator('#aiScanUpdate').isVisible(), false);
@@ -318,14 +323,17 @@ test('AI authoring runs through the local provider, review and shared document h
     });
     await page.route('**/api/ai/scan', route => { requests.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"findings":[]}' }); });
     await page.click('#aiButton'); await page.click('#aiScanButton'); await page.selectOption('#aiScanScope', 'manual'); await page.click('#aiScanStart');
-    await page.waitForFunction(() => document.getElementById('aiScanCancel').hidden && document.getElementById('aiScanStatus').textContent.includes('已完成 2/2'));
-    assert.equal(requests.length, 2);
+    await page.waitForFunction(() => document.getElementById('aiScanCancel').hidden && document.getElementById('aiScanStatus').textContent.includes('已完成 3/3'));
+    assert.equal(requests.length, 3);
     assert.ok(requests[0].evidence.every(item => item.path === 'a.dita'));
     await page.evaluate(() => { const a = window.DitaApp, file = a.state.filesMap.get('b.dita'); a.setFileContent(file, file.current.replace('发送', '发起')); });
     await page.locator('#aiScanUpdate:visible').waitFor(); await page.click('#aiScanUpdate');
-    await page.waitForFunction(() => document.getElementById('aiScanCancel').hidden && document.getElementById('aiScanStatus').textContent.includes('已完成 2/2'));
-    assert.equal(requests.length, 3, 'the already completed a.dita-only batch is not sent again');
-    assert.ok(requests[2].evidence.some(item => item.path === 'b.dita' && item.text.includes('发起')));
+    await page.waitForFunction(() => document.getElementById('aiScanStatus').textContent.includes('已复用 2 批，待扫描 1 批'));
+    assert.equal(requests.length, 3);
+    await page.click('#aiScanResume');
+    await page.waitForFunction(() => document.getElementById('aiScanCancel').hidden && document.getElementById('aiScanStatus').textContent.includes('已完成 3/3'));
+    assert.equal(requests.length, 4, 'the already completed a.dita-only batch is not sent again');
+    assert.ok(requests[3].evidence.some(item => item.path === 'b.dita' && item.text.includes('发起')));
     assert.equal(await page.locator('.ai-scan-freshness').count(), 0);
   });
   await t.test('partial scan recovery shows covered evidence without marking the whole batch complete', async st => {
@@ -459,7 +467,7 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.waitForFunction(() => document.querySelector('.ai-after pre')?.textContent.includes('60 秒'));
     assert.equal(await page.locator('.ai-turn-user').count(), 2); assert.equal(await page.locator('#aiReply').inputValue(), '');
     assert.deepEqual(received.at(-1).conversation.instructions, ['参数值待确认']); assert.deepEqual(received.at(-1).conversation.previousResult.questions, ['请提供已经核实的值。']);
-    assert.equal(await page.locator('#aiApply').isEnabled(), true); await page.click('#aiApply');
+    assert.equal(await page.locator('#aiApply').isDisabled(), true); await page.locator('.ai-change input').check(); await page.click('#aiApply');
     await page.waitForFunction(() => window.DitaApp.state.filesMap.get('a.dita').current.includes('60 秒'));
     assert.equal(await fs.readFile(path.join(temporary, 'a.dita'), 'utf8'), original);
   });
@@ -547,6 +555,24 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.waitForFunction(()=>document.getElementById('aiContextLabel').textContent.includes('b.dita'));await page.waitForSelector('.ai-change',{state:'attached'});
     assert.equal(await page.evaluate(()=>window.DitaApp.state.filesMap.get('a.dita').current),original);
     assert.ok(received.at(-1).document.parts.some(part=>part.text==='配置证书后发送请求。'));
+  });
+  await t.test('partial acceptance retains risky edits and chat cannot bypass unchecked items', async st => {
+    const page = await fresh(st);
+    await page.click('#aiButton'); await page.fill('#aiReply', '混合提案'); await page.click('#aiSend');
+    await page.locator('.ai-change input').last().waitFor();
+    assert.equal(await page.locator('.ai-change input:checked').count(), 1);
+    await page.locator('.ai-change button').first().click();
+    await page.locator('.footnote-located').first().waitFor();
+    await page.getByRole('button', {name:'返回 AI 提案'}).click();
+    assert.ok(await page.locator('#aiDialog').isVisible());
+    await page.click('#aiApply');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-change').length === 1);
+    assert.equal(await page.locator('#aiApply').isDisabled(), true);
+    await page.fill('#aiReply', '按这个改'); await page.click('#aiSend');
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original.replace('发送','发起'));
+    await page.locator('.ai-change input').check(); await page.click('#aiApply');
+    await page.waitForFunction(() => window.DitaApp.state.filesMap.get('a.dita').current.includes('1~60'));
+    assert.equal(await fs.readFile(path.join(temporary, 'a.dita'),'utf8'),original);
   });
   assert.deepEqual(errors, []);
 });

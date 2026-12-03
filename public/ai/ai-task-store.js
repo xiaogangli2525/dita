@@ -61,7 +61,9 @@
     }
     const { root: workspaceRoot, branch, path } = identity;
     const result = { schema: 1, root: workspaceRoot, branch, path, filePath: value.filePath, scope: value.scope, reply: value.reply, search: value.search, model: value.model,
-      target, history, transcript, proposal: value.proposal, manual, fromScan: value.fromScan === true };
+      target, history, transcript,
+      checked: Array.isArray(value.checked) ? value.checked.filter(id => typeof id === 'string' && /^t[0-9]{1,3}$/.test(id)).slice(0, core.LIMITS.edits) : undefined,
+      proposal: value.proposal, manual, fromScan: value.fromScan === true };
     const selected = scope && target ? { path: target.path, ...scope } : null;
     return /** @type {typeof result & {readonly selected: typeof selected}} */ (Object.defineProperty(result, 'selected', { value: selected }));
   }

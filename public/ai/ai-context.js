@@ -56,7 +56,10 @@
         catch (error) { warnings.push(file.path + '：' + (error instanceof Error ? error.message : String(error))); }
       }
       const sorted = hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path) || a.start - b.start);
-      return { hits: sorted.slice(0, 30), truncated: sorted.length > 30, warnings, snapshot };
+      // Rank chapters before the passage limit so repeated references cannot hide alternatives.
+      const seen = new Set();
+      const chapters = sorted.filter(hit => !seen.has(hit.path) && seen.add(hit.path));
+      return { chapters, hits: sorted.slice(0, 30), truncated: sorted.length > 30, warnings, snapshot };
     }
     return { captureSelection, currentPath, locate };
   }
