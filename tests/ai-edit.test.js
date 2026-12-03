@@ -99,3 +99,12 @@ test('real HTTP manual ranks definitions and quantity evidence above incidental 
     if (!query.startsWith('AT+')) assert.match(first.text,/最多可同时建立/);
   }
 });
+
+test('OpenCPU generic API chapters and usage guides follow the requested intent', async () => {
+  const files = [['a.dita','应用指导'],['b.dita','API说明']].map(([path,title])=>({
+    path,current:'<topic><title>'+title+'</title><body><p>使用cm_ftp_open()连接平台</p></body></topic>'
+  }));
+  const context = require('../public/ai/ai-context').createContext({manual:{scopePath:()=>'',capture:()=>({files})}});
+  assert.equal((await context.locate('manual','cm_ftp_open','')).chapters[0].title,'API说明');
+  assert.equal((await context.locate('manual','cm_ftp_open 示例','')).chapters[0].title,'应用指导');
+});

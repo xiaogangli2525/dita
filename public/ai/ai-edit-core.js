@@ -66,7 +66,10 @@
     const title = heading ? decode(source.slice(heading.start, heading.end).replace(/<[^>]*>/g, '')).trim() : '';
     const symbols = text => text.toLowerCase().match(/\bat\+[a-z]\w*|\bcm_\w+|\b[a-z]\w*_\w+|<\w+>/g) || [];
     const requested = new Set(symbols(query)), titleSymbols = symbols(title);
-    const definition = titleSymbols.some(name => requested.has(name)) && !/示例|例程|example/i.test(title);
+    const wantsExample = /示例|例程|用法|应用指导|example/i.test(query);
+    const example = /示例|例程|应用指导|example/i.test(title);
+    const reference = /(?:API|接口|函数)\s*(?:说明|定义|参考)/i.test(title);
+    const definition = titleSymbols.some(name => requested.has(name)) && !example;
     const aliases = [/串口|\buart\b/i, /实例|连接|会话/, /超时|timeout/i, /断点续传|接着下|续传/, /加密|\btls\b|\bssl\b/i]
       .filter(pattern => pattern.test(query));
     const quantity = /几个|多少|数量|组数|上限/.test(query);
@@ -81,7 +84,12 @@
         let score = lexical(lower) + concepts * 2 + (exact ? 16 : 0);
         if (quantity && concepts && lower.split(/[。；！？\n]/).some(sentence => aliases.some(pattern => pattern.test(sentence)) && /最多|最大|上限|组数|[0-9一二三四五六七八九十]+\s*[个组路]/.test(sentence))) score += 12;
         if (query.trim() && !score) continue;
-        if (score) score += titleScore + (definition ? 32 : 0);
+        if (score) {
+          score += titleScore;
+          if (wantsExample && exact && (example || block.kind === 'codeblock')) score += 32;
+          else if (!wantsExample && definition) score += 32;
+          else if (!wantsExample && exact && !example && (reference || block.kind === 'title' || /<apiname\b/.test(source.slice(block.start, block.end)))) score += 16;
+        }
         const conditions = [...new Set(scope.parts.flatMap(part => part.conditions))];
         result.push({ start: block.start, end: block.end, xmlPath: block.xmlPath, text: scope.text, kind: block.kind, score, title, conditions });
       } catch { /* Ineligible blocks (references/revisions/oversize) remain untouched. */ }
