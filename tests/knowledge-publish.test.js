@@ -64,7 +64,10 @@ test('preflight rebases chunk positions and predicts the uncompressed semantic Z
   const combined = data.combineIndexes(groups, indices);
   assert.equal(estimate.bytes, Buffer.byteLength(JSON.stringify(combined))); assert.equal(estimate.chunks, 13);
   const prepared = preparePackage(input), measured = prepared.measure(estimate), output = prepared.build(combined);
-  assert.equal(measured.bytes, uncompressedSize(unzipSync(new Uint8Array(await output.zip.arrayBuffer()))));
+  const files = unzipSync(new Uint8Array(await output.zip.arrayBuffer()));
+  assert.equal(measured.bytes, uncompressedSize(files));
+  assert.equal(strFromU8(files['README.txt']), strFromU8(files['docs/README.txt']));
+  assert.match(strFromU8(files['README.txt']), /语义索引：已包含/);
   assert.ok(output.zip.size < measured.bytes);
   for (const [i, records] of groups.entries()) await cache.put(records, input.model, data.PROFILE, indices[i]);
   tokenizations = 0;

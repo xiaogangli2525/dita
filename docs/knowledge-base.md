@@ -95,7 +95,7 @@ CLI 可直接读取知识库 ZIP、解压目录、`knowledge.json` 或旧版 `in
 | 独立功能手册 HTML | `docs/manuals/<手册标识>.html` |
 | 型号、SDK、各手册版本、Git 状态、来源路径/哈希、过滤策略、指定 Git 版本、图片哈希、开发方式/模块和章节检索属性 | `docs/manifest.json` |
 | CLI/AI 机器可读章节和来源 | `docs/knowledge.json`（新版本导出） |
-| 使用说明 | `docs/README.txt` |
+| 使用说明（含语义索引状态、首次安装、网页版及 CLI 命令） | `README.txt`、`docs/README.txt` |
 
 每包固定一个型号和一个 SDK 版本，不自动切换到新内容。本版上限为 30 份手册、40 MiB 源内容。发布前以压缩前的 UTF-8 字节数核算 64 MiB 上限，含向量、入口页面、单份手册和 ZIP 头。导出时逐文件使用 DEFLATE，压缩后没有收益的文件直接存入 ZIP。界面在下载后显示实际包体积。CLI 生成的语义 JSON 同样在写入前检查 64 MiB 上限。预览仅准备一次不可变的正文、检索索引与 HTML，正式导出复用这些结果，附带向量时不重复渲染或预先生成普通 ZIP。PDF/Word 可使用现有手册交付功能单独生成，不自动加入知识库包。
 
