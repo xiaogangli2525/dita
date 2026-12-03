@@ -394,4 +394,78 @@ test('one publication plan captures real HTTP and a separate Git manual without 
       assert.equal(await reader.locator('#kbReferenceMissing:visible').count(), 0);
     } finally { await reader.close(); }
   });
+
+  await stage('knowledge note failures locate the source and retry only affected working copies after rule confirmation', async () => {
+    const entry = 'review.ditamap', topic = 'topics/review-note.dita', sidecar = '.dita-note-rules.json';
+    const xml = '<topic id="review"><title>注脚核对</title><body>\n<p>连接说明\n<fn><p>通用内容：连接前检查电源。</p><p>高速模式仅在 ML307N 上提供。</p></fn></p></body></topic>';
+    await fs.writeFile(path.join(tcp, entry), '<map><title>核对手册</title><topicref href="' + topic + '"/></map>');
+    await fs.writeFile(path.join(tcp, topic), xml);
+    await fs.writeFile(path.join(tcp, '.dita-project.json'), '{"schema":1,"models":["ML307G","ML307N"]}');
+    git(tcp, 'add', '--', entry, topic, '.dita-project.json');
+    git(tcp, '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'add note verification case');
+    const version = git(tcp, 'rev-parse', 'HEAD');
+    await page.click('#knowledgeClear');
+    await configure(http, map, 'filters/filter_tbd.ditaval', 'HTTP');
+    await configure(tcp, entry, 'g.ditaval', 'TCP');
+    await check();
+    assert.match(await page.innerText('#knowledgeStatus'), /1\/2/);
+    const card = page.locator('.knowledge-part[data-source-state="error"]'), notes = card.locator('.knowledge-note-issues');
+    await notes.locator('summary').click();
+    assert.match(await notes.innerText(), /topics\/review-note\.dita · 第 3 行/);
+    assert.match(await notes.innerText(), /高速模式仅在 ML307N 上提供/);
+    const review = notes.getByRole('button', { name: '切换到此库并核对注脚' });
+    await page.evaluate(async () => {
+      const app = window.DitaApp; await app.openFile('scratch.dita');
+      const file = app.state.filesMap.get('scratch.dita'); app.setFileContent(file, file.current.replace('BUFFER_ORIGINAL', 'UNSAVED_FOR_NOTE_REVIEW'));
+    });
+    await review.click();
+    assert.match(await page.innerText('#knowledgeError'), /未保存修改/);
+    assert.equal(await page.evaluate(() => window.DitaApp.state.root), http);
+    await page.evaluate(() => {
+      const app = window.DitaApp, file = app.state.filesMap.get('scratch.dita');
+      app.setFileContent(file, file.current.replace('UNSAVED_FOR_NOTE_REVIEW', 'BUFFER_ORIGINAL'));
+    });
+    // A changed note at the same location cannot be mistaken for the checked one.
+    await fs.writeFile(path.join(tcp, topic), xml.replace('高速模式', '低速模式'));
+    await review.click();
+    await page.locator('#noteRuleStatus').filter({ hasText: '目标注脚已变化' }).waitFor();
+    assert.equal(await page.isDisabled('#noteRuleSave'), true);
+    await page.getByRole('button', { name: '返回知识库核对' }).click();
+    await fs.writeFile(path.join(tcp, topic), xml);
+    const before = requests.length;
+    await check();
+    await notes.locator('summary').click();
+    await notes.getByRole('button', { name: '核对这条注脚' }).click();
+    await page.locator('#noteRuleParts .note-rule-part').first().waitFor();
+    assert.equal(await page.evaluate(() => window.DitaApp.state.root), tcp);
+    const rows = page.locator('#noteRuleParts .note-rule-part');
+    assert.equal(await rows.count(), 2);
+    await rows.nth(0).getByLabel(/适用范围/).selectOption('common');
+    await rows.nth(1).getByLabel(/适用范围/).selectOption('models');
+    await rows.nth(1).getByLabel(/适用型号/).fill('ML307N');
+    await page.click('#noteRuleSave');
+    await page.locator('#noteRuleStatus').filter({ hasText: '已确认保存独立规则' }).waitFor();
+    await page.getByRole('button', { name: '返回知识库核对' }).click();
+    await page.locator('#knowledgeCount').filter({ hasText: '2/2 份已核对' }).waitFor();
+    assert.deepEqual(requests.slice(before), [http, tcp, tcp]);
+    const book = JSON.parse(strFromU8((await archive())['docs/knowledge.json']));
+    const text = book.manuals.find(manual => manual.title === '核对手册').entries[0].text;
+    assert.match(text, /连接前检查电源/); assert.doesNotMatch(text, /高速模式|ML307N/);
+    assert.equal(await fs.readFile(path.join(tcp, topic), 'utf8'), xml);
+    await assert.rejects(fs.access(path.join(http, sidecar)), /ENOENT/);
+    const saved = await fs.readFile(path.join(tcp, sidecar), 'utf8');
+    assert.deepEqual(JSON.parse(saved).rules[0].decisions, [{ scope: 'common', models: [] }, { scope: 'models', models: ['ML307N'] }]);
+
+    const pinned = { schema: 1, id: 'pinned-review', title: '已锁定版本', model: 'ML307G', sdkVersion: 'v1',
+      sources: [{ repositoryRoot: tcp, repository: 'TCP文档库', branch: version, revision: version, path: entry, title: '核对手册',
+        version: '', filterPath: 'g.ditaval', prefixes: true, mode: 'AT', overrides: {} }] };
+    await page.setInputFiles('#knowledgePlanImport', { name: 'pinned.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pinned)) });
+    await page.waitForFunction(() => document.getElementById('knowledgeTitle').value === '已锁定版本');
+    await check();
+    await notes.locator('summary').click();
+    assert.match(await notes.innerText(), /锁定了 Git 版本/);
+    assert.equal(await notes.getByRole('button').count(), 0);
+    assert.equal(await fs.readFile(path.join(tcp, sidecar), 'utf8'), saved);
+    assert.deepEqual(errors, []);
+  });
 });

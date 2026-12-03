@@ -41,7 +41,7 @@
  * @property {boolean} busy Read-only guard during initialization and switching.
  * @property {()=>Promise<void>} initialize
  * @property {(result:Object)=>Promise<void>} reloadWorkspace Adopt an acknowledged workspace and invalidate old UI requests.
- * @property {()=>Promise<void>} selectRepository
+ * @property {(target?:string)=>Promise<void>} selectRepository
  * @property {()=>Promise<void>} selectBranch
  * @property {()=>Promise<void>} refreshWorkspaceTree Refresh directories without replacing working buffers.
  *

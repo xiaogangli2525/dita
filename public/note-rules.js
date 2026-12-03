@@ -2,7 +2,7 @@
 (function(root){
   function createController(A){
     const core=root.DitaNoteRulesCore,get=id=>document.getElementById(id),dialog=get('noteRulesDialog');
-    let snapshot,entries=[],selected=null,parts=[],generation=0,busy=false,writing=false,knownModels=[],returnToDelivery=null;
+    let snapshot,entries=[],selected=null,parts=[],generation=0,busy=false,writing=false,knownModels=[],returnToSource=null,updated=false,verifySources=false;
     const drafts=new Map();
     const values=()=>parts.map(p=>({scope:p.scope.value,models:p.models.value}));
     function remember(){if(selected&&drafts.has(core.key(selected)))drafts.get(core.key(selected)).values=values();}
@@ -73,20 +73,23 @@
       get('noteRuleStatus').textContent = '当前筛选范围没有注脚，可切换显示范围。';
       for (const id of ['noteRuleSave', 'noteRuleSaveNext', 'noteRuleDelete', 'noteRuleSuggestions', 'noteRuleCommon', 'noteRulePreviewModel']) get(id).disabled = true;
     }
-    async function show(preferred,{scope=A.manual.scopePath(),model='',onClose=null}={}){
-      returnToDelivery=onClose;
-      get('noteRulesClose').textContent=onClose?'返回交付检查':'关闭';
+    async function show(preferred, { scope = A.manual.scopePath(), model = '', onClose = null, closeLabel, captureOptions } = {}) {
+      returnToSource = onClose; updated = false; verifySources = Boolean(captureOptions);
+      get('noteRulesClose').textContent = closeLabel || (onClose ? '返回交付检查' : '关闭');
       const ticket=++generation;selected=null;parts=[];snapshot=null;busy=true;writing=false;lockForm(false);drafts.clear();
       for(const id of ['noteRulesCount','noteRuleOriginal','noteRulePreview','noteRuleSource'])get(id).textContent='';get('noteRuleFilter').value='all';get('noteRuleList').replaceChildren();get('noteRuleParts').replaceChildren();get('noteRuleStatus').textContent='正在读取手册与独立规则…';error('');get('noteRuleSave').disabled=true;get('noteRuleSaveNext').disabled=true;get('noteRuleDelete').disabled=true;if(!dialog.open)dialog.showModal();
       try{
-        const captured=await A.manual.capture(scope,{resources:true});if(ticket!==generation||!dialog.open)return;snapshot=captured;
+        const captured=await A.manual.capture(scope,{resources:true,...captureOptions});if(ticket!==generation||!dialog.open)return;snapshot=captured;
         if(!snapshot.noteRules?.supported)throw Error('当前服务尚不支持独立导出规则，请更新服务端。');if(snapshot.noteRules.error)throw Error(snapshot.noteRules.error);
-        const unique=new Map();for(const note of A.manual.listNotes(snapshot).notes){const source=note.sourceNote||note;unique.set(core.key(source),{...source,number:note.number});}entries=[...unique.values()];
+        const unique=new Map();for(const note of A.manual.listNotes(snapshot, captureOptions ? model : undefined).notes){const source=note.sourceNote||note;unique.set(core.key(source),{...source,number:note.number});}entries=[...unique.values()];
         knownModels=[...new Set([model,...(snapshot.project.models||[]),...A.manual.listModels(snapshot),...A.manual.discoverModels(snapshot).pending].filter(Boolean))].sort();get('noteRulePreviewModel').replaceChildren(new Option('全部型号（原始内容）',''));get('noteRuleModels').replaceChildren();for(const model of knownModels){get('noteRulePreviewModel').add(new Option(model,model));const option=el('option');option.value=model;get('noteRuleModels').append(option);}get('noteRulePreviewModel').value=model||knownModels[0]||'';
         get('noteRulesCount').textContent=`当前手册 ${entries.length} 条来源注脚；规则单独保存，原始 DITA 不变。`;busy=false;drawList();
         const target=preferred&&(preferred.sourceNote||preferred),note=target?entries.find(n=>core.key(n)===core.key(target)):entries[0];
-        if(target&&(!note||target.before!==undefined&&(target.before!==note.before||target.context!==note.context||JSON.stringify(target.conditions)!==JSON.stringify(note.conditions)))){
-          get('noteRuleStatus').textContent='目标注脚已变化，请返回并重新检查交付。';return;
+        const revision = note && root.DitaManualDomain.noteRevision(note);
+        const stale = target?.fingerprint && revision && await root.DitaBrowserFiles.sha256(revision) !== target.fingerprint;
+        if (ticket !== generation || !dialog.open) return;
+        if (target && (!note || stale || target.before !== undefined && root.DitaManualDomain.noteRevision(target) !== revision)) {
+          get('noteRuleStatus').textContent = '目标注脚已变化，请返回并重新核对。'; return;
         }
         if(note)select(note);else get('noteRuleStatus').textContent='当前手册没有可配置的注脚。';
       }catch(e){if(ticket===generation){error(e.message);get('noteRuleStatus').textContent='读取失败，未修改任何原文或规则。';}}finally{if(ticket===generation)busy=false;}
@@ -97,7 +100,10 @@
       try{
         if(!A.manual.current(snapshot))throw Error('原文或工作区已变化，请重新打开后核对；当前填写结果未写入。');
         const rule={path:selected.path,xmlPath:selected.xmlPath,expectedNote:selected.before,expectedContext:selected.context,expectedConditions:selected.conditions,confirmed:true,decisions:decisions()},config=core.validate({schema:1,rules:[...snapshot.noteRules.config.rules.filter(r=>core.key(r)!==core.key(selected)),...(remove?[]:[rule])]});
+        if (verifySources) await A.manual.verifyDeliverySources(snapshot);
+        if (ticket !== generation || workspace !== A.api.token || !dialog.open) return;
         const result=await A.noteRuleStore.save(config,snapshot.noteRules.expectedContent);if(ticket!==generation||workspace!==A.api.token||!dialog.open)return;
+        updated = true;
         const note = selected;
         drafts.delete(core.key(note)); selected = null;
         snapshot = root.DitaSnapshotData.createSnapshot({ ...snapshot, noteRules: result });
@@ -116,8 +122,8 @@
     get('noteRulesButton').addEventListener('click',()=>show());get('noteRulesClose').addEventListener('click',close);get('noteRuleSave').addEventListener('click',()=>persist());get('noteRuleDelete').addEventListener('click',()=>persist(true));get('noteRulePreviewModel').addEventListener('change',preview);
     dialog.addEventListener('cancel',event=>{if(writing||dirty()&&!root.confirm('有尚未保存的注脚规则选择，确定放弃并关闭？'))event.preventDefault();});
     get('noteRuleSuggestions').addEventListener('click',()=>{for(const p of parts)if(p.suggestion.length){p.scope.value='models';p.models.value=p.suggestion.join(' ');p.scope.dispatchEvent(new Event('change'));}preview();});get('noteRuleCommon').addEventListener('click',()=>{for(const p of parts){p.scope.value='common';p.scope.dispatchEvent(new Event('change'));}preview();});
-    dialog.addEventListener('close',()=>{if(dialog.open)return;generation++;busy=false;writing=false;lockForm(false);const back=returnToDelivery;returnToDelivery=null;back?.();});
-    A.events.on('workspace:willChange',()=>{returnToDelivery=null;dialog.close();});return {show};
+    dialog.addEventListener('close',()=>{if(dialog.open)return;generation++;busy=false;writing=false;lockForm(false);const back=returnToSource;returnToSource=null;back?.(updated);});
+    A.events.on('workspace:willChange',()=>{returnToSource=null;dialog.close();});return {show};
   }
   root.DitaNoteRules={createController};
 })(window);
