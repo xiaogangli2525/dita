@@ -169,3 +169,49 @@ test('scan evidence follows unchanged text after an insertion and rejects change
   assert.equal(changed.has(find('参数说明').input.id), false);
   assert.equal(changed.has(find('重复文字').input.id), false);
 });
+
+test('adding a paragraph in the introduction retains every unrelated HTTP batch', () => {
+  const fs = require('node:fs'), dir = path.join(__dirname,'../examples/http_httpsusermanual/topics');
+  const files = fs.readdirSync(dir).filter(name => name.endsWith('.dita')).sort().map(name => file(name,fs.readFileSync(path.join(dir,name),'utf8')));
+  const snapshot = {path:'http.ditamap',files:new Map(files.map(item=>[item.path,item]))};
+  const plan = () => core.plan(core.collect(files).records,true,{all:true}).batches;
+  const batches = plan(), store = createScanStore(null);
+  store.save({snapshot, batches, profile:'local', outcomes:new Map(batches.map((_,i)=>[i,{result:{findings:[]}}]))});
+  assert.equal(files[0].path,'c_introduction.dita');
+  files[0].current = files[0].current.replace('</concept>', '<conbody><p>新增说明。</p></conbody></concept>');
+  const next = plan(), restored = store.load(snapshot,next,'local');
+  assert.equal(restored.outcomes.size,next.length-1);
+  assert.ok(!restored.outcomes.has(0));
+  assert.ok(next.filter(b=>b.phase==='section').every(b=>new Set(b.evidence.map(e=>e.path)).size===1));
+});
+
+test('OpenCPU section and table parameters are compared with function examples, preserving case', () => {
+  const files = [
+    file('a.dita','<topic><title>FTP</title><body><section><title>cm_ftp_open()</title><simpletable><strow><stentry>超时30秒</stentry></strow></simpletable></section></body></topic>'),
+    file('b.dita','<topic><title>示例</title><body><codeblock>cm_ftp_open() 超时60秒</codeblock></body></topic>')
+  ];
+  const batch = core.validateBatch(core.plan(core.collect(files).records,true).batches.find(b=>b.phase==='cross'));
+  assert.equal(batch.command,'cm_ftp_open');
+  assert.ok(batch.evidence.some(e=>e.text==='超时30秒'));
+  assert.ok(batch.evidence.some(e=>e.text.includes('超时60秒')));
+  assert.throws(()=>core.validateBatch({...batch,command:'cm_ftp_open();'}));
+});
+
+test('technical comparisons respect confirmed note rules and refuse to infer a scope from a stale rule', () => {
+  const a = file('a.dita','<topic><title>cm_ftp_open</title><body><p>超时<fn>30秒</fn></p></body></topic>');
+  const b = file('b.dita','<topic><title>cm_ftp_open</title><body><p product="MR380R">60秒</p></body></topic>');
+  const note = require('../public/footnotes-core').listFootnotes(a.current,a.path)[0];
+  const rule = {path:a.path,xmlPath:note.xmlPath,expectedNote:note.before,expectedContext:note.context,
+    expectedConditions:note.conditions,confirmed:true,decisions:[{scope:'models',models:['ML307G']}]};
+  function compare() {
+    const {records} = core.collect([a,b],null,{rules:[rule]});
+    const batch = core.plan(records,true).batches.find(item=>item.phase==='cross');
+    const evidence = batch.evidence.filter(e=>e.text.endsWith('秒')).map(e=>({id:e.id,quote:e.text}));
+    return core.validateFindings({findings:[{category:'technical',summary:'超时值',suggestion:'请核对',evidence}]},batch);
+  }
+  assert.equal(compare().omitted,1);
+  rule.decisions[0].models=['MR380R'];
+  assert.equal(compare().findings[0].category,'technical');
+  rule.expectedNote='outdated';
+  assert.equal(compare().findings[0].category,'applicability');
+});

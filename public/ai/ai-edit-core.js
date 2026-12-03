@@ -17,7 +17,7 @@
     function visit(node, xmlPath, conditions = [], protectedContent = false) {
       if (node.kind !== 'element') return;
       protectedContent ||= ['foreign', 'unknown', 'prolog'].includes(node.name) || Boolean(node.attrs.conref || node.attrs.conkeyref || node.attrs.keyref);
-      conditions = [...conditions, ...['product', 'platform', 'audience', 'otherprops'].filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]))];
+      conditions = [...conditions, ...['product', 'platform', 'audience', 'otherprops', 'props'].filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]))];
       if (!protectedContent && BLOCKS.has(node.name)) {
         const hasOwnText = node.children.some(child => child.kind === 'text' && source.slice(child.start, child.end).trim() || child.kind === 'cdata' || child.kind === 'element' && !BLOCKS.has(child.name));
         if (hasOwnText) blocks.push({ start: node.start, end: endOf(node), xmlPath, kind: node.name, conditions, node });
@@ -37,7 +37,7 @@
       if (node.kind === 'pi' && /<\?oxy_/.test(source.slice(node.start, node.end))) fail('选区含未处理的 Oxygen 修订，请先审核后再使用 AI');
       if (node.kind === 'element') {
         if (node.attrs.conref || node.attrs.conkeyref || node.attrs.keyref || ['foreign', 'unknown'].includes(node.name)) fail('选区含复用引用或扩展内容，请先定位到定义来源');
-        conditions = [...new Set([...conditions, ...['product', 'platform', 'audience', 'otherprops'].filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]))])];
+        conditions = [...new Set([...conditions, ...['product', 'platform', 'audience', 'otherprops', 'props'].filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]))])];
         node.children.forEach(child => visit(child, conditions));
       } else if (node.kind === 'text' || node.kind === 'cdata') {
         const begin = node.start + (node.kind === 'cdata' ? 9 : 0), finish = node.end - (node.kind === 'cdata' ? 3 : 0);
@@ -62,11 +62,36 @@
     const words = [...new Set((query.toLowerCase().match(/[a-z0-9_+.-]{2,}|[\u3400-\u9fff]{2,}/g) || []).flatMap(word => /^[\u3400-\u9fff]+$/.test(word) && word.length > 2 ? [word, ...Array.from({ length: word.length - 1 }, (_, i) => word.slice(i, i + 2))] : [word]))];
     const result = [];
     const blocks = inspect(source);
+    const heading = blocks.find(block => block.kind === 'title' && !block.xmlPath.includes('/'));
+    const title = heading ? decode(source.slice(heading.start, heading.end).replace(/<[^>]*>/g, '')).trim() : '';
+    const symbols = text => text.toLowerCase().match(/\bat\+[a-z]\w*|\bcm_\w+|\b[a-z]\w*_\w+|<\w+>/g) || [];
+    const requested = new Set(symbols(query)), titleSymbols = symbols(title);
+    const wantsExample = /示例|例程|用法|应用指导|example/i.test(query);
+    const example = /示例|例程|应用指导|example/i.test(title);
+    const reference = /(?:API|接口|函数)\s*(?:说明|定义|参考)/i.test(title);
+    const definition = titleSymbols.some(name => requested.has(name)) && !example;
+    const aliases = [/串口|\buart\b/i, /实例|连接|会话/, /超时|timeout/i, /断点续传|接着下|续传/, /加密|\btls\b|\bssl\b/i]
+      .filter(pattern => pattern.test(query));
+    const quantity = /几个|多少|数量|组数|上限/.test(query);
+    const lexical = text => words.reduce((sum, word) => sum + (text.includes(word) ?
+      (/^(http|https|说明|修改|检查|润色|一下)$/.test(word) ? 0.5 : word.length) : 0), 0);
+    const titleScore = Math.min(6, lexical(title.toLowerCase()));
     for (const block of blocks) {
       try {
         const scope = target(source, block.start, block.end, blocks), lower = scope.text.toLowerCase();
-        const score = words.reduce((sum, word) => sum + (lower.includes(word) ? word.length : 0), 0);
-        if (!query.trim() || score) result.push({ start: block.start, end: block.end, xmlPath: block.xmlPath, text: scope.text, kind: block.kind, score });
+        const concepts = aliases.filter(pattern => pattern.test(lower)).length;
+        const exact = requested.size && symbols(lower).some(name => requested.has(name));
+        let score = lexical(lower) + concepts * 2 + (exact ? 16 : 0);
+        if (quantity && concepts && lower.split(/[。；！？\n]/).some(sentence => aliases.some(pattern => pattern.test(sentence)) && /最多|最大|上限|组数|[0-9一二三四五六七八九十]+\s*[个组路]/.test(sentence))) score += 12;
+        if (query.trim() && !score) continue;
+        if (score) {
+          score += titleScore;
+          if (wantsExample && exact && (example || block.kind === 'codeblock')) score += 32;
+          else if (!wantsExample && definition) score += 32;
+          else if (!wantsExample && exact && !example && (reference || block.kind === 'title' || /<apiname\b/.test(source.slice(block.start, block.end)))) score += 16;
+        }
+        const conditions = [...new Set(scope.parts.flatMap(part => part.conditions))];
+        result.push({ start: block.start, end: block.end, xmlPath: block.xmlPath, text: scope.text, kind: block.kind, score, title, conditions });
       } catch { /* Ineligible blocks (references/revisions/oversize) remain untouched. */ }
     }
     return result.sort((a, b) => b.score - a.score || a.start - b.start);
@@ -109,7 +134,7 @@
       if (part.kind === 'cdata' && edit.after.includes(']]>')) fail('模型修改包含非法 CDATA 结束标记');
       if (edit.after !== edit.before) {
         const reviewFlags = [];
-        for (const [label, pattern] of [['AT 命令变化', /\bAT\+[A-Za-z0-9_]+/g], ['型号名称变化', /\b(?:ML|MN|MR)\d{2,5}[A-Za-z0-9-]*/g], ['数值或范围变化', /[-+]?\d+(?:\.\d+)?/g], ['单位变化', /毫秒|微秒|纳秒|秒|分钟|小时|字节|比特|\b(?:ms|us|ns|s|KB|MB|GB|bytes?|bits?|kHz|MHz|GHz)\b/g], ['能力或约束措辞变化', /不支持|支持|不允许|允许|禁止|必须|默认|最大|最小|仅/g]]) {
+        for (const [label, pattern] of [['AT 命令变化', /\bAT\+[A-Za-z0-9_]+/g], ['型号名称变化', /\b(?:ML|MN|MR|M)\d{2,5}[A-Za-z0-9-]*/g], ['数值或范围变化', /[-+]?\d+(?:\.\d+)?/g], ['单位变化', /毫秒|微秒|纳秒|秒|分钟|小时|字节|比特|\b(?:ms|us|ns|s|KB|MB|GB|bytes?|bits?|kHz|MHz|GHz)\b/g], ['能力或约束措辞变化', /不支持|支持|不允许|允许|禁止|必须|默认|最大|最小|仅|不可|不能|无需|不得|未|不|无|除外|适用|可选|全部|所有|\b(?:not|never|must)\b/gi], ['接口或标识符变化', /\b(?:[a-zA-Z_]\w*_\w+|[a-zA-Z_]\w*(?=\())\b/g], ['返回结果变化', /成功|失败|错误|有效|无效|\b(?:OK|ERROR|NULL|true|false|success|failure)\b/gi], ['比较条件变化', /[<>≤≥≠=]+|大于|小于|等于|超过|至少|至多/g]]) {
           if (JSON.stringify(edit.before.match(pattern) || []) !== JSON.stringify(edit.after.match(pattern) || [])) reviewFlags.push(label);
         }
         changes.push({ ...part, conditions: part.conditions || scope.conditions, after: edit.after, reviewFlags });
@@ -123,6 +148,28 @@
     xml.validateXml(content);
     return { content, summary: result.summary, questions: [...result.questions], blockedReason: result.blockedReason || '', changes };
   }
-  const api = { LIMITS, inspect, target, documentTarget, candidates, applyResult };
+  // Rebind deferred edits by exact source offsets after XML escaping, never by
+  // matching text alone (identical wording can appear in multiple model notes).
+  function partition(scope, raw, ids) {
+    const full = applyResult(scope, raw);
+    const accepted = applyResult(scope, { ...raw, edits: raw.edits.filter(edit => ids.has(edit.id)) });
+    if (!accepted.changes.length) fail('请先勾选要应用的修改');
+    const deferred = full.changes.filter(change => !ids.has(change.id));
+    if (!deferred.length) return { accepted };
+    const next = scope.kind === 'document' ? documentTarget(accepted.content, scope.query)
+      : target(accepted.content, scope.start, scope.end + accepted.content.length - scope.source.length);
+    const edits = deferred.map(change => {
+      const shift = accepted.changes.filter(item => item.end <= change.start).reduce((sum, item) =>
+        sum + (item.kind === 'cdata' ? item.after : escape(item.after)).length - (item.end - item.start), 0);
+      const part = next.parts.find(item => item.start === change.start + shift && item.end === change.end + shift && item.text === change.text);
+      if (!part) fail('剩余修改无法安全定位，请缩小修改范围后重试');
+      return { id: part.id, before: part.text, after: change.after };
+    });
+    const remaining = { ...raw, edits };
+    const result = applyResult(next, remaining);
+    if (result.content !== full.content) fail('剩余提案与原文不一致，请重新生成');
+    return { accepted, next, remaining, result };
+  }
+  const api = { partition, LIMITS, inspect, target, documentTarget, candidates, applyResult };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAiEditCore = api;
 })(typeof window === 'undefined' ? globalThis : window);

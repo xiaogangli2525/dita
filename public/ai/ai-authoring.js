@@ -6,6 +6,7 @@
     let selected = null, proposal = null, selection = null, filePath = '', token = '', manual = null, thread = null, scanTask = null;
     let controller = null, generation = 0, opening = 0, configuration = null, opener = null, busy = false, applying = false;
     let transcript = [], taskOwner = null, saveTimer, manualRecovery = null, scanRecovery = false, recoveryBlocked = '';
+    const checked = new Set();
     let storage;
     try { storage = root.localStorage; } catch { /* The task store exposes a visible fallback. */ }
     const taskStore = root.DitaAiTaskStore.createTaskStore(storage);
@@ -16,7 +17,7 @@
       if (!taskOwner || taskOwner.root !== A.state.root || taskOwner.branch !== A.state.currentBranch || !filePath) return;
       taskStore.save(taskOwner, { filePath, scope: get('aiScope').value, reply: get('aiReply').value, search: get('aiSearch').value, model: get('aiModel').value,
         target: selected && { path: selected.path, source: selected.source, start: selected.start, end: selected.end, kind: selected.kind === 'document' ? 'document' : 'range', query: selected.query || '' },
-        history: selected && thread ? thread.context() : null, transcript, proposal: Boolean(proposal), manual: manualRecovery, fromScan: Boolean(scanTask) || scanRecovery });
+        history: selected && thread ? thread.context() : null, transcript, checked: [...checked], proposal: Boolean(proposal), manual: manualRecovery, fromScan: Boolean(scanTask) || scanRecovery });
       storageMessage();
     }
     function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveTask, 250); }
@@ -55,7 +56,7 @@
       if (selected && saved.proposal) {
         const result = core.applyResult(selected, saved.history.previousResult);
         proposal = store.createProposal({ file: store.createDocument({ path: selected.path, content: selected.source }), workspaceToken: token, content: result.content }, A.validateXml);
-        renderResult(result);
+        renderResult(result, saved.checked);
       }
       recoveryBlocked = blocked; drawSource();
       recoveryMessage(blocked || '已恢复本浏览器保存的对话、输入和提案；未自动发送、应用或保存正文。', Boolean(blocked));
@@ -80,14 +81,16 @@
       get('aiNewTask').hidden = !continued && !recoveryBlocked && !taskStore.warning; get('aiNewTask').disabled = locked;
       get('aiNewTask').textContent = recoveryBlocked ? '以当前原文开始新任务' : '新任务';
       get('aiLocate').disabled = locked; get('aiCancel').hidden = !busy;
-      get('aiApply').disabled = locked || !proposal || Boolean(recoveryBlocked); get('aiInputs').disabled = locked; get('aiSettingsButton').disabled = locked || scanner.running();
+      get('aiChanges').querySelectorAll('input,button').forEach(node => { node.disabled = locked || Boolean(recoveryBlocked); });
+      get('aiApply').textContent = '应用已选 ' + checked.size + ' 处';
+      get('aiApply').disabled = locked || !checked.size || !proposal || Boolean(recoveryBlocked); get('aiInputs').disabled = locked; get('aiSettingsButton').disabled = locked || scanner.running();
       get('aiScanButton').disabled = locked || !filePath || !configuration;
       get('aiComposer').hidden = false; get('aiReply').disabled = connection.saving;
       get('aiStatus').hidden = true; get('aiWelcome').hidden = continued || busy;
       get('aiSend').disabled = locked || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !get('aiReply').value.trim();
       dialog.setAttribute('aria-busy', String(busy));
     }
-    function clearResult() { proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
+    function clearResult() { checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
     function resetThread() {
       scanTask = null; transcript = []; recoveryBlocked = ''; recoveryMessage('');
       thread = selected ? conversationCore.create(selected) : null;
@@ -142,6 +145,21 @@
       selected = { path: file.path, ...core.documentTarget(file.source ?? file.current, query) };
       resetThread(); drawSource(); get('aiSource').open = false; get('aiCandidates').replaceChildren();
     }
+    const scopeCache = new WeakMap();
+    function candidateLabel(hit) {
+      const conditions = new Set(hit.conditions);
+      if (manual) {
+        const scan = root.DitaAiScanCore;
+        if (!scopeCache.has(manual)) scopeCache.set(manual, { map: scan.mapScopes(manual.map), notes: new Map() });
+        const cache = scopeCache.get(manual), variants = [...(cache.map.get(hit.path) || [])];
+        if (variants.some(Boolean)) conditions.add('目录引用 · ' + variants.map(v => v || '无条件').join(' 或 '));
+        if (!cache.notes.has(hit.path)) cache.notes.set(hit.path, scan.noteScopes({ path: hit.path, current: hit.source }, manual.noteRules?.config));
+        for (const [path, label] of cache.notes.get(hit.path)) {
+          if (hit.xmlPath === path || hit.xmlPath?.startsWith(path + '/') || path.startsWith(hit.xmlPath + '/')) conditions.add(label);
+        }
+      }
+      return [hit.title, hit.path, [...conditions].join(' / ') || '片段未声明条件'].filter(Boolean).join(' · ');
+    }
     async function automaticTarget(instruction, id) {
       if (get('aiScope').value === 'selection') {
         if (!selection) throw Error('没有可用选区，请选择当前章节，或重新选择文字后打开 AI');
@@ -156,7 +174,7 @@
       manual = result.snapshot || null;
       manualRecovery = remembered;
       const files = new Map();
-      for (const hit of result.hits) if (!files.has(hit.path)) files.set(hit.path, hit);
+      for (const hit of result.chapters) if (!files.has(hit.path)) files.set(hit.path, hit);
       if (!files.size && manual) for (const file of manual.files.values()) {
         try { core.inspect(file.current); files.set(file.path, { path: file.path, source: file.current, score: 0, text: file.path }); } catch { /* Non-topic dependencies are not edit targets. */ }
       }
@@ -164,7 +182,7 @@
       if (hits.length === 1 || hits.length > 1 && hits[0].score > hits[1].score * 1.3 + 2) { chooseDocument(hits[0], instruction); return true; }
       get('aiCandidates').replaceChildren();
       for (const hit of hits.slice(0, 8)) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate'; button.textContent = hit.path + ' · ' + hit.text.slice(0, 100);
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate'; button.textContent = candidateLabel(hit) + ' · ' + hit.text.slice(0, 160);
         button.addEventListener('click', () => { try { chooseDocument(hit, instruction); fresh(); generate(true); } catch (error) { say(error.message, true); } });
         get('aiCandidates').append(button);
       }
@@ -190,7 +208,7 @@
         for (const hit of result.hits) {
           const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate';
           const title = document.createElement('strong'), excerpt = document.createElement('span');
-          title.textContent = hit.path + ' · ' + hit.kind; excerpt.textContent = hit.text.slice(0, 240); button.append(title, excerpt);
+          title.textContent = candidateLabel(hit); excerpt.textContent = hit.text.slice(0, 240); button.append(title, excerpt);
           button.addEventListener('click', () => { try { choose(hit); fresh(); if (get('aiReply').value.trim()) generate(true); } catch (error) { selected = null; controls(); say(error.message, true); } });
           button.setAttribute('aria-pressed', 'false'); get('aiCandidates').append(button);
         }
@@ -219,17 +237,67 @@
       if (record) transcript.push({ kind: 'applied', text });
       const note = document.createElement('p'); note.className = 'ai-applied'; note.textContent = text; get('aiConversation').append(note);
     }
-    function renderResult(result) {
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'ai-return'; back.textContent = '返回 AI 提案';
+    dialog.append(back);
+    let preview = null;
+    function restoreReview() {
+      if (!preview) return;
+      dialog.classList.remove('ai-peek');
+      dialog.scrollTop = preview.scroll;
+      preview.jump.focus({ preventScroll: true });
+      preview = null;
+    }
+    back.addEventListener('click', restoreReview);
+    function highlight(node, value, other) {
+      const a = Array.from(value), b = Array.from(other);
+      let first = 0, last = 0;
+      while (first < Math.min(a.length, b.length) && a[first] === b[first]) first++;
+      while (last < Math.min(a.length, b.length) - first && a.at(-1-last) === b.at(-1-last)) last++;
+      const mark = document.createElement('mark');
+      mark.textContent = a.slice(first, a.length-last).join('') || (value ? '' : '（删除文字）');
+      node.append(a.slice(0, first).join(''), mark, a.slice(a.length-last).join(''));
+    }
+    function renderResult(result, restored) {
+      const blocks = result.changes.length ? core.inspect(selected.source) : [];
+      get('aiDiff').open = result.changes.length > 1 || result.changes.some(change => change.reviewFlags.length);
       get('aiReview').hidden = !result.changes.length;
       get('aiReviewTitle').textContent = '修改提案 · ' + result.changes.length + ' 处';
       const flags = [...new Set(result.changes.flatMap(change => change.reviewFlags))];
-      get('aiTechnicalReview').hidden = !flags.length; get('aiTechnicalReview').textContent = '请核对技术信息：' + flags.join('、') + '。这些提示不代表技术事实已经验证。';
+      get('aiTechnicalReview').hidden = !flags.length; get('aiTechnicalReview').textContent = '请核对技术信息：' + flags.join('、') + '。请逐项核实后勾选。未选修改会保留。';
       for (const change of result.changes) {
         const row = document.createElement('div'); row.className = 'ai-change';
         const location = document.createElement('p'); location.className = 'ai-change-location'; location.textContent = '第 ' + selected.source.slice(0, change.start).split('\n').length + ' 行' + (change.conditions?.length ? ' · ' + change.conditions.join('；') : ''); row.append(location);
+        const label = document.createElement('label'), input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = !change.reviewFlags.length && (!restored || restored.includes(change.id));
+        if (input.checked) checked.add(change.id);
+        label.append(input, change.reviewFlags.length ? '已核实 · ' + change.reviewFlags.join('、') : '采纳此处');
+        location.append(label);
+        input.addEventListener('change', () => {
+          if (input.checked) checked.add(change.id); else checked.delete(change.id);
+          controls(); saveTask();
+        });
+        const jump = document.createElement('button'); jump.type = 'button'; jump.textContent = '定位原文';
+        jump.addEventListener('click', async () => {
+          const captured = selected;
+          try {
+            fresh();
+            preview = { jump, scroll: dialog.scrollTop };
+            dialog.classList.add('ai-peek'); back.focus();
+            const block = core.target(captured.source, change.start, change.end, blocks);
+            try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source); }
+            catch {
+              if (captured !== selected) return;
+              fresh();
+              await A.navigateToSource(captured.path, change.start, change.end, captured.source.slice(change.start, change.end));
+            }
+          } catch (error) { restoreReview(); say(error.message, true); }
+        });
+        location.append(jump);
         for (const [label, value, name] of [['原文', change.text, 'before'], ['修改后', change.after, 'after']]) {
           const cell = document.createElement('div'), heading = document.createElement('strong'), text = document.createElement('pre');
-          cell.className = 'ai-' + name; heading.textContent = label; text.textContent = value || '（删除文字）'; cell.append(heading, text); row.append(cell);
+          cell.className = 'ai-' + name; heading.textContent = label; highlight(text, value, name === 'before' ? change.after : change.text); cell.append(heading, text); row.append(cell);
         }
         get('aiChanges').append(row);
       }
@@ -267,15 +335,39 @@
     }
     async function apply(command = '') {
       if (!proposal || busy || connection.saving) return;
-      const pending = proposal, captured = selected, history = thread.context(), id = ++generation;
+      if (!checked.size) { get('aiDiff').open = true; say('请先核对原文并勾选需要应用的修改。'); return; }
+      const captured = selected, history = thread.context(), id = ++generation;
       try {
         fresh(); busy = true; controls();
+        const split = core.partition(captured, history.previousResult, checked);
+        const bind = (before, content) => store.createProposal({ file: store.createDocument({ path: captured.path, content: before }), workspaceToken: token, content }, A.validateXml);
+        const pending = bind(captured.source, split.accepted.content);
+        const remaining = split.remaining && bind(pending.after, split.result.content);
+        const continuation = remaining && conversationCore.create(split.next, { instructions: history.instructions, previousResult: split.remaining });
+        let revisedManual, recovery;
+        if (manual && remaining) {
+          const files = new Map(manual.files);
+          files.set(pending.path, { ...files.get(pending.path), current: pending.after });
+          revisedManual = { ...manual, files, content: manual.path === pending.path ? pending.after : manual.content };
+          recovery = await rememberManual(revisedManual);
+          if (id !== generation) return;
+          fresh();
+        }
         let file = A.state.filesMap.get(pending.path);
         if (!file) { await A.openFile(pending.path); file = A.state.filesMap.get(pending.path); }
         if (id !== generation) return;
         fresh(); applying = true;
         try { store.applyProposal(pending, { file, workspaceToken: A.api.token }, A.validateXml, A.setFileContent); }
         finally { applying = false; }
+        if (remaining) {
+          clearResult(); selected = { path: pending.path, ...split.next }; thread = continuation;
+          manual = revisedManual || null; manualRecovery = recovery || null;
+          scanTask?.partial();
+          proposal = remaining; renderResult(split.result, []); get('aiDiff').open = true; drawSource();
+          if (command && get('aiReply').value.trim() === command) get('aiReply').value = '';
+          const message = '已应用 ' + split.accepted.changes.length + ' 处，剩余 ' + split.result.changes.length + ' 处待核对。可撤销，保存后写入文件。';
+          appendActivity(message); say(message); return;
+        }
         clearResult(); manual = null; manualRecovery = null; scanRecovery = false;
         try {
           selected = { path: pending.path, ...(captured.kind === 'document' ? core.documentTarget(pending.after, captured.query) : core.target(pending.after, captured.start, captured.end + pending.after.length - pending.before.length)) };
@@ -322,7 +414,7 @@
       finally { if (id === opening) { busy = false; storageMessage(); controls(); } }
     }
     function close() {
-      saveTask();
+      restoreReview(); saveTask();
       opening++; stop(); dialog.close(); const previous = opener; opener = null;
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     }
@@ -366,7 +458,7 @@
     get('aiModel').addEventListener('input', () => { if (get('aiConversation').children.length) resetThread(); controls(); scheduleSave(); });
     document.querySelectorAll('[data-ai-start]').forEach(button => button.addEventListener('click', () => { get('aiReply').value = button.dataset.aiStart; controls(); send(); }));
     get('aiScope').addEventListener('change', () => { const expanded = get('aiTask').open; selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); get('aiTask').open = expanded; drawSource(); get('aiCandidates').replaceChildren(); scheduleSave(); });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); if (preview) restoreReview(); else close(); });
     dialog.addEventListener('close', () => { if (!dialog.open && opener) close(); });
     A.events.on('workspace:willChange', () => { saveTask(); clearTimeout(saveTimer); taskOwner = null; stop(); selected = selection = manual = null; manualRecovery = null; scanRecovery = false; resetThread(); get('aiReply').value = ''; get('aiModel').value = ''; close(); });
     A.events.on('document:changed', () => {
