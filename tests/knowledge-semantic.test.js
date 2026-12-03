@@ -181,6 +181,15 @@ test('short unknown Chinese fragments cannot satisfy keyword coverage through ty
   assert.deepEqual(engine.search(records, engine.build(records), 'webui二次认证'), []);
 });
 
+test('current CPU encoder searches a shipped-format Int8 index built with Transformers.js 3.8.1', { skip: !process.env.BLINK_MODELS }, async () => {
+  const { records, index } = require('./fixtures/semantic-v3-runtime-index.json');
+  const search = require('../lib/knowledge-semantic').createSearch(records, index);
+  for (const [position, query] of ['串行接口最多有几组', '怎么抓取设备日志', '可用内存还剩多少'].entries()) {
+    const [hit] = await search(query, [], { semanticOnly: true });
+    assert.equal(hit?.position, position, query);
+  }
+});
+
 test('local embedding runtime generates usable vectors while all HTTP access is disabled', { skip: !process.env.BLINK_MODELS }, async () => {
   const fetch = global.fetch;
   global.fetch = async () => { throw Error('Network use in offline test'); };

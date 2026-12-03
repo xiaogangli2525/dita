@@ -105,6 +105,17 @@ CLI 可直接读取知识库 ZIP、解压目录、`knowledge.json` 或旧版 `in
 
 Worker 直接使用消息传递得到的独立快照，避免再次复制整个集合；普通函数调用仍默认复制以保持输入隔离。ZIP 按文件编码并封存 Blob，避免同时保留全部 UTF-8 缓冲；向量校验共用一个字节/浮点缓冲，组合时逐份处理。以上减少临时内存占用，但总耗时仍受检索索引、模型推理和包体大小影响；传入快照的复制、预览页面的 DOM 加载仍有主线程开销。
 
+### 在本机实测整批发布
+
+在工作台导出已配置好的方案 JSON，保留原有仓库、型号、DITAVAL 和语义索引选项。在同一台机器的项目根目录执行以下命令。已有本机 Chromium 时，可将 `DITA_CHROMIUM_EXECUTABLE` 设为其可执行文件路径并跳过浏览器安装。语义方案还需要已准备好的离线模型。
+
+```sh
+npx playwright-core install chromium
+node scripts/benchmark-knowledge-plan.js "knowledge-plan.json"
+```
+
+每行 JSON 记录实际导出的手册数、章节数、语义片段数、ZIP 字节数、来源核对时间和下载完成时间。耗时单位为毫秒。内存为每秒左右采样的工作台服务、Chromium 及其子进程的驻留内存之和，共享页可能重复计数，短暂峰值也可能落在采样间隔内。语义方案先用空的临时向量缓存发布一次，再用同一缓存、在新启动的服务和浏览器中重跑。两次均重新核对全部来源；命令结束后清理临时 ZIP 与缓存。默认仓库目录为方案第一个源库的父目录，可用工作台的 `REPOSITORIES_ROOT` 指定。
+
 可执行 `node scripts/benchmark-knowledge-publish.js 1 5` 对比同步发布和生产 Worker：每种模式独立进程，记录耗时、主线程心跳最大间隔、峰值 RSS 和 ZIP 大小。输入为 1/5 MiB 合成正文，并非浏览器或真实文档性能结论。真实 HTTP 手册的浏览器验收另覆盖容量拦截、取消后重试、首次/缓存向量导出和离线阅读。
 
 自动化使用真实 HTTP 库验证知识库保留 24 个 Topic、25 条 ML307G 注脚，普通手册保留 25 个 Topic；另用独立临时库验证同一方案无切换批量捕获、指定分支/标签/提交、失败重试、取消、草稿保留和跨仓库同名路径、正文条件与注脚排除、来源哈希、取消/未保存保护。解压包在中文和空格目录移动后，用 Chromium 的 `file://` 和断网模式验证搜索、阅读、复制和窄屏布局。实际 Windows Edge/Chrome 仍需现场核对。
@@ -127,7 +138,7 @@ npm run build:blink -- ./MR380R-semantic-knowledge.json ./dist/blink-cli-windows
 
 默认输出为 `dist/blink-cli-windows-x64.zip`。输入本身是完整语义知识库 ZIP 时会自动保留原 HTML；语义 JSON 可通过第三参数传入原知识库 ZIP，构建时校验型号、SDK 版本及各章节正文一致后复制 HTML。构建过程需要网络安装固定版本运行依赖、下载并校验 Windows Node；用户使用已构建的包时从本地加载资源。包中包含模型与运行库的许可说明。量化权重的 24 MB 不包含运行库和知识库，最终包体积应以生成的 ZIP 为准。
 
-ONNX Runtime 1.21.0 的第三方许可通知原件随仓库保存在 `docs/licenses/`，随包复制到 `runtime/licenses/`。构建会校验包内通知文件的 SHA-256 和已安装的运行库版本。[ONNX Runtime 1.21.0 通知原件](https://sources.debian.org/data/main/o/onnxruntime/1.21.0%2Bdfsg-1/ThirdPartyNotices.txt)
+Windows Node 便携包从项目锁文件安装文本检索依赖，使用 Transformers.js 4.3.2 和 ONNX Runtime 1.30.0。构建会核对运行库版本及第三方许可通知的 SHA-256。Python 便携包使用其锁文件指定的 ONNX Runtime 1.21.0。两种包分别附带对应版本的许可与第三方通知。[1.30.0 通知来源（官方 Windows wheel）](https://pypi.org/project/onnxruntime/1.30.0/#files) · [1.21.0 通知来源](https://sources.debian.org/data/main/o/onnxruntime/1.21.0%2Bdfsg-1/ThirdPartyNotices.txt)
 
 不同功能的手册可分别生成语义 JSON，再通过重复的 `--merge` 组合查询。合并要求产品型号、SDK 版本和完整 Embedding 配置一致，拒绝重复手册 ID。兼容向量直接复用，保留每份手册的独立 Git 来源。
 
