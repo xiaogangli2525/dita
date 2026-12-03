@@ -32,7 +32,10 @@ def copy_client(root):
     for name in ("launch-kb.py", "kb_setup.py", "requirements-kb-win.lock"):
         shutil.copy2(HERE / name, root)
     shutil.copy2(HERE / "README-windows.txt", root / "README.txt")
-    shutil.copytree(PROJECT / "docs/licenses", root / "licenses")
+    licenses = root / "licenses"
+    licenses.mkdir()
+    for name in ("bge-small-zh-v1.5.txt", "onnxruntime-1.21.0.txt", "onnxruntime-third-party-1.21.0.txt"):
+        shutil.copy2(PROJECT / "docs/licenses" / name, licenses / name)
     write_command(root / "blink-kb.cmd", (HERE / "blink-kb.cmd").read_text(encoding="ascii"))
     for name, option in (("blink-reader", "--serve"), ("install-deps", "--setup"),
                          ("install-model", "--install-model")):

@@ -55,13 +55,18 @@ jobs:
       - run: npm run build:blink -- dist/smoke.json dist/blink-cli-windows-x64.zip dist/smoke.zip
       - shell: pwsh
         run: |
-          $noticePath = 'onnxruntime-third-party-1.21.0.txt'
+          $noticePath = 'onnxruntime-third-party-1.30.0.txt'
           $noticeHash = (Get-FileHash -Algorithm SHA256 (Join-Path 'docs/licenses' $noticePath)).Hash
+          $sourceLock = (Get-Content -Raw package-lock.json | ConvertFrom-Json -AsHashtable).packages
           Expand-Archive dist/blink-cli-windows-x64.zip -DestinationPath dist/unpacked
           Set-Location dist/unpacked/blink-cli
           if (Test-Path node_modules) { throw 'Runtime dependencies leaked into the public root' }
           if (!(Test-Path docs/index.html)) { throw 'HTML reader missing from the portable package' }
           if (!(Test-Path blink-reader.cmd)) { throw 'Local reader launcher missing from the portable package' }
+          foreach ($name in '@huggingface/transformers', 'sharp', 'onnxruntime-node') {
+            $installed = (Get-Content -Raw "runtime/app/node_modules/$name/package.json" | ConvertFrom-Json).version
+            if ($installed -ne $sourceLock["node_modules/$name"].version) { throw "Portable package version differs from the root lock for $name" }
+          }
           if (!(Test-Path runtime/app/node_modules)) { throw 'Bundled runtime dependencies missing' }
           if ((Get-FileHash -Algorithm SHA256 runtime/LICENSE).Hash -ne '8cc9bb466b19fc7e7cc99d03e9df1132021fda8b01eea2624c58bb372dbef576') { throw 'Bundled Node.js license differs from the official Windows archive' }
           if ((Get-FileHash -Algorithm SHA256 (Join-Path 'runtime/licenses' $noticePath)).Hash -ne $noticeHash) { throw 'Bundled ONNX Runtime third-party notices differ from source' }

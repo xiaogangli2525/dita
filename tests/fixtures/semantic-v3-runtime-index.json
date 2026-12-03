@@ -1,0 +1,113 @@
+{
+  "producer": "@huggingface/transformers 3.8.1 / onnxruntime-node 1.21.0",
+  "records": [
+    {
+      "manualId": "m-000000000001",
+      "manualTitle": "开发手册",
+      "anchor": "s0",
+      "title": "串口资源",
+      "text": "模组的 UART 最多提供四组串行接口，部分引脚与日志口复用。"
+    },
+    {
+      "manualId": "m-000000000001",
+      "manualTitle": "开发手册",
+      "anchor": "s1",
+      "title": "日志抓取",
+      "text": "设备运行异常时可以记录日志并导出跟踪文件，用于排查故障。"
+    },
+    {
+      "manualId": "m-000000000001",
+      "manualTitle": "开发手册",
+      "anchor": "s2",
+      "title": "内存查询",
+      "text": "查看系统剩余可用堆内存，获取当前空闲字节数。"
+    }
+  ],
+  "index": {
+    "schema": 2,
+    "profile": {
+      "id": "bge-small-zh-int8-cls-v3",
+      "model": "Xenova/bge-small-zh-v1.5",
+      "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781",
+      "dimensions": 512,
+      "dtype": "q8",
+      "pooling": "cls",
+      "normalize": true,
+      "normalization": "nfkc-ascii-lower-v1",
+      "tokenLimit": 512,
+      "manualTitleTokens": 32,
+      "titleTokens": 64,
+      "maxChunkChars": 2048,
+      "overlap": 60,
+      "queryPrefix": "为这个句子生成表示以用于检索相关文章：",
+      "structure": "published-blocks-v1",
+      "maxInputChars": 8192
+    },
+    "chunks": [
+      {
+        "position": 0,
+        "manualId": "m-000000000001",
+        "anchor": "s0",
+        "unitId": "legacy-31-2ace5f59-59e2c4c5",
+        "unitFingerprint": "31-2ace5f59-59e2c4c5",
+        "sourcePath": "",
+        "sourceAnchor": "s0",
+        "kind": "legacy",
+        "section": [],
+        "noteIds": [],
+        "start": 0,
+        "end": 31,
+        "context": [
+          "开发手册",
+          "串口资源"
+        ],
+        "tokenCount": 37,
+        "text": "开发手册\n串口资源\n模组的 UART 最多提供四组串行接口，部分引脚与日志口复用。",
+        "split": false
+      },
+      {
+        "position": 1,
+        "manualId": "m-000000000001",
+        "anchor": "s1",
+        "unitId": "legacy-28-f456352b-cd0ea43f",
+        "unitFingerprint": "28-f456352b-cd0ea43f",
+        "sourcePath": "",
+        "sourceAnchor": "s1",
+        "kind": "legacy",
+        "section": [],
+        "noteIds": [],
+        "start": 0,
+        "end": 28,
+        "context": [
+          "开发手册",
+          "日志抓取"
+        ],
+        "tokenCount": 38,
+        "text": "开发手册\n日志抓取\n设备运行异常时可以记录日志并导出跟踪文件，用于排查故障。",
+        "split": false
+      },
+      {
+        "position": 2,
+        "manualId": "m-000000000001",
+        "anchor": "s2",
+        "unitId": "legacy-22-80ddf6f9-47a8c491",
+        "unitFingerprint": "22-80ddf6f9-47a8c491",
+        "sourcePath": "",
+        "sourceAnchor": "s2",
+        "kind": "legacy",
+        "section": [],
+        "noteIds": [],
+        "start": 0,
+        "end": 22,
+        "context": [
+          "开发手册",
+          "内存查询"
+        ],
+        "tokenCount": 32,
+        "text": "开发手册\n内存查询\n查看系统剩余可用堆内存，获取当前空闲字节数。",
+        "split": false
+      }
+    ],
+    "vectors": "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"
+  }
+}

@@ -37,18 +37,29 @@ async function main() {
       'public/knowledge/knowledge-structure.js', 'public/knowledge/knowledge-limits.js'];
     for (const name of files) { await fs.mkdir(path.dirname(path.join(app, name)), { recursive: true }); await fs.copyFile(path.join(root, name), path.join(app, name)); }
     await fs.cp(path.join(modelRoot, PROFILE.model), path.join(bundle, 'runtime', 'models', PROFILE.model), { recursive: true });
-    const onnxVersion = '1.21.0';
-    await fs.cp(path.join(root, 'docs', 'licenses'), path.join(bundle, 'runtime', 'licenses'), { recursive: true });
+    const onnxVersion = '1.30.0';
+    const licenseDir = path.join(bundle, 'runtime', 'licenses');
+    await fs.mkdir(licenseDir);
+    for (const name of ['bge-small-zh-v1.5.txt', 'onnxruntime-' + onnxVersion + '.txt', 'onnxruntime-third-party-' + onnxVersion + '.txt']) {
+      await fs.copyFile(path.join(root, 'docs', 'licenses', name), path.join(licenseDir, name));
+    }
     const notices = path.join(bundle, 'runtime', 'licenses', 'onnxruntime-third-party-' + onnxVersion + '.txt');
-    if (createHash('sha256').update(await fs.readFile(notices)).digest('hex') !== '8c06e8cff286a4a117b3b246a4c7da68428a144af757823db50e3d6520941ec6') throw Error('运行库第三方许可文件校验失败');
+    if (createHash('sha256').update(await fs.readFile(notices)).digest('hex') !== 'c53a76501ef60db6f865f20599f220761201ac4057683acefdab37d861b86622') throw Error('运行库第三方许可文件校验失败');
+    const { dependencies } = require('../package.json');
+    const portableDependencies = Object.fromEntries(['@huggingface/transformers', 'fflate', 'parse5'].map(name => [name, dependencies[name]]));
     await fs.writeFile(path.join(app, 'package.json'), JSON.stringify({ name: 'blink-offline-search', version: '1.0.0', private: true,
-      type: 'commonjs', dependencies: { '@huggingface/transformers': '3.8.1', fflate: '0.8.3', parse5: '7.3.0' } }, null, 2));
+      type: 'commonjs', dependencies: portableDependencies }, null, 2));
     // Install target-platform CPU dependencies at build time; end users unpack them.
-    execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--omit=dev', '--ignore-scripts', '--os=win32', '--cpu=x64', '--no-audit', '--no-fund'], { cwd: app, stdio: 'inherit', shell: process.platform === 'win32' });
+    await fs.copyFile(path.join(root, 'package-lock.json'), path.join(app, 'package-lock.json'));
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const install = { cwd: app, stdio: 'inherit', shell: process.platform === 'win32' };
+    // Reduce the verified root lock to the portable dependency closure without resolving new versions.
+    execFileSync(npm, ['install', '--package-lock-only', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], install);
+    execFileSync(npm, ['ci', '--omit=dev', '--ignore-scripts', '--os=win32', '--cpu=x64', '--no-audit', '--no-fund'], install);
     const onnx = path.join(app, 'node_modules', 'onnxruntime-node');
     const installedVersion = JSON.parse(await fs.readFile(path.join(onnx, 'package.json'), 'utf8')).version;
     if (installedVersion !== onnxVersion) throw Error('ONNX Runtime 版本与许可通知不匹配：' + installedVersion);
-    const runtime = path.join(onnx, 'bin', 'napi-v3');
+    const runtime = path.join(onnx, 'bin', 'napi-v6');
     for (const name of await fs.readdir(runtime)) if (name !== 'win32') await fs.rm(path.join(runtime, name), { recursive: true });
     await fs.rm(path.join(runtime, 'win32', 'arm64'), { recursive: true, force: true });
     // Native ONNX is used for CPU inference; browser WASM and source maps are unused.
