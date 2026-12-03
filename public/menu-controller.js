@@ -10,7 +10,7 @@
     }
     const enabledItems = () => [...popup.querySelectorAll('button')].filter(button => !button.disabled);
     function open(button, last = false) {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]:not(.ai-docked)')) return;
       owner = button; popup.replaceChildren();
       for (const [label, action, shortcut, enabled] of definitions[button.dataset.menu] || []) {
         const item = document.createElement('button'); item.type = 'button'; item.setAttribute('role', 'menuitem');item.setAttribute('aria-label',label);
@@ -42,7 +42,7 @@
       } else if (event.key === 'Tab') close();
     });
     document.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || popup.hidden || document.querySelector('dialog[open]')) return;
+      if (event.key !== 'Escape' || popup.hidden || document.querySelector('dialog[open]:not(.ai-docked)')) return;
       event.preventDefault(); event.stopImmediatePropagation(); close({ restoreFocus: true });
     }, true);
     document.addEventListener('click', event => { if (!popup.contains(event.target) && !buttons.some(button => button.contains(event.target))) close(); }, true);

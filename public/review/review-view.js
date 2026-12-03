@@ -92,15 +92,18 @@
 
     /** @param {readonly DiffRow[]} rows */
     function context(rows) {
-      const element = documentRef.createElement('div');
+      const element = documentRef.createElement('details');
       element.className = 'diff-context';
-      element.textContent = rows.map(row => reviewRowLabel(row.text)).join(' · ');
+      const summary = documentRef.createElement('summary'), content = documentRef.createElement('pre');
+      summary.textContent = '展开 ' + rows.length + ' 行未修改上下文';
+      content.textContent = rows.map(row => row.text).join('\n');
+      element.append(summary, content);
       return element;
     }
 
-    /** @param {{group: DiffGroup, decision: Decision, number: number, label: string, focus(): void,
+    /** @param {{group: DiffGroup, decision: Decision, number: number, label: string, conditions?: string[], focus(): void,
      * decide(value: import('../data-contracts').ReviewDecision | null): void}} options */
-    function block({ group, decision, number, label, focus, decide }) {
+    function block({ group, decision, number, label, conditions = [], focus, decide }) {
       const element = documentRef.createElement('div');
       element.className = `diff-block${decision ? ` decision-${decision}` : ''}`;
       element.tabIndex = 0;
@@ -123,6 +126,11 @@
       status.textContent = decision === 'accept' ? '已接受' : decision === 'reject' ? '已拒绝' : '待审阅';
       header.append(title, status);
       element.append(header);
+      if (conditions.length) {
+        const note = documentRef.createElement('p');
+        note.className = 'diff-conditions'; note.textContent = conditions.join(' · ');
+        element.append(note);
+      }
       appendReviewRows(element, group.rows, decision);
       const actions = documentRef.createElement('div');
       actions.className = 'diff-actions';

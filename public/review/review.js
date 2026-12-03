@@ -44,9 +44,34 @@
       ditaCore, decisionFor: session.decision, setStatus
     });
 
+    /** @param {string} source */
+    function conditionIndex(source) {
+      /** @type {{start:number,end:number,label:string}[]} */
+      const spans = [];
+      const offsets = [0];
+      for (const match of source.matchAll(/\r\n|\r|\n/g)) offsets.push(match.index + match[0].length);
+      /** @param {import('../data-contracts').XmlSourceElement} node */
+      function visit(node) {
+        for (const key of ['product','platform','audience','otherprops','props']) {
+          if (node.attrs[key]) spans.push({start:node.start,end:node.close?.end ?? node.end,label:key+'='+node.attrs[key]});
+        }
+        for (const child of node.children) if (child.kind === 'element') visit(child);
+      }
+      try {
+        const tree = (ditaCore.inspectSource || root.DitaXmlSource?.inspectSource)?.(source);
+        if (tree) visit(tree);
+      } catch { /* Malformed source is still reviewable via the raw diff. */ }
+      /** @param {number | undefined} line */
+      return line => {
+        if (!line || line > offsets.length) return [];
+        const start = offsets[line-1], end = offsets[line] ?? source.length;
+        return spans.filter(span => span.start < end && span.end > start).map(span => span.label);
+      };
+    }
     /** @param {HTMLElement | DocumentFragment} container @param {ReviewFrame} frame @param {import('./review-contracts').DiffGroup[]} groups */
     function appendGitGroups(container, frame, groups) {
       let changed = 0;
+      const before = conditionIndex(frame.baseline), after = conditionIndex(frame.current);
       for (const [index, group] of groups.entries()) {
         if (group.type === 'same') {
           container.append(reviewView.context(group.rows));
@@ -56,6 +81,10 @@
         changed += group.rows.length;
         container.append(reviewView.block({
           group, number, decision,
+          conditions: ['原有条件', '当前条件'].flatMap((label, index) => {
+            const values = [...new Set(group.rows.filter(row => row.type === (index ? 'new' : 'old')).flatMap(row => index ? after(row.newIndex) : before(row.oldIndex)))];
+            return values.length ? [label + ' · ' + values.join(' / ')] : [];
+          }),
           label: frame.inManual ? `定位 ${frame.file.path} 的变更` : `定位变更块 ${number}`,
           focus: () => focusReviewGroup(key),
           decide: decision => applyReviewedGroup(frame, index, decision)

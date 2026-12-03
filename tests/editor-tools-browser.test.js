@@ -1,4 +1,5 @@
 'use strict';
+const { openWorkspaceTools } = require('./browser-ui');
 const ui = require('./browser-ui');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path'), net = require('node:net');
@@ -187,7 +188,7 @@ test('Author selection formatting, body search and block insertion', async t => 
     await page.keyboard.press('Control+z'); assert.equal(await content(), before);
   });
   await t.test('Map note list editing uses the shared model picker without opening a separate Topic', async () => {
-    await page.click('#projectButton'); await page.fill('#projectModels', 'M100\nM200\nM300'); await page.click('#projectForm button[type=submit]'); await page.waitForFunction(() => !document.getElementById('projectDialog').open);
+    await openWorkspaceTools(page); await page.click('#projectButton'); await page.fill('#projectModels', 'M100\nM200\nM300'); await page.click('#projectForm button[type=submit]'); await page.waitForFunction(() => !document.getElementById('projectDialog').open);
     await open('main.ditamap'); await page.locator('.map-topic-surface #notes').waitFor(); await ui.openNotes(page); await page.locator('.footnote-card').filter({ hasText: '仅注脚中的文字' }).getByRole('button', { name: '编辑注脚' }).click();
     assert.equal(await page.evaluate(() => window.DitaApp.state.activePath), 'main.ditamap'); assert.equal(await page.locator('#footnoteProducts').isVisible(), false);
     const before = await content(); await page.uncheck('#footnoteModels input[value=M100]'); await page.check('#footnoteModels input[value=M200]'); await page.fill('#footnoteContent', '按型号勾选修改'); await page.click('#footnoteEditForm button[type=submit]');

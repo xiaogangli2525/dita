@@ -1,4 +1,5 @@
 'use strict';
+const { openWorkspaceTools } = require('./browser-ui');
 const ui = require('./browser-ui');
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -163,7 +164,7 @@ test('Author footnotes and writing UI', async t => {
     await page.click('#authorUndoButton'); await page.click('#authorUndoButton'); assert.equal(await content(), before);
   });
   await t.test('without a registry, a new Topic offers known models and accepts explicit new model names', async () => {
-    await page.click('#projectButton'); await page.fill('#projectModels', ''); await page.click('#projectForm button[type=submit]');
+    await openWorkspaceTools(page); await page.click('#projectButton'); await page.fill('#projectModels', ''); await page.click('#projectForm button[type=submit]');
     await page.waitForFunction(() => !document.getElementById('projectDialog').open);
     await open('b.dita'); await caret('#visualEditor p', '这一章节应保持原位。', 3); await page.click('#newFootnoteButton'); await page.locator('#newFootnoteDialog[open]').waitFor();
     assert.equal(await page.locator('#newFootnoteCustomModels').isVisible(), true);

@@ -64,3 +64,9 @@
 .knowledge-note-issues li p{margin:4px 0}
 .knowledge-note-issues li small{display:block;color:var(--muted)}
 .knowledge-note-issues li button{position:static;font-size:11px;margin-top:6px;padding:4px 8px;border:1px solid var(--border);border-radius:5px}
+.knowledge-actions { flex-wrap:wrap; padding-block:12px; }
+.knowledge-export-summary { flex:1 0 100%; min-width:0; }
+.knowledge-export-summary p { font-size:12px; overflow-wrap:anywhere; }
+#knowledgeExportSummary { color:var(--text); font-weight:600; margin-bottom:4px; }
+
+.knowledge-actions { justify-content:flex-end; }

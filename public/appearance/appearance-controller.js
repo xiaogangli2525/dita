@@ -28,7 +28,7 @@
     }
     theme.subscribe(sync); sync();
     function show() {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]:not(.ai-docked)')) return;
       opener = document.activeElement;
       source = opener?.id === 'editor' ? { element: opener, value: opener.value,
         start: opener.selectionStart, end: opener.selectionEnd, direction: opener.selectionDirection,
