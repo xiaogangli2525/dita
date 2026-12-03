@@ -38,7 +38,19 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     await page.locator('#knowledgeSourceDialog').waitFor({ state: 'hidden' });
   }
   async function check(button = '#knowledgeBatchCheck') { await page.click(button); await page.waitForFunction(() => !document.getElementById('knowledgeBatchCheck').disabled && document.getElementById('knowledgeStatus').textContent.startsWith('核对完成'), null, { timeout: 90000 }); }
-  async function archive() { assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false, await page.locator('#knowledgeCollection').innerText()); const waiting = page.waitForEvent('download'); await page.click('#knowledgeDownload'); const download = await waiting; return unzipSync(new Uint8Array(await fs.readFile(await download.path()))); }
+  async function archive() {
+    assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false, await page.locator('#knowledgeCollection').innerText());
+    const semantic = await page.isChecked('#knowledgeSemantic');
+    const waiting = page.waitForEvent('download', { timeout: semantic ? 120000 : 20000 });
+    await page.click('#knowledgeDownload');
+    let download;
+    try { download = await waiting; }
+    catch (cause) {
+      const status = await page.locator('#knowledgeStatus').innerText(), error = await page.locator('#knowledgeError').innerText();
+      throw Error('等待知识库下载失败：' + status + ' ' + error, { cause });
+    }
+    return unzipSync(new Uint8Array(await fs.readFile(await download.path())));
+  }
   async function stage(name, action) { let passed = false; await t.test(name, async () => { await action(); passed = true; }); assert.ok(passed, 'Stop after failed batch workflow: ' + name); }
   await stage('cross-repository routes keep the origin, workspace-token and repository allowlist guards', async () => {
     const endpoint = 'http://127.0.0.1:' + port + '/api/knowledge/catalog';
@@ -205,6 +217,17 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     assert.equal(await page.evaluate(() => window.DitaApp.state.root), http); assert.deepEqual(errors, []);
     for (const [name, bytes] of original) assert.deepEqual(await fs.readFile(path.join(http, name)), bytes);
   });
+  await stage('manually loading a saved plan makes it the one restored on refresh', async () => {
+    const originalId = await page.inputValue('#knowledgePlan'), originalTitle = await page.inputValue('#knowledgeTitle');
+    await page.click('#knowledgePlanNew'); await page.fill('#knowledgeTitle', '第二个方案'); await page.click('#knowledgePlanSave');
+    assert.notEqual(await page.inputValue('#knowledgePlan'), originalId);
+    await page.selectOption('#knowledgePlan', originalId); await page.click('#knowledgePlanLoad');
+    assert.equal(await page.inputValue('#knowledgeTitle'), originalTitle);
+    await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton');
+    assert.equal(await page.inputValue('#knowledgePlan'), originalId);
+    assert.equal(await page.inputValue('#knowledgeTitle'), originalTitle);
+    await page.uncheck('#knowledgeSemantic');
+  });
   await stage('source configuration and batch controls remain reachable on a narrow viewport', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator('#knowledgeDialog').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
@@ -220,8 +243,11 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     await page.setViewportSize({ width: 1440, height: 1000 });
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dita.knowledge.plan.v1:' + localStorage.getItem('dita.knowledge.lastPlan'))));
     const tcpSource = saved.sources.find(source => source.repositoryRoot === tcp);
+    const oldRoot = 'E:/old-machine/TCP';
     async function remap(entry, filterPath) {
-      const plan = { ...saved, sources: [{ ...tcpSource, revision: '', branch: 'main', repositoryRoot: 'E:/old-machine/TCP', path: entry, filterPath }] };
+      // Old exported plans recorded the last HTML hash but had no manual ID.
+      const previous = { htmlSha256: tcpSource.previous.htmlSha256, capturedAt: tcpSource.previous.capturedAt };
+      const plan = { ...saved, semantic: false, sources: [{ ...tcpSource, previous, revision: '', branch: 'main', repositoryRoot: oldRoot, path: entry, filterPath }] };
       await page.setInputFiles('#knowledgePlanImport', { name: 'moved.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) });
       await page.locator('.knowledge-part').filter({ hasText: entry }).getByRole('button', { name: '编辑来源' }).click();
       await page.selectOption('#knowledgeSourceRepo', tcp);
@@ -231,6 +257,10 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     }
     await remap(tcpPath, 'g.ditaval'); await page.click('#knowledgeSourceAdd');
     await check(); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
+    const legacyId = 'm-' + require('node:crypto').createHash('sha256').update(oldRoot + '\n' + tcpPath).digest('hex').slice(0, 16);
+    const moved = JSON.parse(strFromU8((await archive())['docs/knowledge.json']));
+    assert.equal(moved.manuals[0].id, legacyId);
+    assert.ok(moved.manuals[0].entries[0].anchor.startsWith(legacyId + '--topic-'));
     await remap('old.ditamap', 'old.ditaval');
     await page.click('#knowledgeSourceAdd'); assert.match(await page.locator('#knowledgeSourceInfo').innerText(), /原手册入口不存在/);
     await page.selectOption('#knowledgeSourceEntry', 'tcp.ditamap'); await page.click('#knowledgeSourceAdd');
@@ -340,4 +370,28 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     } finally { await reader.close(); }
   });
 
+  await stage('independent exports of a relocated checkout keep CLI and reader references', async () => {
+    const copy = path.join(temporary, 'renamed-tcp');
+    git(temporary, 'clone', '--quiet', tcp, copy);
+    await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton');
+    async function publish(root) {
+      await page.click('#knowledgeClear'); await page.uncheck('#knowledgeSemantic');
+      await page.fill('#knowledgeModel', 'ML307G'); await configure(root, 'tcp.ditamap', 'g.ditaval', 'TCP');
+      await check(); return archive();
+    }
+    const old = JSON.parse(strFromU8((await publish(tcp))['docs/knowledge.json'])).manuals[0];
+    const rebuilt = await publish(copy), fresh = JSON.parse(strFromU8(rebuilt['docs/knowledge.json'])).manuals[0];
+    const anchor = old.entries[0].anchor;
+    assert.equal(fresh.id, old.id); assert.equal(fresh.entries[0].anchor, anchor);
+    const json = path.join(temporary, 'relocated.json'); await fs.writeFile(json, rebuilt['docs/knowledge.json']);
+    const result = execFileSync(process.execPath, ['bin/blink-cli.js', '--kb', json, '--get', old.id + '#' + anchor, '--json'], { encoding: 'utf8' });
+    assert.equal(JSON.parse(result).title, old.entries[0].title);
+    const html = path.join(temporary, 'relocated.html'); await fs.writeFile(html, rebuilt['docs/index.html']);
+    const reader = await browser.newPage();
+    try {
+      await reader.goto(require('node:url').pathToFileURL(html).href + '#manual=' + old.id + '&anchor=' + anchor);
+      await reader.locator('#kbArticle .anchor-focus').waitFor();
+      assert.equal(await reader.locator('#kbReferenceMissing:visible').count(), 0);
+    } finally { await reader.close(); }
+  });
 });

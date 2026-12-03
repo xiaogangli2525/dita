@@ -183,7 +183,7 @@
         const staged = [];
         for (const [index, path] of paths.entries()) {
           status('正在检查并加入 ' + (index + 1) + '/' + paths.length + ' · ' + path);
-          staged.push({ ...(await capture.collect(path, settings, abort.signal)), path });
+          staged.push({ ...(await capture.collect(path, { ...settings, previous: recipes.get(sourceKey(repositoryRoot, path))?.previous }, abort.signal)), path });
           if (generation !== operation || workspace !== A.api.token) return;
         }
         if (staged.some(item => !item.current())) throw Error('源内容已变化，请重新加入本批手册。');
@@ -191,7 +191,7 @@
         for (const { part, path } of staged) {
           const key = sourceKey(repositoryRoot, path), old = recipes.get(key);
           recipes.set(key, { repositoryRoot, branch, repository: part.source.repository, path, title: part.title, version, filterPath: settings.filterPath, prefixes: settings.prefixes,
-            mode: settings.mode, module: settings.module, overrides: old?.overrides || {}, previous: { htmlSha256: part.htmlSha256, capturedAt: part.capturedAt } });
+            mode: settings.mode, module: settings.module, overrides: old?.overrides || {}, previous: { path, manualId: part.id, htmlSha256: part.htmlSha256, capturedAt: part.capturedAt } });
           parts.set(key, part); sourceStates.delete(key);
         }
         chosenModel = model; invalidate(); renderCollection(); status('已加入 ' + staged.length + ' 份手册快照，可预览或继续添加。');
@@ -229,7 +229,7 @@
             staged.delete(key); continue;
           }
           const { part } = result;
-          parts.set(key, part); const recipe = recipes.get(key); recipes.set(key, { ...recipe, title: part.title, previous: { htmlSha256: part.htmlSha256, capturedAt: part.capturedAt } });
+          parts.set(key, part); const recipe = recipes.get(key); recipes.set(key, { ...recipe, title: part.title, previous: { path: recipe.path, manualId: part.id, htmlSha256: part.htmlSha256, capturedAt: part.capturedAt } });
           sourceStates.set(key, { state: 'success', message: '已核对 · ' + (part.source.commit?.slice(0, 8) || '无提交信息') + (part.source.dirty ? ' · 含已保存但未提交内容' : '') });
         }
         const failures = keys.length - staged.size;

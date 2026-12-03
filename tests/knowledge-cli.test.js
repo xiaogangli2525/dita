@@ -77,6 +77,27 @@ test('blink-cli searches an exported ZIP and returns traceable JSON', async t =>
   assert.equal(JSON.parse(kbPrefix.stdout).results[0].title, 'HTTP连接配置');
 });
 
+test('manual filters reject ambiguous names and give exact IDs priority', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blink-manual-filter-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const book = structuredClone(fixture().book), original = book.manuals[0];
+  const second = { ...original, id: 'm-222222222222', module: 'MQTT' };
+  const third = { ...original, id: 'm-333333333333', title: original.title + '附录' };
+  const file = path.join(dir, 'knowledge.json');
+  const query = scope => run(['--kb', file, '--search', 'lexical', '--manual', scope, 'HTTP连接配置', '--json'], dir);
+  for (const pair of [[original, second], [second, original]]) {
+    fs.writeFileSync(file, JSON.stringify({ ...book, manuals: [...pair, third] }));
+    const ambiguous = query(original.title);
+    assert.notEqual(ambiguous.status, 0);
+    assert.ok(ambiguous.stderr.includes(original.id) && ambiguous.stderr.includes(second.id));
+    assert.ok(!ambiguous.stderr.includes(third.id));
+    assert.equal(JSON.parse(query(second.id).stdout).results[0].manualId, second.id);
+    assert.ok(query('HTTP').stderr.includes(third.id));
+  }
+  fs.writeFileSync(file, JSON.stringify({ ...book, manuals: [{ ...original, title: second.id }, second] }));
+  assert.equal(JSON.parse(query(second.id).stdout).results[0].manualId, second.id);
+});
+
 test('blink-cli reads full chapter text and lists manuals', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blink-cli-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

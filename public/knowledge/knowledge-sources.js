@@ -88,6 +88,10 @@
         const recipe = { repositoryRoot: catalog.root, repository: get('knowledgeSourceRepo').selectedOptions[0].textContent, branch: catalog.branch, path,
           title: editing?.repositoryRoot === catalog.root && editing.path === path ? editing.title : catalog.maps.find(map => map.path === path)?.title || path, version: get('knowledgeSourceVersion').value.trim(), filterPath: filter.value, prefixes: get('knowledgeSourcePrefixes').checked,
           mode: get('knowledgeSourceKind').value, module: get('knowledgeSourceModule').value.trim(), overrides: editing?.path === path ? editing.overrides : {}, ...(catalog.revision ? { revision: catalog.revision } : {}) };
+        if (editing?.path === path && editing.previous) {
+          recipe.previous = { ...editing.previous };
+          if (!recipe.previous.manualId && !recipe.previous.referenceRoot) recipe.previous.referenceRoot = editing.repositoryRoot;
+        }
         add(recipe, editing); cancel(); get('knowledgeSourceDialog').close(); status('来源配置已加入方案，点击“核对全部来源”统一加载各仓库。');
       } catch (cause) { error(cause.message); get('knowledgeSourceInfo').textContent = cause.message; }
     });

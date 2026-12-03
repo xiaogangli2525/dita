@@ -36,7 +36,15 @@
       const revision = text(source.revision || '', 200, 'revision'); if (revision.startsWith('-') || /[\s\0]/.test(revision)) throw new Error('发布方案 Git 版本无效');
       const filterPath = text(source.filterPath, 1000, 'filterPath'); if (filterPath) relative(filterPath);
       let previous;
-      if (source.previous) { const old = object(source.previous, 'previous'); previous = { htmlSha256: text(old.htmlSha256, 64, 'htmlSha256'), capturedAt: text(old.capturedAt, 40, 'capturedAt') }; }
+      if (source.previous) {
+        const old = object(source.previous, 'previous');
+        const manualId = old.manualId === undefined ? '' : text(old.manualId, 66, 'manualId');
+        if (old.manualId !== undefined && !/^m-[a-f0-9]{12,64}$/.test(manualId)) throw Error('已发布手册标识无效');
+        const referenceRoot = old.referenceRoot === undefined ? '' : text(old.referenceRoot, 1200, 'referenceRoot');
+        previous = { htmlSha256: text(old.htmlSha256, 64, 'htmlSha256'), capturedAt: text(old.capturedAt, 40, 'capturedAt'),
+          ...(manualId ? { manualId, path } : referenceRoot ? { referenceRoot } : {}) };
+        if (old.path !== undefined && old.path !== path) previous = undefined;
+      }
       return { repositoryRoot, path, repository: text(source.repository, 200, 'repository'), branch: text(source.branch, 200, 'branch'), title: text(source.title, 200, 'title'),
         ...(revision ? { revision } : {}), version: text(source.version, 80, 'version'), filterPath, prefixes: source.prefixes, mode: /** @type {'OC'|'AT'|'other'} */ (mode),
         module: text(source.module || '', 80, 'module'), overrides: metadata, ...(previous ? { previous } : {}) };

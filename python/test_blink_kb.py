@@ -47,6 +47,25 @@ class OfflineKB(unittest.TestCase):
         self.assertIn("错误码 -17", reading["text"])
         self.assertEqual(reading["source"]["commit"], "example")
 
+    def test_manual_filter_disambiguates_titles_and_prefers_ids(self):
+        original = read_book(self.path)
+        first = original["manuals"][0]
+        second = dict(first, id="m-b", module="MQTT")
+        third = dict(first, id="m-c", title=first["title"] + "附录")
+        self.path = Path(self.temp.name) / "knowledge.json"
+        for pair in ([first, second], [second, first]):
+            self.path.write_text(json.dumps(dict(original, manuals=[*pair, third])), encoding="utf-8")
+            with self.assertRaises(ValueError) as caught:
+                self.command("UART", "--manual", first["title"])
+            self.assertIn("[m-a]", str(caught.exception))
+            self.assertIn("[m-b]", str(caught.exception))
+            self.assertNotIn("[m-c]", str(caught.exception))
+            with self.assertRaisesRegex(ValueError, r"\[m-c\]"):
+                self.command("UART", "--manual", "指南")
+            self.assertEqual(self.command("UART", "--manual", "m-b")["results"][0]["manualId"], "m-b")
+        self.path.write_text(json.dumps(dict(original, manuals=[dict(first, title="m-b"), second])), encoding="utf-8")
+        self.assertEqual(self.command("UART", "--manual", "m-b")["results"][0]["manualId"], "m-b")
+
     def test_repeated_archive_members_are_rejected(self):
         with ZipFile(self.path, "a") as archive:
             with self.assertWarns(UserWarning):

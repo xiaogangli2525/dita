@@ -12,7 +12,7 @@ export interface EntryOverride { readonly fingerprint: string; readonly kind: st
 export interface KnowledgeRecipe {
   readonly revision?: string; readonly repositoryRoot: string; readonly repository: string; readonly branch: string; readonly path: string; readonly title: string;
   readonly version: string; readonly filterPath: string; readonly prefixes: boolean; readonly mode: 'OC'|'AT'|'other'; readonly module: string;
-  readonly overrides: Readonly<Record<string, EntryOverride>>; readonly previous?: { readonly htmlSha256: string; readonly capturedAt: string };
+  readonly overrides: Readonly<Record<string, EntryOverride>>; readonly previous?: { readonly path?: string; readonly manualId?: string; readonly referenceRoot?: string; readonly htmlSha256: string; readonly capturedAt: string };
 }
 export interface KnowledgePlan { readonly semantic?: boolean; readonly compact?: boolean; readonly mergeFrontMatter?: boolean; readonly schema: 1; readonly id: string; readonly title: string; readonly model: string;
   readonly sdkVersion: string; readonly sources: readonly KnowledgeRecipe[] }
@@ -51,7 +51,7 @@ export interface KnowledgeReceipt { readonly repositoryRoot: string; readonly br
 export interface KnowledgeBundle { readonly schema: 1;
   readonly snapshot: Omit<import('../data-contracts').ManualSnapshot,'files'|'buffers'> & {readonly files: readonly (readonly [string,import('../data-contracts').FileContent])[];readonly buffers:readonly []};
   readonly texts: readonly (readonly [string,string])[]; readonly assets: readonly (readonly [string,string])[];
-  readonly provenance: {readonly commit:string;readonly branch:string;readonly dirty:boolean};readonly receipt:KnowledgeReceipt }
+  readonly provenance: {readonly repositoryId?:string|null;readonly commit:string;readonly branch:string;readonly dirty:boolean};readonly receipt:KnowledgeReceipt }
 
 export interface PublishProgress {
   readonly stage: string; readonly done?: number; readonly total?: number;
