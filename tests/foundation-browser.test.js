@@ -1,4 +1,5 @@
 'use strict';
+const { openWorkspaceTools } = require('./browser-ui');
 const ui = require('./browser-ui');
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -89,7 +90,7 @@ test('foundation browser workflows', async t => {
     await open('other.dita'); await source(other);
   });
   await scenario('project registry validates edits and confirmed common applicability is explicit', async () => {
-    await page.click('#projectButton'); await page.fill('#projectModels', 'M100\nM200\nM300'); await page.click('#projectForm button[type=submit]');
+    await openWorkspaceTools(page); await page.click('#projectButton'); await page.fill('#projectModels', 'M100\nM200\nM300'); await page.click('#projectForm button[type=submit]');
     await page.waitForFunction(() => !document.getElementById('projectDialog').open);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(repo, '.dita-project.json'), 'utf8')).models, ['M100', 'M200', 'M300']);
     await open('topics/connect.dita'); await ui.openNotes(page); await page.selectOption('#footnoteModel', '');
@@ -125,7 +126,7 @@ test('foundation browser workflows', async t => {
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('已保存 1 个文档'));
     await page.evaluate(() => window.DitaApp.drafts.flush());
     assert.equal(await page.evaluate(key => localStorage.getItem(key), draftKey), backup, 'saving an unchanged disk version does not discard an older recovery draft');
-    await page.click('#draftsButton'); await page.locator('#draftList article').filter({ hasText: 'topics/connect.dita' }).getByRole('button', { name: '恢复到编辑区' }).click();
+    await openWorkspaceTools(page); await page.click('#draftsButton'); await page.locator('#draftList article').filter({ hasText: 'topics/connect.dita' }).getByRole('button', { name: '恢复到编辑区' }).click();
     await page.waitForFunction(() => window.DitaApp.state.filesMap.get('topics/connect.dita').current.includes('临时搜索词'));
     assert.equal(await current(), working);
     await page.evaluate(() => window.DitaApp.drafts.flush());
@@ -136,10 +137,10 @@ test('foundation browser workflows', async t => {
     await page.keyboard.press('Control+y'); assert.equal(await current(), working); await page.evaluate(() => window.DitaApp.drafts.flush());
     const external = originalConnect.replace('正文始终保留', 'EXTERNAL_BODY'); await fs.writeFile(path.join(repo, 'topics/connect.dita'), external);
     // Recovery must re-read disk even while the original file remains cached in this tab.
-    await page.click('#draftsButton'); await page.locator('#draftList article').filter({ hasText: 'topics/connect.dita' }).first().getByRole('button', { name: '恢复到编辑区' }).click();
+    await openWorkspaceTools(page); await page.click('#draftsButton'); await page.locator('#draftList article').filter({ hasText: 'topics/connect.dita' }).first().getByRole('button', { name: '恢复到编辑区' }).click();
     await page.waitForFunction(() => document.getElementById('draftError').textContent.includes('磁盘或编辑内容已变化'));
     assert.match(await page.locator('#draftError').innerText(), /磁盘或编辑内容已变化/); assert.equal(await current(), working); await page.click('#draftClose');
-    await page.reload(); await ready(); await open('topics/connect.dita'); await page.click('#draftsButton');
+    await page.reload(); await ready(); await open('topics/connect.dita'); await openWorkspaceTools(page); await page.click('#draftsButton');
     const row = page.locator('#draftList article').filter({ hasText: 'topics/connect.dita' }).first(); await row.getByRole('button', { name: '恢复到编辑区' }).click();
     await page.waitForFunction(() => document.getElementById('draftError').textContent.includes('磁盘或编辑内容已变化'));
     assert.match(await page.locator('#draftError').innerText(), /磁盘或编辑内容已变化/); assert.equal(await current(), external);
@@ -219,7 +220,7 @@ test('foundation browser workflows', async t => {
     assert.equal(record.version, 'V2.1'); assert.equal(record.source.commit, commit); assert.equal(record.source.dirty, true);
     assert.ok(record.unsavedPaths.includes('topics/publish.dita')); assert.equal(record.outputSha256, createHash('sha256').update(output).digest('hex'));
     assert.ok(record.documents.some(file => file.path === 'shared/notes.dita' && /^[a-f0-9]{64}$/.test(file.sha256)));
-    await page.click('#releasesButton'); const row = page.locator('#releaseList article').first(); assert.match(await row.innerText(), /main-M100-V2-1.md/);
+    await openWorkspaceTools(page); await page.click('#releasesButton'); const row = page.locator('#releaseList article').first(); assert.match(await row.innerText(), /main-M100-V2-1.md/);
     const recordDownload = page.waitForEvent('download'); await row.getByRole('button', { name: '下载记录 JSON' }).click();
     assert.equal(JSON.parse(await fs.readFile(await (await recordDownload).path(), 'utf8')).outputSha256, record.outputSha256);
   });
@@ -228,9 +229,9 @@ test('foundation browser workflows', async t => {
     await page.route('**/api/provenance',denied);await open('main.ditamap');await delivery();
     assert.match(await page.locator('#deliveryChecks').innerText(),/来源信息读取失败/);await page.click('#modelExportCancel');await page.unroute('**/api/provenance',denied);
     const stored=await page.evaluate(()=>{const key='dita.releases.v1:'+JSON.stringify(window.DitaApp.state.root);const previous=localStorage.getItem(key);localStorage.setItem(key,'{broken');localStorage.setItem('dita.draft.v1:corrupt','{broken');return{key,previous};});
-    await page.click('#releasesButton');assert.match(await page.locator('#releaseList').innerText(),/读取失败/);assert.doesNotMatch(await page.locator('#releaseList').innerText(),/没有.*记录/);await page.click('#releaseClose');
-    await page.click('#draftsButton');assert.match(await page.locator('#draftError').innerText(),/草稿无法读取/);await page.click('#draftClose');
-    await page.evaluate(key=>localStorage.setItem(key,JSON.stringify([{schema:1,manualPath:'legacy.ditamap'}])),stored.key);await page.click('#releasesButton');assert.match(await page.locator('#releaseList').innerText(),/字段不完整/);await page.click('#releaseClose');await page.evaluate(key=>localStorage.setItem(key,'{broken'),stored.key);
+    await openWorkspaceTools(page); await page.click('#releasesButton');assert.match(await page.locator('#releaseList').innerText(),/读取失败/);assert.doesNotMatch(await page.locator('#releaseList').innerText(),/没有.*记录/);await page.click('#releaseClose');
+    await openWorkspaceTools(page); await page.click('#draftsButton');assert.match(await page.locator('#draftError').innerText(),/草稿无法读取/);await page.click('#draftClose');
+    await page.evaluate(key=>localStorage.setItem(key,JSON.stringify([{schema:1,manualPath:'legacy.ditamap'}])),stored.key);await openWorkspaceTools(page); await page.click('#releasesButton');assert.match(await page.locator('#releaseList').innerText(),/字段不完整/);await page.click('#releaseClose');await page.evaluate(key=>localStorage.setItem(key,'{broken'),stored.key);
     assert.equal(await page.evaluate(key=>localStorage.getItem(key),stored.key),'{broken');
     await page.evaluate(({key,previous})=>{previous===null?localStorage.removeItem(key):localStorage.setItem(key,previous);localStorage.removeItem('dita.draft.v1:corrupt');},stored);
   });
@@ -286,7 +287,7 @@ test('foundation browser workflows', async t => {
     const depth = await page.evaluate(() => window.DitaApp.state.filesMap.get('other.dita').history.undo.length);
     await fs.writeFile(path.join(repo, 'local-note.txt'), 'leave staged');
     git('add', 'local-note.txt');
-    await page.click('#gitCommitButton');
+    await openWorkspaceTools(page); await page.click('#gitCommitButton');
     await page.locator('#gitCommitList input[value="other.dita"]').check();
     await page.fill('#gitCommitMessage', 'Update one checked document');
     await page.click('#gitCommitSubmit');
@@ -302,7 +303,7 @@ test('foundation browser workflows', async t => {
     await fs.writeFile(path.join(repo, 'fresh.dita'), added);
     await fs.writeFile(path.join(repo, 'unselected.dita'), added);
     await fs.rm(path.join(repo, 'other.dita'));
-    await page.click('#gitCommitButton');
+    await openWorkspaceTools(page); await page.click('#gitCommitButton');
     const add = page.getByLabel('新增 · fresh.dita'), remove = page.getByLabel('删除 · other.dita');
     await add.check(); await remove.check();
     assert.equal(await page.getByLabel('新增 · unselected.dita').isChecked(), false);

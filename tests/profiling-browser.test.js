@@ -1,4 +1,5 @@
 'use strict';
+const { openWorkspaceTools } = require('./browser-ui');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn,execFileSync}=require('node:child_process'),{createHash}=require('node:crypto');
@@ -50,7 +51,7 @@ test('real author compatibility and DITAVAL delivery share captured source and o
   assert.equal(await page.locator('#visualEditor pre').innerText(),'+HTTP: 0,0\n  OK');
  });
  await t.test('model discovery separates release markers from series and saving does not block delivery',async()=>{
-  await page.click('#projectButton');assert.equal(await page.inputValue('#projectModels'),'');
+  await openWorkspaceTools(page); await page.click('#projectButton');assert.equal(await page.inputValue('#projectModels'),'');
   await page.click('#projectDiscover');await page.waitForFunction(()=>document.getElementById('projectModels').value.includes('M300'));
   assert.equal(await page.inputValue('#projectModels'),'M100\nM300');assert.match(await page.locator('#projectDiscoverySummary').innerText(),/tbd/);assert.match(await page.locator('#projectDiscoverySummary').innerText(),/M999/);
   const denied=async route=>{if(route.request().method()==='PUT')return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:'创建临时文件失败（EPERM）'})});return route.continue();};

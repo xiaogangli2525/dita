@@ -114,3 +114,20 @@
 .ai-dialog:not(.ai-peek) > .ai-return, .ai-dialog.ai-peek > :not(.ai-return) { display:none; }
 .ai-dialog.ai-peek { inset:8px 8px auto auto; margin:0; padding:8px; width:auto; }
 .ai-dialog.ai-peek::backdrop { background:transparent; backdrop-filter:none; }
+.ai-dock { flex:1; display:flex; min-height:0; min-width:0; overflow:hidden; }
+.ai-dialog.ai-docked { position:relative; inset:auto; margin:0; padding:12px; width:100%; max-width:none; height:100%; max-height:none; border:0; border-radius:0; box-shadow:none; overflow:auto; }
+.ai-docked .ai-heading { position:static; padding:0; margin:0; flex-wrap:wrap; gap:6px; }
+.ai-docked .ai-heading h2 { font-size:16px; }
+.ai-docked .ai-heading-actions { flex-wrap:wrap; gap:4px; }
+.ai-docked .ai-heading-actions button { font-size:12px; padding:5px 7px; }
+.ai-docked #aiIntro,.ai-docked .ai-eyebrow,.ai-docked #aiClose { display:none; }
+.ai-docked .ai-composer { margin:12px -12px -12px; padding:10px 12px; bottom:-12px; }
+.ai-docked .ai-fields,.workflow-right .ai-docked .ai-change { grid-template-columns:1fr; }
+.ai-docked .ai-starters button { white-space:normal; }
+.ai-docked .ai-welcome { padding:12px; }
+.ai-docked #aiUseCurrent { font-size:12px; color:var(--accent); white-space:normal; }
+.ai-docked .ai-search-row { flex-wrap:wrap; }
+.ai-docked .ai-context-label { line-height:1.5; }
+.ai-docked .ai-proposal-heading { flex-wrap:wrap; }
+.ai-docked .ai-turn { min-width:0; }
+.ai-docked .ai-change-location { font-size:12px!important; }

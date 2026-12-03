@@ -223,9 +223,14 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
   async function stage(name, action) { let passed = false; await t.test(name, async () => { await action(); passed = true; }); assert.ok(passed, 'Stop after failed knowledge workflow: ' + name); }
   await stage('HTTP capture uses explicit model/profile policies and preview matches the offline reader', async () => {
     await page.click('#knowledgeButton'); await page.fill('#knowledgeTitle', 'ML307G 开发者知识库'); await page.fill('#knowledgeModel', 'ML307G'); await page.fill('#knowledgeSdk', '预览版');
+    assert.match(await page.locator('#knowledgeExportSummary').innerText(), /ML307G.*合并公共前置章节.*关键词检索/);
+    await page.check('#knowledgeSemantic'); assert.match(await page.locator('#knowledgeUsage').innerText(), /blink-reader.cmd/);
+    await page.locator('.knowledge-vector-options summary').click(); await page.check('#knowledgeCompact');
+    assert.match(await page.locator('#knowledgeExportSummary').innerText(), /Int8/);
+    await page.uncheck('#knowledgeCompact'); await page.uncheck('#knowledgeSemantic'); await page.locator('.knowledge-vector-options summary').click();
     await page.locator('#knowledgeFilter option[value="filters/filter_tbd.ditaval"]').waitFor({ state: 'attached' });
     await page.selectOption('#knowledgeFilter', 'filters/filter_tbd.ditaval'); await page.check('#knowledgePrefixes'); await page.selectOption('#knowledgeMode', 'AT'); await page.fill('#knowledgeModule', 'HTTP'); await page.fill('#knowledgeVersion', 'HTTP真实手册');
-    await addCurrent(); assert.equal(await page.locator('.knowledge-part').count(), 1); assert.equal(await page.locator('#knowledgeModel').isDisabled(), true);
+    await addCurrent(); assert.equal(await page.locator('.knowledge-part').count(), 1); assert.equal(await page.locator('#knowledgeModel').isDisabled(), true); assert.match(await page.locator('#knowledgeExportSummary').innerText(), /1 份手册/);
     await page.click('#knowledgePreview'); const frame = page.frameLocator('#knowledgePreviewFrame'); await frame.locator('#kbManualCards .manual-card').waitFor();
     await frame.locator('#kbSearch').fill('AT+MHTTPCFG'); await frame.locator('#kbSearch').press('Enter');
     assert.match(await frame.locator('#kbResultList .search-result').first().innerText(), /AT\+MHTTPCFG/);

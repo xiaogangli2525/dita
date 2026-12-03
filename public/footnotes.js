@@ -106,12 +106,12 @@
     peek.addEventListener('toggle', positionPeek, true);
     async function previewMarker(marker) {
       hidePeek();
-      if (A.state.mode !== 'visual' || document.querySelector('dialog[open]')) return;
+      if (A.state.mode !== 'visual' || document.querySelector('dialog[open]:not(.ai-docked)')) return;
       const ticket = peekGeneration, workspace = A.api.token, active = A.state.activePath;
       const surface = marker.closest('.map-topic-surface') || A.dom.visualEditor, path = surface.dataset.mapTopicPath || active;
       try {
         const note = await A.notePresentation.resolve(path, marker.ditaSourcePath);
-        if (ticket !== peekGeneration || workspace !== A.api.token || active !== A.state.activePath || !marker.isConnected || A.state.mode !== 'visual' || document.querySelector('dialog[open]')) return;
+        if (ticket !== peekGeneration || workspace !== A.api.token || active !== A.state.activePath || !marker.isConnected || A.state.mode !== 'visual' || document.querySelector('dialog[open]:not(.ai-docked)')) return;
         if (!note) throw new Error('注脚暂未解析，请检查手册或引用');
         peekNote = note; peekMarker = marker;
         $('footnotePeekHeading').textContent = '注脚 ' + (note.displayLabel || note.label);

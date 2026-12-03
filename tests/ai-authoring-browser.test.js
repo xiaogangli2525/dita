@@ -574,5 +574,37 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.waitForFunction(() => window.DitaApp.state.filesMap.get('a.dita').current.includes('1~60'));
     assert.equal(await fs.readFile(path.join(temporary, 'a.dita'),'utf8'),original);
   });
+  await t.test('fixed AI side panel preserves proposal across navigation and blocks stale edits', async st => {
+    const page = await fresh(st);
+    await select(page); await page.fill('#aiReply','润色'); await page.click('#aiSend');
+    await page.locator('#aiApply:enabled').waitFor();
+    await page.setViewportSize({width:1280,height:768}); await page.click('#aiPin');
+    await page.locator('#aiDock #aiDialog[open]').waitFor();
+    assert.equal(await page.locator('#aiDialog').evaluate(node=>node.matches(':modal')),false);
+    assert.equal(await page.locator('#aiApply').isEnabled(),true);
+    const body=await page.locator('.content').boundingBox(), panel=await page.locator('#inspector').boundingBox();
+    assert.ok(body.x+body.width<=panel.x+1);
+    await page.evaluate(()=>window.DitaApp.openFile('b.dita'));
+    assert.ok(await page.locator('#aiUseCurrent').isVisible());
+    await page.click('#aiApply');
+    await page.waitForFunction(()=>window.DitaApp.state.filesMap.get('a.dita').current.includes('发起请求'));
+    assert.equal(await page.evaluate(()=>window.DitaApp.state.filesMap.get('b.dita').current),second);
+    await page.click('#aiUseCurrent'); await page.waitForFunction(()=>document.getElementById('aiContextLabel').textContent.includes('b.dita'));
+    await page.fill('#aiReply','润色'); await page.click('#aiSend'); await page.locator('#aiApply:enabled').waitFor();
+    await page.click('#sourceButton'); await page.fill('#editor',second.replace('配置证书','检查证书'));
+    await page.waitForFunction(()=>document.getElementById('aiApply').disabled);
+    await page.click('#aiPin'); assert.equal(await page.locator('#aiDialog').evaluate(node=>node.matches(':modal')),true);
+    assert.equal(await page.locator('#aiApply').isDisabled(),true);
+    await page.click('#aiClose'); assert.equal(await page.locator('#inspector').isVisible(),false);
+  });
+  await t.test('switching from AI dock to review keeps the task and allows author editing', async st => {
+    const page=await fresh(st);
+    await select(page); await page.fill('#aiReply','润色'); await page.click('#aiSend');await page.locator('#aiApply:enabled').waitFor();
+    await page.click('#aiPin'); await page.locator('#aiDock #aiDialog').waitFor();
+    await page.click('#reviewButton');
+    assert.equal(await page.locator('#aiDialog').isVisible(),false); assert.equal(await page.locator('#reviewPane').isVisible(),true);
+    await page.click('#inspectorCloseButton'); await page.click('#aiButton');
+    await page.locator('#aiApply:enabled').waitFor(); assert.match(await page.locator('.ai-after pre').textContent(),/发起/);
+  });
   assert.deepEqual(errors, []);
 });

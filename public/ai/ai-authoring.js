@@ -7,6 +7,30 @@
     let controller = null, generation = 0, opening = 0, configuration = null, opener = null, busy = false, applying = false;
     let transcript = [], taskOwner = null, saveTimer, manualRecovery = null, scanRecovery = false, recoveryBlocked = '';
     const checked = new Set();
+    const home = dialog.parentNode, anchor = dialog.nextSibling;
+    let docked = false;
+    function undock() {
+      if (!docked) return;
+      docked = false; dialog.classList.remove('ai-docked');
+      home.insertBefore(dialog, anchor);
+      get('aiPin').textContent = '固定侧栏';
+      get('aiUseCurrent').hidden = true;
+    }
+    function leaveDock() { if (docked) close(false); }
+    function toggleDock() {
+      if (!dialog.open || busy || connection.saving) return;
+      const scroll = dialog.scrollTop;
+      restoreReview(); dialog.close();
+      if (!docked) {
+        A.shell.onLeaveAI(leaveDock);
+        A.shell.openPanel('ai-write');
+        get('aiDock').append(dialog); docked = true; dialog.classList.add('ai-docked');
+        get('aiPin').textContent = '独立窗口'; dialog.show();
+      } else {
+        undock(); A.shell.closePanel({restoreFocus:false}); dialog.showModal();
+      }
+      dialog.scrollTop = scroll; get('aiReply').focus({preventScroll:true}); controls();
+    }
     let storage;
     try { storage = root.localStorage; } catch { /* The task store exposes a visible fallback. */ }
     const taskStore = root.DitaAiTaskStore.createTaskStore(storage);
@@ -76,10 +100,14 @@
       get('aiProvider').title = configuration?.destination || configuration?.message || '';
       connection.sync(configuration || {});
     }
+    const targetChanged = () => docked && Boolean(A.state.activePath && A.state.activePath !== (selected?.path || filePath));
     function controls() {
       const locked = busy || connection.saving, continued = Boolean(get('aiConversation').children.length);
       get('aiNewTask').hidden = !continued && !recoveryBlocked && !taskStore.warning; get('aiNewTask').disabled = locked;
       get('aiNewTask').textContent = recoveryBlocked ? '以当前原文开始新任务' : '新任务';
+      get('aiPin').disabled = locked;
+      get('aiUseCurrent').hidden = !targetChanged();
+      get('aiUseCurrent').disabled = locked;
       get('aiLocate').disabled = locked; get('aiCancel').hidden = !busy;
       get('aiChanges').querySelectorAll('input,button').forEach(node => { node.disabled = locked || Boolean(recoveryBlocked); });
       get('aiApply').textContent = '应用已选 ' + checked.size + ' 处';
@@ -87,7 +115,7 @@
       get('aiScanButton').disabled = locked || !filePath || !configuration;
       get('aiComposer').hidden = false; get('aiReply').disabled = connection.saving;
       get('aiStatus').hidden = true; get('aiWelcome').hidden = continued || busy;
-      get('aiSend').disabled = locked || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !get('aiReply').value.trim();
+      get('aiSend').disabled = locked || (targetChanged() && !selected) || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !get('aiReply').value.trim();
       dialog.setAttribute('aria-busy', String(busy));
     }
     function clearResult() { checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
@@ -190,6 +218,7 @@
       return false;
     }
     async function locate() {
+      if (targetChanged()) { say('请先切换到当前文档的新任务，或返回原任务文档。', true); return; }
       stop(); selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); drawSource();
       const id = generation; busy = true; controls(); say('正在当前范围内定位原文…'); get('aiCandidates').replaceChildren();
       try {
@@ -283,8 +312,10 @@
           const captured = selected;
           try {
             fresh();
-            preview = { jump, scroll: dialog.scrollTop };
-            dialog.classList.add('ai-peek'); back.focus();
+            if (!docked) {
+              preview = { jump, scroll: dialog.scrollTop };
+              dialog.classList.add('ai-peek'); back.focus();
+            }
             const block = core.target(captured.source, change.start, change.end, blocks);
             try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source); }
             catch {
@@ -304,7 +335,7 @@
       get('aiAcceptArea').hidden = !result.changes.length;
     }
     async function generate(followup = true, applyCommand = '') {
-      if (busy || connection.saving) return;
+      if (busy || connection.saving || (targetChanged() && !selected)) return;
       const input = get('aiReply'), instruction = input.value.trim();
       const id = ++generation, targetModel = get('aiModel').value.trim();
       try {
@@ -386,6 +417,7 @@
       finally { if (id === generation) { busy = false; controls(); saveTask(); if (selected) get('aiReply').focus({ preventScroll: true }); } }
     }
     async function show() {
+      if (dialog.open && docked) { get('aiReply').focus(); return; }
       if (document.querySelector('dialog[open]')) return;
       saveTask();
       let capturedSelection = null, warning = ''; const nextPath = context.currentPath() || A.state.selectedMap || '';
@@ -413,9 +445,12 @@
       } catch (error) { if (id === opening) get('aiProvider').textContent = error.message; }
       finally { if (id === opening) { busy = false; storageMessage(); controls(); } }
     }
-    function close() {
+    function close(closePanel = true) {
       restoreReview(); saveTask();
-      opening++; stop(); dialog.close(); const previous = opener; opener = null;
+      const wasDocked = docked;
+      opening++; stop(); dialog.close(); undock();
+      if (wasDocked && closePanel) A.shell.closePanel({restoreFocus:false});
+      const previous = opener; opener = null;
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     }
     function send() {
@@ -432,7 +467,20 @@
       return generate(true);
     }
     get('aiButton').addEventListener('mousedown', event => event.preventDefault());
-    get('aiButton').addEventListener('click', show); get('aiClose').addEventListener('click', close);
+    get('aiButton').addEventListener('click', show); get('aiClose').addEventListener('click', () => close());
+    get('aiPin').addEventListener('click', toggleDock);
+    get('aiUseCurrent').addEventListener('click', async () => {
+      if (!docked || busy || connection.saving) return;
+      saveTask(); stop(); taskOwner = identity(A.state.activePath); filePath = A.state.activePath;
+      selected = selection = manual = null; manualRecovery = null; scanRecovery = false;
+      resetThread(); get('aiReply').value = ''; get('aiSearch').value = ''; get('aiModel').value = '';
+      get('aiCandidates').replaceChildren(); get('aiScope').value = /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
+      const ticket = ++opening; busy = true; controls();
+      try { if (!await restoreTask(ticket) && ticket === opening) { drawSource(); say('已切换任务，可直接输入要求。'); } }
+      finally { if (ticket === opening) { busy = false; controls(); get('aiReply').focus(); } }
+    });
+    A.events.on('file:opened', () => { if (docked) controls(); });
+    A.events.on('file:closed', () => { if (docked) controls(); });
     function configure() {
       if (scanner.running()) { A.setStatus('全文扫描正在使用当前模型，完成或停止后可调整连接。'); return; }
       connection.open();

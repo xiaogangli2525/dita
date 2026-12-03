@@ -5,10 +5,36 @@
     const get = id => document.getElementById(id);
     const layout = document.querySelector('.layout');
     const mobileNavigation = root.matchMedia('(max-width:700px)');
-    let panel = null, opener = null;
+    const laptop = root.matchMedia('(min-width:1000px) and (max-width:1280px)');
+    const wide = root.matchMedia('(min-width:1000px)');
+    let panel = null, opener = null, navHidden = false, placement = 'auto', overlay = false, onLeaveAI = null;
+    try { navHidden = root.localStorage.getItem('dita-lite:nav-hidden') === 'true'; placement = root.localStorage.getItem('dita-lite:panel-placement') || 'auto'; } catch { /* Browser preferences are optional. */ }
+    const workflow = () => ['review', 'ai-scan', 'ai-write'].includes(panel);
+    const right = () => workflow() && wide.matches && placement !== 'bottom';
+    const collapsed = () => mobileNavigation.matches || navHidden || (right() && laptop.matches);
+    function geometry() {
+      if (!collapsed()) overlay = false;
+      layout.classList.toggle('nav-collapsed', collapsed());
+      layout.classList.toggle('workflow-right', right());
+      layout.classList.toggle('workflow-bottom', workflow() && !right());
+      document.body.classList.toggle('sidebar-open', overlay);
+      get('sidebarBackdrop').hidden = !overlay;
+      get('sidebarToggleButton').setAttribute('aria-expanded', String(!collapsed() || overlay));
+      get('panelPlacement').hidden = !workflow() || !wide.matches;
+      get('panelPlacement').textContent = right() ? '移至下方' : '移至右侧';
+      get('sidebarCloseButton').title = '收起文档导航';
+    }
+    get('panelPlacement').addEventListener('click', () => {
+      placement = right() ? 'bottom' : 'right';
+      try { root.localStorage.setItem('dita-lite:panel-placement', placement); } catch { /* Optional preference. */ }
+      overlay = false; geometry();
+    });
+    function dismissNavigation() { overlay = false; geometry(); }
+    function leaveAI(next) { if (panel === 'ai-write' && next !== 'ai-write') onLeaveAI?.(); }
+
     const shortcutHelp = get('shortcutHelpDialog');
     function showShortcuts() {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]:not(.ai-docked)')) return;
       shortcutHelp.showModal(); shortcutHelp.scrollTop = 0; get('shortcutHelpClose').focus();
     }
     get('shortcutHelpClose').addEventListener('click', () => shortcutHelp.close());
@@ -23,12 +49,14 @@
       dom.inspector.classList.toggle('notes-open', panel === 'notes');
       dom.inspector.classList.toggle('reviewing', panel === 'review');
       dom.inspector.classList.toggle('scanning', panel === 'ai-scan');
-      dom.inspectorTitle.textContent = ({ properties: '内容设置', notes: '型号注脚', review: '审阅变更', 'ai-scan': '全文扫描' })[panel] || '辅助面板';
+      dom.inspector.classList.toggle('ai-writing', panel === 'ai-write');
+      dom.inspectorTitle.textContent = ({ properties: '内容设置', notes: '型号注脚', review: '审阅变更', 'ai-scan': '全文扫描', 'ai-write': 'AI 写作' })[panel] || '辅助面板';
+      get('aiDock').hidden = panel !== 'ai-write';
       get('aiScanPanel').hidden = panel !== 'ai-scan';
       dom.attributesPanel.hidden = panel !== 'properties';
       dom.inspectorElement.hidden = panel !== 'properties';
       if (panel !== 'properties') dom.contextToolbar.hidden = true;
-      document.querySelector('.inspector-tabs').hidden = panel === 'review' || panel === 'ai-scan';
+      document.querySelector('.inspector-tabs').hidden = workflow();
       for (const [id, name] of [['propertiesTab', 'properties'], ['footnotesTab', 'notes']]) {
         get(id).classList.toggle('active', panel === name);
         get(id).setAttribute('aria-selected', String(panel === name));
@@ -38,10 +66,11 @@
         button.setAttribute('aria-expanded', String(button.dataset.panel === panel));
       });
       dom.reviewButton.setAttribute('aria-expanded', String(panel === 'review'));
-      A.footnotes.setVisible(panel === 'notes');
+      get('aiButton').classList.toggle('active', panel === 'ai-write');
+      A.footnotes.setVisible(panel === 'notes'); geometry();
     }
     function openPanel(name) {
-      opener = document.activeElement;
+      leaveAI(name); dismissNavigation(); opener = document.activeElement;
       if (name === 'review') { A.setMode('review'); return; }
       if (state.mode === 'review') A.setMode('visual');
       panel = name;
@@ -49,6 +78,7 @@
       renderPanel();
     }
     function closePanel({ restoreFocus = true } = {}) {
+      leaveAI(null);
       if (state.mode === 'review') A.setMode('visual');
       panel = null;
       renderPanel();
@@ -57,20 +87,36 @@
     function syncMode() {
       if (state.mode === 'review') {
         if (panel !== 'review') opener = document.activeElement;
-        panel = 'review';
+        leaveAI('review'); panel = 'review';
       }
       else if (panel === 'review') panel = null;
       renderPanel();
       for (const [id, mode] of [['visualButton', 'visual'], ['previewButton', 'preview'], ['sourceButton', 'editor']]) get(id).setAttribute('aria-pressed', String(state.mode === mode));
     }
     function sidebar(open, { restoreFocus = false } = {}) {
-      open = Boolean(open && mobileNavigation.matches);
-      document.body.classList.toggle('sidebar-open', open);
-      get('sidebarToggleButton').setAttribute('aria-expanded', String(open));
-      get('sidebarBackdrop').hidden = !open;
-      if (open) { if (panel) closePanel({ restoreFocus: false }); get('sidebarCloseButton').focus(); }
-      else if (restoreFocus && mobileNavigation.matches) get('sidebarToggleButton').focus();
+      if (open && collapsed()) {
+        if (mobileNavigation.matches && panel && panel !== 'ai-write') closePanel({ restoreFocus: false });
+        overlay = true; geometry(); get('sidebarCloseButton').focus(); return;
+      }
+      dismissNavigation();
+      if (restoreFocus) get('sidebarToggleButton').focus();
     }
+    get('sidebarToggleButton').addEventListener('click', () => {
+      if (overlay) return sidebar(false, { restoreFocus: true });
+      if (collapsed()) {
+        if (navHidden && !mobileNavigation.matches && !(right() && laptop.matches)) {
+          navHidden = false;
+        } else return sidebar(true);
+      } else navHidden = true;
+      try { root.localStorage.setItem('dita-lite:nav-hidden', String(navHidden)); } catch { /* Optional preference. */ }
+      geometry();
+    });
+    get('sidebarCloseButton').addEventListener('click', () => {
+      if (overlay) return sidebar(false, { restoreFocus: true });
+      navHidden = true;
+      try { root.localStorage.setItem('dita-lite:nav-hidden', 'true'); } catch { /* Optional preference. */ }
+      geometry(); get('sidebarToggleButton').focus();
+    });
     document.querySelectorAll('[data-panel]').forEach(button => button.addEventListener('click', () => {
       if (panel === button.dataset.panel) closePanel();
       else openPanel(button.dataset.panel);
@@ -78,21 +124,20 @@
     get('propertiesTab').addEventListener('click', () => openPanel('properties'));
     get('footnotesTab').addEventListener('click', () => openPanel('notes'));
     get('inspectorCloseButton').addEventListener('click', () => closePanel());
-    get('sidebarToggleButton').addEventListener('click', () => sidebar(!document.body.classList.contains('sidebar-open')));
-    for (const id of ['sidebarCloseButton', 'sidebarBackdrop']) get(id).addEventListener('click', () => sidebar(false, { restoreFocus: true }));
+    get('sidebarBackdrop').addEventListener('click', () => sidebar(false, { restoreFocus: true }));
     document.addEventListener('keydown', event => {
       // Modal dialogs own Escape; closing a form must not also dismiss its panel.
-      if (document.querySelector('dialog[open]')) return;
-      const navigationOpen = mobileNavigation.matches && document.body.classList.contains('sidebar-open');
+      if (document.querySelector('dialog[open]:not(.ai-docked)')) return;
+      const navigationOpen = overlay;
       if (navigationOpen && event.key === 'Tab' && !event.ctrlKey && !event.metaKey) {
-        const controls = Array.from(get('workspaceSidebar').querySelectorAll('button, input, select, summary, [tabindex="0"]')).filter(node => !node.disabled && node.getClientRects().length);
+        const controls = Array.from(get('workspaceSidebar').querySelectorAll('button, input, select, summary, [tabindex="0"]')).filter(node => !node.disabled && node.getClientRects().length && (!node.closest('details:not([open])') || node.tagName === 'SUMMARY') && node.tabIndex >= 0);
         const first = controls[0], last = controls[controls.length - 1], focused = document.activeElement;
         if (first && (!get('workspaceSidebar').contains(focused) || focused === (event.shiftKey ? first : last))) {
           event.preventDefault(); (event.shiftKey ? last : first).focus();
         }
       }
       if (event.key !== 'Escape') return;
-      sidebar(false, { restoreFocus: navigationOpen });
+      if (navigationOpen) { sidebar(false, { restoreFocus: true }); return; }
       if (panel) closePanel();
     });
     A.events.on('file:opened', () => sidebar(false));
@@ -126,7 +171,7 @@
       event.preventDefault(); const current = Number(sidebarResize.getAttribute('aria-valuenow'));
       setNavigationWidth(event.key === 'Home' ? 260 : event.key === 'End' ? maximumWidth() : current + (event.key === 'ArrowRight' ? 16 : -16)); rememberNavigationWidth();
     });
-    root.addEventListener('resize', () => { finishNavigationDrag(); renderNavigationWidth(); if (!mobileNavigation.matches) sidebar(false); });
+    root.addEventListener('resize', () => { finishNavigationDrag(); renderNavigationWidth(); geometry(); });
 
     const resize = get('inspectorResize');
     let width = 320, drag = null;
@@ -154,7 +199,7 @@
     };
     const observer = new ResizeObserver(measure); observer.observe(header); observer.observe(footer);
     measure(); renderNavigationWidth(); renderPanel();
-    return { openPanel, closePanel, syncMode, sidebar, showShortcuts };
+    return { openPanel, closePanel, syncMode, sidebar, showShortcuts, onLeaveAI(callback) { onLeaveAI = callback; } };
   }
   root.DitaWorkspaceShell = { createController };
 })(window);

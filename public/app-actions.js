@@ -41,7 +41,7 @@
     });
     document.getElementById('welcomeNewButton')?.addEventListener('click', createNewDocument);
     document.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]:not(.ai-docked)')) return;
       menus.close();
     });
 
@@ -141,7 +141,7 @@
     dom.repositorySelect.addEventListener('change', selectRepository);
 
     document.addEventListener('keydown', event => {
-      if (event.isComposing || event.keyCode === 229 || document.querySelector('dialog[open]')) return;
+      if (event.isComposing || event.keyCode === 229 || document.querySelector('dialog[open]:not(.ai-docked)')) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       if(A.workspace.busy){event.preventDefault();return;}
       // Leave native undo/redo available for the workspace search and other

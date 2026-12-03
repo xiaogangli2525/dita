@@ -21,7 +21,7 @@
     let remembered = null, composing = false;
     const surfaceOf = node => elementOf(node)?.closest('.map-topic-surface') || A.dom.visualEditor;
     function remember() {
-      if (A.state.mode !== 'visual' || composing || document.querySelector('dialog[open]')) return;
+      if (A.state.mode !== 'visual' || composing || document.querySelector('dialog[open]:not(.ai-docked)')) return;
       const selection = root.getSelection(); if (!selection?.rangeCount) return;
       const range = selection.getRangeAt(0);
       if (!A.dom.visualEditor.contains(range.endContainer)) return;

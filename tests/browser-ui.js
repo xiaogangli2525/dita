@@ -18,4 +18,8 @@ async function newDocument(page) {
   if (!await page.locator('#newDocumentButton').isVisible()) await page.click('#sidebarToggleButton');
   await page.click('#newDocumentButton');
 }
-module.exports = { openNotes, openProperties, openAdvancedProperties, closePanel, newDocument };
+async function openWorkspaceTools(page) {
+  const tools = page.locator('#workspaceTools');
+  if (!await tools.evaluate(node => node.open)) await tools.locator('summary').click();
+}
+module.exports = { openWorkspaceTools, openNotes, openProperties, openAdvancedProperties, closePanel, newDocument };

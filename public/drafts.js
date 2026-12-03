@@ -24,6 +24,11 @@
         get('draftsButton').textContent = count ? '恢复草稿 (' + count + ')' + (conflicts.length ? ' · 有不同版本' : '') : '草稿';
         get('draftsButton').title = conflicts.length ? conflicts.join('、') + ' 有不同版本，已分别保留' : '查看可恢复的草稿';
         get('draftsButton').dataset.count = String(count);
+        const indicator = get('workspaceDrafts');
+        indicator.hidden = !count;
+        indicator.textContent = count ? count + ' 份草稿' + (conflicts.length ? ' · 有不同版本' : '') : '';
+        indicator.title = get('draftsButton').title;
+        indicator.dataset.conflict = String(Boolean(conflicts.length));
       });
     }
     function flush() {

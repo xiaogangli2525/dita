@@ -398,7 +398,7 @@ function replaceAllSource() {
     function syncFormatState() {
       let parts = [];
       try {
-        if (!document.querySelector('dialog[open]')) { const target = selection.capture(); if (!target.range.collapsed) { const block = selection.validateRange(target.range, target.surface, { selected: true, formatting: true }); parts = selection.textParts(target.range, block); } }
+        if (!document.querySelector('dialog[open]:not(.ai-docked)')) { const target = selection.capture(); if (!target.range.collapsed) { const block = selection.validateRange(target.range, target.surface, { selected: true, formatting: true }); parts = selection.textParts(target.range, block); } }
       } catch { /* Missing, protected or stale selections have no active format. */ }
       for (const [id, tag] of formatButtons) get(id).setAttribute('aria-pressed', String(parts.length > 0 && parts.every(part => hasFormat(part.node, tag))));
     }

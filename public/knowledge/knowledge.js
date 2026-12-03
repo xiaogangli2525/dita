@@ -61,7 +61,17 @@
     const sources = root.DitaKnowledgeSources.createSourcesUI({ A, get, error, status, add: (recipe, old) => addSources([recipe], old) });
     const bulk = root.DitaKnowledgeBulkSources.createController({ A, get, status, add: rows => addSources(rows, null, true) });
     function readyParts() { return [...recipes].map(([key, recipe]) => parts.has(key) ? root.DitaKnowledgeMetadata.applyMetadata(parts.get(key), recipe) : null); }
+    function summarize() {
+      const model = chosenModel || get('knowledgeModel').value.trim();
+      const semantic = get('knowledgeSemantic').checked;
+      get('knowledgeExportSummary').textContent = (model || '未指定型号') + ' · ' + recipes.size + ' 份手册 · ' +
+        (get('knowledgeMergeFront').checked ? '合并公共前置章节' : '保留各手册前置章节') + ' · ' +
+        (semantic ? (get('knowledgeCompact').checked ? 'Int8 语义索引' : 'Float32 语义索引') : '关键词检索');
+      get('knowledgeUsage').textContent = '双击 docs/index.html 阅读与关键词检索。' +
+        (semantic ? ' 网页语义检索：安装环境后启动 blink-reader.cmd；CLI 同样支持。' : '') + ' 使用方法见包内 README.txt。';
+    }
     function controls() {
+      summarize();
       get('knowledgeMergeFront').disabled = busy;
       get('knowledgeSemantic').disabled = busy;
       get('knowledgeRebuild').disabled = busy || !get('knowledgeSemantic').checked;
@@ -359,7 +369,7 @@
           }
           get('knowledgeCapacity').textContent = '离线包 ' + (output.zip.size / 1048576).toFixed(2) + ' MiB / 上限 64 MiB';
           A.downloadText(output.zip, output.filename, 'application/zip');
-          status('已发起下载：' + output.filename + (semantic ? '；已附带 CLI 离线语义索引，网页提供章节阅读与关键词检索。' : '；解压后打开 docs/index.html。'));
+          status('已发起下载：' + output.filename + (semantic ? '；已附带离线语义索引。双击 HTML 可关键词检索，启动 blink-reader.cmd 后可网页语义检索。详见 README.txt。' : '；解压后打开 docs/index.html。'));
           A.setStatus('离线知识库已生成：' + output.filename);
         }
       } catch (cause) {
@@ -369,7 +379,9 @@
       }
     }
     const preview = () => publish(true), download = () => publish(false);
-    get('knowledgeMergeFront').addEventListener('change', invalidate);
+    get('knowledgeMergeFront').addEventListener('change', () => { invalidate(); summarize(); });
+    get('knowledgeModel').addEventListener('input', summarize);
+    get('knowledgeCompact').addEventListener('change', summarize);
     get('knowledgeSemantic').addEventListener('change', controls);
     get('knowledgeBulkOpen').addEventListener('click', () => {
       const model = chosenModel || get('knowledgeModel').value.trim();

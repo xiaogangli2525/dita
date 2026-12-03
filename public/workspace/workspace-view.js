@@ -21,6 +21,10 @@
         badge.textContent = A.saving ? '正在保存…' : dirty ? `${dirty} 个文档待保存` : file ? (state.capabilities.persistence === 'browser' ? '已保存到浏览器' : '已保存到磁盘') : '本地工作区';
         badge.dataset.state = A.saving ? 'saving' : dirty ? 'dirty' : 'saved';
       }
+      const dirty = [...state.filesMap.values()].filter(item => item.dirty).length;
+      const workspaceDirty = document.getElementById('workspaceDirty');
+      workspaceDirty.textContent = dirty ? dirty + ' 个待保存' : '已保存';
+      workspaceDirty.dataset.state = dirty ? 'dirty' : 'saved';
       if (empty) empty.hidden = Boolean(file);
       for(const control of [dom.saveButton,dom.saveAsButton,dom.downloadButton,dom.validateButton,dom.sourceButton,dom.visualButton,dom.previewButton,dom.reviewButton,dom.exportMenuButton])if(control)control.disabled=!file;
       A.authorNotes?.syncMode();

@@ -8,7 +8,7 @@
     const elementOf = node => node.nodeType === 1 ? node : node.parentElement;
     function hide() { toolbar.hidden = true; target = null; more.hidden = true; moreButton.setAttribute('aria-expanded', 'false'); }
     function show() {
-      if (composing || A.state.mode !== 'visual' || document.querySelector('dialog[open]')) return hide();
+      if (composing || A.state.mode !== 'visual' || document.querySelector('dialog[open]:not(.ai-docked)')) return hide();
       const live = root.getSelection();
       if (!live?.rangeCount || !A.dom.visualEditor.contains(live.anchorNode) || !A.dom.visualEditor.contains(live.focusNode)) return hide();
       try {

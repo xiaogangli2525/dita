@@ -1,4 +1,5 @@
 'use strict';
+const { openWorkspaceTools } = require('./browser-ui');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path'), net = require('node:net');
 const { spawn, execFileSync } = require('node:child_process'), { chromium } = require('playwright-core');
@@ -23,8 +24,8 @@ test('competing page drafts remain individually recoverable through refresh, sav
     await edit(a, 'WINDOW_A'); await edit(b, 'WINDOW_B');
     await a.waitForFunction(() => document.getElementById('draftsButton').textContent.includes('有不同版本'));
     assert.deepEqual((await backups(a)).map(draft => draft.current).sort(), [content('WINDOW_A'), content('WINDOW_B')]);
-    assert.match(await b.locator('#draftsButton').innerText(), /有不同版本/);
-    await a.click('#draftsButton'); assert.equal(await a.locator('#draftList article').count(), 2);
+    assert.match(await b.locator('#workspaceDrafts').innerText(), /有不同版本/);
+    await openWorkspaceTools(a); await a.click('#draftsButton'); assert.equal(await a.locator('#draftList article').count(), 2);
     assert.match(await a.locator('#draftList article').filter({ hasText: 'WINDOW_A' }).innerText(), /当前窗口/);
     assert.match(await a.locator('#draftList article').filter({ hasText: 'WINDOW_B' }).innerText(), /其他窗口/);
     for (const label of ['WINDOW_A', 'WINDOW_B']) {
@@ -36,7 +37,7 @@ test('competing page drafts remain individually recoverable through refresh, sav
   await t.test('refresh retains both snapshots; saving a restored snapshot preserves the competing version', async () => {
     await a.reload(); await a.waitForFunction(() => window.DitaApp?.state.root); await a.evaluate(() => window.DitaApp.openFile('a.dita'));
     assert.equal((await backups(a)).length, 2);
-    await a.click('#draftsButton'); await a.locator('#draftList article').filter({ hasText: 'WINDOW_A' }).getByRole('button', { name: '恢复到编辑区' }).click();
+    await openWorkspaceTools(a); await a.click('#draftsButton'); await a.locator('#draftList article').filter({ hasText: 'WINDOW_A' }).getByRole('button', { name: '恢复到编辑区' }).click();
     await a.waitForFunction(() => window.DitaApp.state.filesMap.get('a.dita').current.includes('WINDOW_A'));
     assert.equal(await fs.readFile(path.join(repo, 'a.dita'), 'utf8'), original);
     await a.click('#saveButton'); await a.waitForFunction(() => !window.DitaApp.state.filesMap.get('a.dita').dirty); await a.evaluate(() => window.DitaApp.drafts.flush());
@@ -51,13 +52,13 @@ test('competing page drafts remain individually recoverable through refresh, sav
       const app = window.DitaApp, value = { schema: 1, root: app.state.root, branch: app.state.currentBranch, path: 'legacy.dita', base: original, current: original.replace('BASE', 'LEGACY'), updatedAt: 1 };
       const key = 'dita.draft.v1:' + JSON.stringify([value.root, value.branch, value.path]); localStorage.setItem(key, JSON.stringify(value)); return key;
     }, original);
-    await a.click('#draftsButton'); const row = a.locator('#draftList article').filter({ hasText: 'legacy.dita' }); assert.match(await row.innerText(), /旧版草稿/);
+    await openWorkspaceTools(a); await a.click('#draftsButton'); const row = a.locator('#draftList article').filter({ hasText: 'legacy.dita' }); assert.match(await row.innerText(), /旧版草稿/);
     await row.getByRole('button', { name: '恢复到编辑区' }).click(); await a.waitForFunction(() => window.DitaApp.state.filesMap.get('legacy.dita')?.current.includes('LEGACY'));
     await a.click('#saveButton'); await a.waitForFunction(() => !window.DitaApp.state.filesMap.get('legacy.dita').dirty); await a.evaluate(() => window.DitaApp.drafts.flush());
     assert.equal(await a.evaluate(key => localStorage.getItem(key), legacyKey), null);
     assert.equal(await fs.readFile(path.join(repo, 'legacy.dita'), 'utf8'), content('LEGACY'));
     assert.deepEqual((await backups(a)).map(draft => draft.current), [content('WINDOW_B')]);
-    await edit(a, 'SECOND_DRAFT'); await a.click('#draftsButton');
+    await edit(a, 'SECOND_DRAFT'); await openWorkspaceTools(a); await a.click('#draftsButton');
     await a.locator('#draftList article').filter({ hasText: 'SECOND_DRAFT' }).getByRole('button', { name: '丢弃', exact: true }).click();
     assert.deepEqual((await backups(a)).map(draft => draft.current), [content('WINDOW_B')]);
   });

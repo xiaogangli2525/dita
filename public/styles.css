@@ -47,13 +47,7 @@ html, body { height: 100%; margin: 0; }
 .review-legend span:first-child { color: var(--success); text-decoration: underline; }
 .review-legend span:nth-child(2) { color: var(--danger); text-decoration: line-through; }
 .review-empty { margin: 16px 12px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); line-height: 1.6; }
-.inspector > .review-pane .review-title {
-  flex: 1 0 100%;
-  color: var(--warning);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .2px;
-}
+.inspector > .review-pane .review-title { display:none; }
 
 .mode-switch { display: flex; gap: 6px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
 
@@ -399,3 +393,8 @@ textarea:focus-visible, [tabindex]:focus-visible {
 #trackingButton[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft, var(--surface)); }
 #trackingDialog label { display: block; margin-block: 12px; }
 #trackingAuthor { display: block; width: 100%; margin-top: 6px; }
+
+.diff-context { background:var(--surface); font-size:12px; border-left:0; }
+.diff-context summary { cursor:pointer; }
+.diff-context pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; margin:6px 0; }
+.diff-conditions { margin:0; padding:8px; background:var(--surface); color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
