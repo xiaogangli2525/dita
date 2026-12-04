@@ -137,7 +137,7 @@
       const decisions = /** @type {const} */ ([['accept', '接受此块'], ['reject', '拒绝此块']]);
       for (const [value, text] of decisions) {
         const button = documentRef.createElement('button');
-        button.type = 'button'; button.textContent = text; button.disabled = Boolean(decision);
+        button.type = 'button'; button.className = 'review-' + value; button.textContent = text; button.disabled = Boolean(decision);
         button.addEventListener('click', () => decide(value));
         actions.append(button);
       }
@@ -183,11 +183,11 @@
       const actions = documentRef.createElement('div');
       actions.className = 'diff-actions';
       const accept = documentRef.createElement('button');
-      accept.type = 'button';
+      accept.type = 'button'; accept.className = 'review-accept';
       accept.textContent = '接受';
       accept.addEventListener('click', () => decide(true));
       const reject = documentRef.createElement('button');
-      reject.type = 'button';
+      reject.type = 'button'; reject.className = 'review-reject';
       reject.textContent = '拒绝';
       reject.addEventListener('click', () => decide(false));
       actions.append(accept, reject);

@@ -48,6 +48,46 @@ test('document loading, Save As and Map paths preserve current user intent and w
   function answer(page, value) { page.on('dialog', dialog => dialog.type() === 'prompt' ? dialog.accept(value) : dialog.accept()); }
   async function saveAs(page) { await page.click('button[data-menu=file]'); await page.locator('#menuPopup').getByRole('menuitem', { name: '另存为', exact: true }).click(); }
 
+  await t.test('unopened directory titles use exact paths across Chinese and English manuals', async st => {
+    const { page } = await fresh(st);
+    const source = '<reference id="at"><title>AT+MHTTPCREATE 创建 HTTP 实例</title><refbody><p>原文</p></refbody></reference>';
+    await fs.writeFile(path.join(repo, 'a.dita'), source);
+    await fs.writeFile(path.join(repo, 'manuals/a.dita'), '<reference id="en"><title>AT+MHTTPCREATE Create HTTP instance</title><refbody><p>English</p></refbody></reference>');
+    await fs.writeFile(path.join(repo, 'manuals/nested.ditamap'), '<map><title>English</title><topicref href="a.dita"/></map>');
+    try {
+      await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.selectOption('#mapSelect', 'main.ditamap');
+      const node = page.locator('#tree [data-path="a.dita"]');
+      assert.equal(await node.innerText(), 'AT+MHTTPCREATE 创建 HTTP 实例');
+      assert.equal(await node.getAttribute('title'), 'AT+MHTTPCREATE 创建 HTTP 实例\na.dita');
+      assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.has('a.dita')), false);
+      await page.fill('#search', '创建 HTTP'); assert.equal(await node.count(), 1);
+      await page.fill('#search', 'a.dita'); assert.equal(await node.count(), 1);
+      await page.fill('#search', ''); await page.selectOption('#mapSelect', 'manuals/nested.ditamap');
+      assert.equal(await page.locator('#tree [data-path="manuals/a.dita"]').innerText(), 'AT+MHTTPCREATE Create HTTP instance');
+      await page.selectOption('#mapSelect', 'main.ditamap'); await node.click();
+      await page.waitForSelector('#visualEditor h2 [data-dita-title-command]');
+      assert.equal(await page.locator('#visualEditor h2').textContent(), 'AT+MHTTPCREATE 创建 HTTP 实例');
+      assert.equal((await current(page, 'a.dita')).current, source);
+      await edit(page, '#visualEditor [data-dita-source="p"]', ' 更新');
+      await page.waitForFunction(() => window.DitaApp.state.filesMap.get('a.dita').current.includes('原文 更新'));
+      assert.equal((await current(page, 'a.dita')).current, source.replace('原文', '原文 更新'));
+      // Title edits still produce plain DITA text and become searchable immediately.
+      const heading = page.locator('#visualEditor h2');
+      await heading.evaluate(node => { const range = document.createRange(); range.selectNodeContents(node); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); node.closest('[contenteditable=true]').focus(); });
+      await page.keyboard.insertText(' 新版');
+      await page.waitForFunction(() => window.DitaApp.state.filesMap.get('a.dita').current.includes('实例 新版'));
+      assert.equal((await current(page, 'a.dita')).current, source.replace('原文', '原文 更新').replace('实例', '实例 新版'));
+      await page.click('#reviewButton');
+      await page.waitForSelector('#visualEditor [data-review-text="new"]');
+      assert.match(await page.locator('#visualEditor h2').innerText(), /AT\+MHTTPCREATE.*新版/);
+      assert.match((await page.locator('#visualEditor h2 [data-review-text="new"]').allTextContents()).join(''), /新版/);
+    } finally {
+      await fs.writeFile(path.join(repo, 'a.dita'), docs.a);
+      await fs.rm(path.join(repo, 'manuals/a.dita'));
+      await fs.writeFile(path.join(repo, 'manuals/nested.ditamap'), nested);
+    }
+  });
+
   await t.test('an untracked Topic keeps its saved review delta on reload until Git supplies a baseline', async st => {
     const { page } = await fresh(st);
     const name = 'new-review.dita', target = path.join(repo, name);

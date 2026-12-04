@@ -149,14 +149,25 @@
       }
 
     }
-    for (const child of node.childNodes) {
+    // Strip only the presentation wrapper created for AT command headings.
+    // Keep its text and any inline formatting the writer applies inside it.
+    let splitTitle = false;
+    /** @param {Node} child */
+    function appendChild(child) {
       if (isText(child)) {
         element.appendChild(documentRef.createTextNode(child.data));
-        continue;
+        return;
+      }
+      if (sourceTag === 'h2' && isElement(child) && child.hasAttribute('data-dita-title-command')) {
+        splitTitle = true;
+        for (const part of child.childNodes) appendChild(part);
+        return;
       }
       const converted = visualElementToDita(child, documentRef, true);
       if (converted) element.appendChild(converted);
     }
+    for (const child of node.childNodes) appendChild(child);
+    if (splitTitle) element.normalize();
     return element;
   }
 

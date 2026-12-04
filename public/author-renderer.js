@@ -54,6 +54,19 @@
     container.ditaSourceContent = source;
     const sourceTitle = Array.from(root.childNodes).find(node => node.localName === 'title');
     const title = sourceTitle ? authorHeading(sourceTitle, documentRef, 'h2', ctx) : documentRef.createElement('h2');
+    // The command prefix is a presentation-only span. Do not split source text
+    // during review, whose character offsets map to the original XML token.
+    if (!normalizeOxy && title.childNodes.length === 1 && title.firstChild.nodeType === 3) {
+      const text = title.firstChild;
+      const prefix = /^AT[+^][A-Z0-9_]+(?:[=?])?\s+(?=\S)/i.exec(text.data);
+      if (prefix) {
+        const label = documentRef.createElement('span');
+        label.setAttribute('data-dita-title-command', 'true');
+        label.appendChild(documentRef.createTextNode(prefix[0]));
+        text.data = text.data.slice(prefix[0].length);
+        title.insertBefore(label, text);
+      }
+    }
     container.appendChild(title);
     const summary = Array.from(root.childNodes).find(node => node.localName === 'shortdesc');
     if (summary) container.appendChild(renderDitaNode(summary, documentRef, ctx));

@@ -37,6 +37,20 @@ button.outline-action { border-color: var(--border); background: var(--panel); }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
+/* The default green preset now uses a cool paper canvas and a distinct navy
+   command bar. Other presets keep their own palettes. */
+:root[data-theme="forest"] {
+  --bg:#edf1f3; --canvas:#edf1f3; --panel:#fff; --surface:#edf2f4; --sidebar-bg:#f7f9fa;
+  --border:#dce3e7; --border-hover:#a1b4bb; --scrollbar-thumb:#81979e;
+  --text:#22333d; --muted:#546773;
+  --accent:#076f67; --accent-hover:#075b54; --accent-soft:#dff2ed; --focus-ring:#076f67;
+  --paper-ink:#203740; --paper-muted:#546773; --paper-grid:#dce5e8;
+  --table-header:#e7f2f1; --code-bg:#f4f7f8; --code-ink:#1e4e60;
+  --info:#30627b;
+  --header-bg:#182f39; --header-ink:#ecf4f5; --header-muted:#c7d7da;
+  --header-accent:#8ce0cf; --header-on-accent:#182f39; --header-switch:#0e242d;
+  --header-selected:#34525c; --header-border:#49616a;
+}
 /* Presets override semantic colors; layout, authored XML and delivery are shared. */
 :root[data-theme="blue"] {
   --bg:#f0f3f8; --panel:#fff; --surface:#eaf0f8; --sidebar-bg:#f7f9fc;

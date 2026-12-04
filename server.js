@@ -142,11 +142,44 @@ async function buildMapTrees(files) {
   return trees;
 }
 
+// Read display metadata only for the workspace inventory. Keep the exact path
+// as identity, and skip large/unreadable sources without loading editor buffers.
+async function describeWorkspaceTitles(files) {
+  const pending = [];
+  function collect(nodes) {
+    for (const node of nodes) {
+      if (node.children) collect(node.children);
+      if (node.type === 'file') pending.push(node);
+    }
+  }
+  collect(files);
+  let next = 0;
+  async function worker() {
+    while (next < pending.length) {
+      const node = pending[next++];
+      try {
+        const target = await checkedResolve(node.path);
+        const stat = await fs.stat(target);
+        if (!stat.isFile() || stat.size > 1024 * 1024) continue;
+        const parsed = parseXml(await readXmlFile(target)).root;
+        const title = textOf(childElement(childElement(parsed, 'booktitle'), 'mainbooktitle')).trim()
+          || textOf(childElement(parsed, 'title')).trim();
+        if (title) node.title = title.replace(/\s+/g, ' ');
+      } catch (error) {
+        // A broken document must still be visible and openable by filename.
+        if (process.env.DITA_DEBUG) console.warn('Document title unavailable:', node.path, error.message);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, pending.length) }, worker));
+}
+
 async function buildWorkspace() {
   const exists = await fs.stat(DOCS_ROOT).then(stat => stat.isDirectory()).catch(error => { if (error.code === 'ENOENT') return false; throw error; });
   if (exists) await documentBatch.recover(DOCS_ROOT);
   const files = exists ? await walkFileTree() : [];
   const maps = await buildMapTrees(files);
+  await describeWorkspaceTitles(files);
   const git = exists ? await listBranches().catch(() => ({ current: '', branches: [] })) : { current: '', branches: [] };
   return { root: DOCS_ROOT, workspaceToken, capabilities: { persistence: 'filesystem', git: true, pdf: true, remoteGit: !demoMode, gitWrites }, files, maps, currentBranch: git.current, branches: git.branches };
 }

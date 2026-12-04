@@ -336,3 +336,22 @@
 .delivery-dialog-content { flex:1 1 auto; min-height:0; overflow:auto; scrollbar-gutter:stable; }
 #modelExportForm > .footnote-dialog-actions { flex:none; padding-top:14px; border-top:1px solid var(--border); }
 @media(max-width:700px) { #modelExportForm { max-height:calc(100dvh - 72px); } }
+
+/* Keep bulk review secondary to individual decisions. Both placements use
+   wrapping rows so the summary remains compact in the bottom dock. */
+.inspector > .review-pane .review-toolbar { gap:8px; padding:12px 14px; }
+.inspector > .review-pane .review-toolbar label { display:flex; align-items:center; gap:8px; flex:1 0 100%; min-width:0; white-space:nowrap; }
+.inspector > .review-pane .review-toolbar label select { flex:1; width:0; min-width:0; }
+.inspector > .review-pane .review-toolbar button { flex:1; min-height:30px; border-color:var(--border); font-size:12px; white-space:nowrap; }
+.inspector > .review-pane #rejectAllButton { color:var(--danger); border-color:var(--danger-border); }
+.inspector > .review-pane #closeReviewButton { border-color:transparent; color:var(--muted); }
+.inspector > .review-pane .review-meta { font-weight:650; font-size:13px; }
+.inspector .diff-block { margin:6px 12px; border-radius:8px; }
+.inspector .diff-block-header { padding:10px 12px; font-size:13px; background:var(--surface); }
+.inspector .diff-line .text { padding:8px; line-height:1.75; }
+.inspector .diff-line .num { padding-top:8px; }
+.inspector .diff-context { background:var(--panel); padding:4px 8px; }
+.inspector .diff-actions { flex-wrap:wrap; background:var(--panel); padding:10px; }
+.inspector .diff-actions button.review-accept:not(:disabled) { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.inspector .diff-actions button.review-accept:not(:disabled):hover { background:var(--accent-hover); }
+.inspector .diff-actions button.review-reject { color:var(--danger); border-color:var(--danger-border); }

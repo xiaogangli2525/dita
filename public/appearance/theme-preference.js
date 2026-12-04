@@ -3,7 +3,7 @@
 (function (root) {
   const key = 'dita-lite:theme';
   const themes = Object.freeze([
-    Object.freeze({ id: 'forest', label: '青绿', description: '清爽克制，保持熟悉的工作台', scheme: 'light' }),
+    Object.freeze({ id: 'forest', label: '青绿', description: '墨蓝顶栏、青绿强调色与清爽正文', scheme: 'light' }),
     Object.freeze({ id: 'blue', label: '经典蓝', description: '明亮清晰，突出结构与操作', scheme: 'light' }),
     Object.freeze({ id: 'paper', label: '暖纸', description: '柔和纸色，适合长时间阅读', scheme: 'light' }),
     Object.freeze({ id: 'dark', label: '深色', description: '降低亮度，适合夜间编写', scheme: 'dark' }),
