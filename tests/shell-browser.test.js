@@ -118,6 +118,7 @@ test('workspace shell preserves editing state across panels and delivery steps',
   });
   await t.test('narrow viewport keeps navigation and panels reachable without horizontal overflow', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok((await page.locator('.app-header').boundingBox()).height <= 110, 'narrow header should fit two compact rows');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const pane = await page.locator('#visualPane').boundingBox();
     const insert = await page.locator('#newFootnoteButton').boundingBox();
@@ -210,6 +211,7 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.click('#sidebarToggleButton'); await page.keyboard.press('Escape'); assert.equal(await page.locator('#sidebarToggleButton').getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#sidebarBackdrop').isVisible(), false);
     await page.setViewportSize({ width: 1366, height: 768 });
+    await page.locator('#workspaceSidebar').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#workspaceSidebar').isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });

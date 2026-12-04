@@ -277,11 +277,15 @@ kbd { border:1px solid var(--border); border-radius:4px; padding:2px 4px; font-s
 :root[data-theme="forest"] .app-header .menu-popup { color:var(--text); }
 @media(max-width:700px) {
   .app-header > #knowledgeButton { order:3; }
-  .app-header .main-menu { flex:1 1 auto; }
-  .app-header .main-menu button { white-space:nowrap; padding-inline:4px; }
+  .app-header .main-menu { flex:1 1 150px; min-width:0; gap:0; }
+  .app-header .main-menu button { white-space:nowrap; padding-inline:3px; font-size:12px; }
   .app-header > #exportMenuButton { margin-left:0; }
+  .app-header > :is(#knowledgeButton,#exportMenuButton) { padding-inline:7px; font-size:12px; white-space:nowrap; }
 }
 @container document (max-width:500px) {
-  .document-actions { flex-wrap:wrap; gap:6px; }
+  .document-actions { flex-wrap:wrap; gap:4px; }
   .document-actions > :is(button,details) { white-space:nowrap; }
+  .document-actions > button { padding-inline:7px; }
+  .document-actions > details > summary { padding-inline:4px; }
+  .document-actions .save-badge { font-size:11px; }
 }
