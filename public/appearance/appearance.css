@@ -30,6 +30,8 @@
 .theme-preview-paper::before { content:''; display:block; width:55%; height:5px; background:var(--sample-accent); margin-bottom:8px; border-radius:2px; }
 .theme-preview-paper::after { content:''; display:block; height:3px; background:var(--sample-ink); box-shadow:0 7px var(--sample-ink),0 14px var(--sample-ink),0 21px var(--sample-ink); }
 .theme-preview-tools { border-radius:2px; background:var(--sample-panel); }
+.theme-preview[data-preview="forest"] { --sample-bg:#edf1f3; --sample-sidebar:#f7f9fa; --sample-accent:#076f67; }
+.theme-preview[data-preview="forest"]::before { background:#182f39; }
 .theme-preview[data-preview="blue"] { --sample-bg:#eaf0f9; --sample-sidebar:#f5f8fd; --sample-ink:#cad7eb; --sample-accent:#2f62bd; }
 .theme-preview[data-preview="paper"] { --sample-bg:#eee8dc; --sample-panel:#fffcf5; --sample-sidebar:#f6f0e5; --sample-ink:#ded3bf; --sample-accent:#84592f; }
 .theme-preview[data-preview="dark"] { --sample-bg:#151b22; --sample-panel:#27313d; --sample-sidebar:#1b232c; --sample-ink:#4a5b6c; --sample-accent:#77d5bb; }

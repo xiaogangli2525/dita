@@ -154,7 +154,7 @@ test('workspace shell preserves editing state across panels and delivery steps',
       await handle.focus(); await nav.keyboard.press('ArrowRight'); assert.equal(await width(), initial + 16, 'resizing should work when preference storage is unavailable');
     } finally { await nav.close(); }
   });
-  await t.test('long nested document titles wrap and filters explain empty results', async () => {
+  await t.test('long nested document titles truncate visually but retain full title and filter matches', async () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     const original = await page.evaluate(() => window.DitaApp.state.maps.find(map => map.path === window.DitaApp.state.selectedMap).children);
     try {
@@ -165,7 +165,9 @@ test('workspace shell preserves editing state across panels and delivery steps',
         a.session.upsertMap({ ...a.state.maps.find(map => map.path === a.state.selectedMap), children: [node] }); a.maps.updateTree();
       });
       const label = page.locator('#tree .map-node-label').last();
-      assert.ok((await label.boundingBox()).height > 40, 'long titles should wrap rather than disappear into an ellipsis');
+      assert.ok((await label.boundingBox()).height < 30, 'long titles should fit a single line');
+      const title = await label.textContent();
+      assert.equal(await label.locator('..').getAttribute('title'), title + '\ntopics/long-title-compatibility.dita');
       assert.equal(await page.locator('#tree').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
       await page.fill('#search', 'no_such_manual_ui_audit'); assert.match(await page.locator('#tree [role=status]').innerText(), /没有匹配/);
       await page.fill('#search', '兼容性'); assert.equal(await label.isVisible(), true);

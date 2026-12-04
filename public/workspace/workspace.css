@@ -216,3 +216,72 @@ kbd { border:1px solid var(--border); border-radius:4px; padding:2px 4px; font-s
 
 .workspace-drafts { color:var(--muted); font-size:11px; }
 .workspace-drafts[data-conflict=true] { color:var(--warning); font-weight:600; }
+
+/* Refined workbench controls, independent of the customer document template. */
+.app-header {
+  background:var(--header-bg,var(--panel)); color:var(--header-ink,var(--text));
+  border-color:var(--header-border,var(--border));
+}
+.brand-mark { background:none; color:var(--header-accent,var(--accent)); padding:0; }
+.brand-mark svg { width:100%; height:100%; }
+.brand strong { font-weight:700; letter-spacing:.2px; }
+.sidebar-toggle svg { width:16px; height:16px; vertical-align:-3px; }
+.app-header > .sidebar-toggle,.app-header .main-menu button,.app-header .mode-group button {
+  color:var(--header-muted,var(--muted));
+}
+.app-header .mode-group { background:var(--header-switch,var(--surface)); }
+.app-header .mode-group button.active,.app-header > #reviewButton[aria-expanded="true"] {
+  background:var(--header-selected,var(--accent-soft)); color:var(--header-accent,var(--accent));
+}
+:root[data-theme="forest"] .app-header > .outline-action {
+  background:transparent; color:var(--header-muted); border-color:var(--header-border);
+}
+:root[data-theme="forest"] .app-header > #reviewButton[aria-expanded="true"] { border-color:var(--header-accent); }
+:root[data-theme="forest"] .app-header > .primary-action { background:var(--header-accent); color:var(--header-on-accent); border-color:var(--header-accent); font-weight:650; }
+:root[data-theme="forest"] .app-header > .primary-action:not(:disabled):hover { background:#b6f0e4; }
+:root[data-theme="forest"] .app-header :is(.main-menu button,.mode-group button,.sidebar-toggle,.outline-action):not(:disabled):hover {
+  background:var(--header-selected); color:var(--header-ink);
+}
+:root[data-theme="forest"] .app-header :focus-visible { outline-color:var(--header-accent); }
+/* The menu itself is a light popover even when the bar is dark. */
+:root[data-theme="forest"] .app-header .menu-popup :focus-visible { outline-color:var(--focus-ring); }
+@media(min-width:1000px) {
+  .app-header > .sidebar-toggle { border-left:1px solid var(--header-border,var(--border)); border-radius:0; padding-left:14px; }
+}
+.tree button.map-node { min-height:34px; padding:7px 9px; gap:8px; }
+.tree .map-node-parent { font-weight:600; }
+.tree button[data-kind="file"]::before {
+  content:""; width:9px; height:12px; box-sizing:border-box; margin-top:3px;
+  border:1px solid currentColor; border-radius:2px;
+  background:linear-gradient(currentColor,currentColor) center 4px / 5px 1px no-repeat;
+}
+.tree button.map-node-parent::before,.tree button[data-kind="container"]::before {
+  content:""; width:7px; height:7px; margin:4px 3px 0 1px;
+  border:solid currentColor; border-width:0 1px 1px 0; border-radius:0;
+  background:none; transform:rotate(45deg);
+}
+.tree .map-node-label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:root[data-theme="forest"] :is(#mapSelect,#repositorySelect,#branchSelect,#authoringToolbar select) {
+  background:var(--surface); border-color:var(--border);
+}
+#mapSelect { font-weight:600; }
+.document-location { font-family:"Cascadia Mono",Consolas,monospace; }
+.document-actions #saveButton {
+  background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:600;
+}
+.document-actions #saveButton:not(:disabled):hover { background:var(--accent-hover); border-color:var(--accent-hover); }
+#trackingButton { background:var(--surface); }
+.panel-rail button { padding-inline:2px; }
+.panel-rail button span { white-space:nowrap; }
+:root[data-theme="forest"] .app-header > #reviewButton[aria-expanded="true"] { color:var(--header-accent); background:var(--header-selected); }
+:root[data-theme="forest"] .app-header .menu-popup { color:var(--text); }
+@media(max-width:700px) {
+  .app-header > #knowledgeButton { order:3; }
+  .app-header .main-menu { flex:1 1 auto; }
+  .app-header .main-menu button { white-space:nowrap; padding-inline:4px; }
+  .app-header > #exportMenuButton { margin-left:0; }
+}
+@container document (max-width:500px) {
+  .document-actions { flex-wrap:wrap; gap:6px; }
+  .document-actions > :is(button,details) { white-space:nowrap; }
+}

@@ -45,11 +45,21 @@ function renderMapPicker() {
 function renderTree(nodes, filter = '') {
   const result = [];
   const term = filter.trim().toLowerCase();
+  const titles = new Map();
+  function index(nodes) {
+    for (const node of nodes || []) {
+      if (node.type === 'file' && node.title) titles.set(node.path, node.title);
+      if (node.children) index(node.children);
+    }
+  }
+  index(state.files);
+  const containerLabels = new Map([['frontmatter', '前置章节'], ['backmatter', '后置章节'], ['booklists', '目录']]);
 
   function walk(items, parentMatched = false, output = result) {
     for (const node of Array.from(items || [])) {
       const file = state.filesMap.get(node.path);
-      const title = file ? documentLabel(file) : node.title || node.name || '';
+      const title = file ? documentLabel(file)
+        : titles.get(node.path) || (node.type === 'container' ? containerLabels.get(node.title) : '') || node.title || node.name || '';
       const matched = !term || title.toLowerCase().includes(term) || node.path?.toLowerCase().includes(term);
       const children = node.children ? walk(node.children, parentMatched || matched, []) : [];
       if (!matched && !parentMatched && !children.length) continue;
@@ -58,9 +68,10 @@ function renderTree(nodes, filter = '') {
       nodeButton.className = 'map-node';
       nodeButton.dataset.sourcePath = node.sourcePath || '';
       const text = document.createElement('span'); text.className = 'map-node-label'; text.textContent = title; nodeButton.append(text);
-      nodeButton.title = node.path || title;
+      nodeButton.title = node.path && node.path !== title ? title + '\n' + node.path : title;
       nodeButton.dataset.path = node.path || '';
       nodeButton.dataset.kind = node.type;
+      if (node.children?.length) nodeButton.classList.add('map-node-parent');
       nodeButton.addEventListener('click', () => {
         session.selectMapSource(node.sourcePath || '');
         if (node.type === 'file') Promise.resolve(openFile(node.path)).catch(error=>setStatus(error.message,true));
@@ -78,9 +89,7 @@ function renderTree(nodes, filter = '') {
     return output;
   }
 
-  const selected = state.maps.find(map => map.path === state.selectedMap);
-  const items = (selected?.children || state.files) || [];
-  return walk(items);
+  return walk(nodes);
 }
 
 function updateTree(filter = dom.search.value) {

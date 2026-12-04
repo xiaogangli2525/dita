@@ -77,3 +77,25 @@
 
 .dita-preview a { color:var(--info); text-underline-offset:3px; text-decoration-thickness:1px; text-decoration-color:color-mix(in srgb,currentColor 55%,transparent); }
 .dita-preview a:hover { text-decoration-color:currentColor; }
+
+/* Technical typography in Author/Reading/Review only. */
+.dita-preview h2 { letter-spacing:.2px; text-autospace:normal; }
+.visual-editor:not(.map-author-editor) > h2 { font-size:26px; padding-top:26px; padding-bottom:9px; }
+.dita-preview h2 > [data-dita-title-command],.dita-preview h2 > [data-dita-source="cmdname"]:first-child {
+  display:block; width:fit-content; max-width:100%; color:var(--accent);
+  font:700 15px/1.7 "Cascadia Mono","SFMono-Regular",Consolas,"DejaVu Sans Mono",monospace;
+  letter-spacing:.5px; overflow-wrap:anywhere; margin-bottom:6px;
+}
+.dita-preview table :is(th,td) { padding:8px 12px; line-height:1.55; }
+.dita-preview table thead > tr:first-child > th { border-top:2px solid var(--accent); }
+.dita-preview table :is(td,th) pre:not(.author-selected) {
+  border:0; margin-block:4px 8px; padding:5px 9px;
+}
+.dita-preview table :is(td,th) pre:last-child { margin-bottom:0; }
+.dita-preview table th [data-dita-source="cmdname"] { color:var(--accent); font-weight:650; }
+@container document (max-width:500px) {
+  .visual-editor:not(.map-author-editor) > h2 { font-size:23px; padding-top:20px; }
+  .dita-preview table :is(th,td) { padding:7px 8px; }
+}
+.dita-preview table :is(td,th) pre { font-family:"Cascadia Mono","SFMono-Regular",Consolas,"DejaVu Sans Mono","Noto Sans Mono CJK SC",monospace; font-size:13px; }
+.dita-preview table th [data-dita-source="cmdname"] { font-family:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace; }

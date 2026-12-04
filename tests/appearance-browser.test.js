@@ -29,6 +29,7 @@ test('workspace appearance switches without editing or changing customer deliver
         const rgb = token => { const probe = document.createElement('span'); probe.style.color = 'var(' + token + ')'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color.match(/[\d.]+/g).slice(0, 3).map(Number); };
         const light = color => color.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
         const pairs = [['--text', '--panel'], ['--muted', '--panel'], ['--accent', '--accent-soft'], ['--on-accent', '--accent'], ['--paper-ink', '--paper'], ['--paper-muted', '--paper'], ['--code-ink', '--code-bg'], ['--warning', '--warning-soft'], ['--danger', '--danger-soft'], ['--success', '--success-soft'], ['--muted', '--surface'], ['--muted', '--accent-soft'], ['--paper-muted', '--code-bg'], ['--on-accent', '--accent-hover'], ['--info', '--info-soft'], ['--search-ink', '--search-bg'], ['--search-ink', '--search-current']];
+        if (style.getPropertyValue('--header-bg').trim()) pairs.push(['--header-ink','--header-bg'], ['--header-muted','--header-bg'], ['--header-accent','--header-selected'], ['--header-on-accent','--header-accent']);
         return { scheme: style.colorScheme, colors: pairs.map(([ink, background]) => { const a = light(rgb(ink)), b = light(rgb(background)); return { ink, ratio: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) }; }) };
       });
       assert.equal(checks.scheme, value === 'dark' ? 'dark' : 'light');
@@ -74,7 +75,9 @@ test('workspace appearance switches without editing or changing customer deliver
         const probe = document.createElement('span'); document.body.append(probe);
         const result = {}; for (const [name, token] of Object.entries({ accent: '--accent', soft: '--accent-soft', focus: '--focus-ring', hoverBorder: '--border-hover', surface: '--surface' })) { probe.style.color = 'var(' + token + ')'; result[name] = getComputedStyle(probe).color; } probe.remove(); return result;
       });
-      await page.hover('#reviewButton'); assert.deepEqual(await paint(page.locator('#reviewButton')), { background: expected.surface, border: expected.hoverBorder });
+      await page.hover('#reviewButton');
+      if (value === 'forest') assert.deepEqual(await paint(page.locator('#reviewButton')), { background: 'rgb(52, 82, 92)', border: 'rgb(73, 97, 106)' });
+      else assert.deepEqual(await paint(page.locator('#reviewButton')), { background: expected.surface, border: expected.hoverBorder });
       await page.getByRole('textbox', { name: '新属性名', exact: true }).focus();
       const focus = await page.getByRole('textbox', { name: '新属性名', exact: true }).evaluate(node => { const s = getComputedStyle(node); return { color: s.outlineColor, width: s.outlineWidth, border: s.borderColor }; });
       assert.deepEqual(focus, { color: expected.focus, width: '2px', border: expected.focus });
