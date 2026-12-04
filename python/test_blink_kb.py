@@ -32,6 +32,121 @@ class OfflineKB(unittest.TestCase):
     def command(self, *args):
         return run(get_args(["--kb", str(self.path), *args]))
 
+    def bridge(self, *args, model="SAMPLE", version="v1", enabled=True):
+        root = self.path.parent
+        config = root / "自定义 config.json"
+        operations = {"kb": {"path": self.path.name, "model": model, "sdkVersion": version}} if enabled else {}
+        config.write_text(json.dumps(dict(schema=1, operations=operations)), encoding="utf-8")
+        env = dict(os.environ, BLINK_KB=str(root / "wrong.zip"))
+        return subprocess.run([sys.executable, "-X", "utf8", "-m", "blink_kb", "--blink-bridge-v1",
+                               str(root), str(config), str(root / "blink cli"), *args],
+                              cwd=Path(__file__).resolve().parent, env=env, capture_output=True, encoding="utf-8", timeout=20)
+
+    def test_bridge_search_and_read(self):
+        result = self.bridge("串口", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["schema"], 1)
+        self.assertEqual(data["searchMode"], "lexical")
+        self.assertTrue(data["warnings"])
+        ref = data["results"][0]["id"]
+        result = self.bridge("--get", ref, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("UART", json.loads(result.stdout)["text"])
+        text = self.bridge("串口").stdout
+        for part in ("blink cli", "-C", "--config", "自定义 config.json", "--kb", "--get", ref):
+            self.assertIn(part, text)
+
+    def test_bridge_status_and_identity(self):
+        cases = [
+            (["--get", "m-a#missing"], {}, 1),
+            (["--get", "invalid"], {}, 2),
+            (["--info"], {"enabled": False}, 2),
+            (["--info"], {"version": ""}, 3),
+            (["--info"], {"model": "OTHER"}, 3),
+            (["--get", "m-a#a"], {"version": "v2"}, 3),
+            (["--kb", "missing.zip", "--info"], {}, 3),
+            (["--info", "--kb", self.path.name], {"model": "OTHER"}, 3),
+        ]
+        for args, options, status in cases:
+            with self.subTest(args=args, options=options):
+                result = self.bridge(*args, "--json", **options)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr)
+        other = dict(read_book(self.path), model="WRONG")
+        (self.path.parent / "other.json").write_text(json.dumps(other), encoding="utf-8")
+        result = self.bridge("--merge", "other.json", "--list")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("WRONG", result.stderr)
+
+    def test_bridge_reader_checks_both_files_before_listening(self):
+        book = read_book(self.path)
+        for mismatch in ("index.html", "knowledge.json"):
+            for name in ("index.html", "knowledge.json"):
+                data = json.dumps(dict(book, model="WRONG") if name == mismatch else book)
+                if name == "index.html":
+                    data = '<script type="application/json" id="kbData">' + data + "</script>"
+                (self.path.parent / name).write_text(data, encoding="utf-8")
+            result = self.bridge("--kb", ".", "--serve")
+            self.assertEqual(result.returncode, 3)
+            self.assertIn("WRONG", result.stderr)
+            self.assertIn(mismatch, result.stderr)
+
+    @unittest.skipUnless(sys.platform == "win32" and os.environ.get("BLINK_TEST_KB"),
+                         "requires the Windows portable semantic fixture")
+    def test_portable_bridge_with_and_without_model(self):
+        docs = Path(os.environ["BLINK_TEST_KB"]).resolve()
+        launcher = docs.parent / "launch-kb.py"
+        if not launcher.is_file():
+            self.skipTest("fixture is not a portable bundle")
+        root = self.path.parent
+        book = read_book(docs)
+        config = root / "blink-cli.json"
+        kb = dict(model=book["model"], sdkVersion=book["sdkVersion"], path=str(docs))
+        config.write_text(json.dumps(dict(schema=1, operations=dict(kb=kb))), encoding="utf-8")
+        query = os.environ.get("BLINK_TEST_QUERY", "日志抓取方法")
+        argv = [sys.executable, "-I", "-X", "utf8", str(launcher), "--blink-bridge-v1",
+                str(root), str(config), str(root / "blink-cli.bat"), query, "--json"]
+        env = dict(os.environ)
+
+        def invoke(mode):
+            return subprocess.run([*argv, "--search", mode], cwd=root, env=env,
+                                  capture_output=True, encoding="utf-8", timeout=60)
+
+        result = invoke("semantic")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["searchMode"], "semantic")
+        env["BLINK_MODELS"] = str(root / "empty models")
+        result = invoke("auto")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["searchMode"], "lexical")
+        self.assertIn("缺少向量模型", data["warnings"][0])
+        for mode in ("semantic", "hybrid"):
+            result = invoke(mode)
+            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_optional_model_fallback_is_selective(self):
+        from unittest.mock import Mock
+        from blink_kb.search import Search, VectorUnavailable
+
+        engine = Search.__new__(Search)
+        engine.compatible = [True]
+        engine.rules = Mock()
+        engine.rules.call.side_effect = lambda name, *_: {"requiresLexical": False} if name == "constraints" else [1]
+        engine.prepare_vectors = Mock(side_effect=VectorUnavailable("模型未安装"))
+        warnings = []
+        self.assertEqual(engine.search("串口", "auto", {"limit": 1}, warnings=warnings), ("lexical", [1]))
+        self.assertIn("模型未安装", warnings[0])
+        for mode in ("semantic", "hybrid"):
+            with self.assertRaises(VectorUnavailable):
+                engine.search("串口", mode, {"limit": 1}, warnings=[])
+        engine.prepare_vectors.side_effect = ValueError("索引损坏")
+        with self.assertRaisesRegex(ValueError, "索引损坏"):
+            engine.search("串口", "auto", {"limit": 1}, warnings=[])
+
     def test_queries_and_where_to_read_the_original(self):
         for query in ("AT+MHTTPCFG", "-17", "错误码-17"):
             with self.subTest(query=query):

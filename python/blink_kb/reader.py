@@ -13,12 +13,14 @@ from .book import MAX_ARCHIVE, flatten, read_book
 from .search import Search
 
 
-def serve(path):
+def serve(path, *, expected=None):
     if not path.is_dir() and path.suffix.lower() == ".zip":
         raise ValueError("请先解压知识库，再用 --kb 指向 docs 目录")
+    if not path.is_dir() and (not path.is_file() or path.name not in ("index.html", "knowledge.json")):
+        raise ValueError(f"阅读页需要解压目录或配套的 index.html / knowledge.json：{path}")
     directory = path if path.is_dir() else path.parent
-    docs = (directory / "docs" if (directory / "docs/index.html").is_file() else directory).resolve()
-    html, book = (read_book(docs / name) for name in ("index.html", "knowledge.json"))
+    docs = (directory / "docs" if path.is_dir() and (directory / "docs/index.html").is_file() else directory).resolve()
+    html, book = (read_book(docs / name, expected=expected) for name in ("index.html", "knowledge.json"))
 
     def identity(value):
         return (value["model"], value["sdkVersion"],
