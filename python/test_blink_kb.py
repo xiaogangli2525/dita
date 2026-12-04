@@ -93,6 +93,41 @@ class OfflineKB(unittest.TestCase):
             self.assertIn("WRONG", result.stderr)
             self.assertIn(mismatch, result.stderr)
 
+    @unittest.skipUnless(sys.platform == "win32" and os.environ.get("BLINK_TEST_KB"),
+                         "requires the Windows portable semantic fixture")
+    def test_portable_bridge_with_and_without_model(self):
+        docs = Path(os.environ["BLINK_TEST_KB"]).resolve()
+        launcher = docs.parent / "launch-kb.py"
+        if not launcher.is_file():
+            self.skipTest("fixture is not a portable bundle")
+        root = self.path.parent
+        book = read_book(docs)
+        config = root / "blink-cli.json"
+        kb = dict(model=book["model"], sdkVersion=book["sdkVersion"], path=str(docs))
+        config.write_text(json.dumps(dict(schema=1, operations=dict(kb=kb))), encoding="utf-8")
+        query = os.environ.get("BLINK_TEST_QUERY", "日志抓取方法")
+        argv = [sys.executable, "-I", "-X", "utf8", str(launcher), "--blink-bridge-v1",
+                str(root), str(config), str(root / "blink-cli.bat"), query, "--json"]
+        env = dict(os.environ)
+
+        def invoke(mode):
+            return subprocess.run([*argv, "--search", mode], cwd=root, env=env,
+                                  capture_output=True, encoding="utf-8", timeout=60)
+
+        result = invoke("semantic")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["searchMode"], "semantic")
+        env["BLINK_MODELS"] = str(root / "empty models")
+        result = invoke("auto")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["searchMode"], "lexical")
+        self.assertIn("缺少向量模型", data["warnings"][0])
+        for mode in ("semantic", "hybrid"):
+            result = invoke(mode)
+            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertEqual(result.stdout, "")
+
     def test_optional_model_fallback_is_selective(self):
         from unittest.mock import Mock
         from blink_kb.search import Search, VectorUnavailable
