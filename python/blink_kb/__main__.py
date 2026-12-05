@@ -99,7 +99,8 @@ def describe_hits(search, hits, query, manuals):
         result = {key: entry.get(key) or "" for key in ("title", "manualId", "module", "mode", "anchor", "sourcePath", "fingerprint")}
         result.update(id=entry["manualId"] + "#" + entry["anchor"], manual=entry["manualTitle"],
                       score=hit["score"], reason=hit["reason"] + (f" · 正文提及 {entity[0]}" if body_mention else ""),
-                      matchedTerms=hit["matchedTerms"], evidence="body-mention" if body_mention else "chapter-match",
+                      matchedTerms=hit["matchedTerms"], evidence=("reference-only" if hit.get("referenceOnly") else
+                                                                  "body-mention" if body_mention else "chapter-match"),
                       source=source_of(manuals[entry["manualId"]]), excerpt=hit["excerpt"])
         if "semanticScore" in hit:
             result["semanticScore"] = hit["semanticScore"]

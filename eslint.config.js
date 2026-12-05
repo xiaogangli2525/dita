@@ -24,7 +24,7 @@ const renderingBoundaries = [
   { names: ['knowledge/knowledge-zip'], imports: ['knowledge-limits', '../vendor/fflate'] },
   { names: ['knowledge/knowledge-metadata'], imports: ['knowledge-plan'] },
   { names: ['knowledge/knowledge-source-data'], imports: ['../snapshot-data'] },
-  { names: ['knowledge/knowledge-search'], imports: ['knowledge-retrieval', 'knowledge-search-profile'] },
+  { names: ['knowledge/knowledge-search'], imports: ['knowledge-retrieval', 'knowledge-search-profile', 'knowledge-structure'] },
   { names: ['knowledge/knowledge-package'], imports: ['knowledge-reader', 'knowledge-search', 'knowledge-zip', 'knowledge-semantic', 'knowledge-limits'] },
   { names: ['knowledge/knowledge-semantic', 'knowledge/knowledge-document'], imports: ['knowledge-structure'] },
   { names: ['delivery/template-core', 'delivery/delivery-document', 'delivery/release-store'], imports: [] },

@@ -132,6 +132,36 @@ test('selected symbols and search evidence stay marked in the original chapter o
   await page.locator('#second mark.kb-hit').waitFor();
   assert.equal(await nearest.getAttribute('id'), 'second');
   assert.equal(await page.locator('#kbArticle').innerText().then(text => text.includes('cm_port_reader')), true);
+  // Switch to a static page with real structured evidence, without the semantic service.
+  book.model = 'MR380R';
+  const blocks = require('../public/knowledge/knowledge-structure');
+  const code = '/** @return OTHER */\nint cm_open_ex();\n/** @return READY */\nint cm_open();';
+  const data = { kind: 'code', section: [], context: [], text: code, notes: [] };
+  const unit = { ...data, id: 'b-prototypes', sourceAnchor: 'defs', fingerprint: blocks.fingerprint(data) };
+  manual.entries.push({ title: 'API', anchor: 'api', text: code, structure: blocks.seal('API', code, [unit]) });
+  manual.toc.push({ title: 'API', anchor: 'api' });
+  manual.body += '<h2 id="api">API</h2><pre id="defs">' + code + '</pre>';
+  manual.entries[1] = require('./fixtures/kb-count-entry.json');
+  book.index = createSearchEngine().build(manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title })));
+  await page.route('http://reader.test/offline', route => route.fulfill({ contentType: 'text/html', body: renderPage(book) }));
+  await page.goto('http://reader.test/offline');
+  await search.fill('ML307G支持多少串口'); await search.press('Enter');
+  assert.match(await page.locator('#kbResultList').innerText(), /MR380R.*ML307G/);
+  assert.equal(await page.locator('#kbResultList button').count(), 0);
+  await search.fill('MR380R串口一共有几个'); await search.press('Enter');
+  const rowHit = page.locator('#kbResultList button').first();
+  await rowHit.waitFor();
+  assert.match(await rowHit.innerText(), /含日志专用口/);
+  await rowHit.click();
+  await page.locator('#uart.kb-hit-context').waitFor();
+  assert.equal((await page.locator('#uart mark.kb-hit').allTextContents()).join(''), 'UART');
+  await search.fill('cm_open 返回值'); await search.press('Enter');
+  await rowHit.waitFor();
+  assert.match(await rowHit.innerText(), /READY/);
+  assert.doesNotMatch(await rowHit.innerText(), /OTHER/);
+  await rowHit.click();
+  await page.locator('#defs mark.kb-hit').first().waitFor();
+  assert.equal((await page.locator('#defs mark.kb-hit').allTextContents()).join(''), 'int cm_open();');
 });
 const hash = value => createHash('sha256').update(value).digest('hex');
 test('real HTTP knowledge delivery works across repositories and from a moved offline folder', async t => {
