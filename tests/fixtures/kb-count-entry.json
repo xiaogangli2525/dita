@@ -1,0 +1,87 @@
+{
+  "title": "资源",
+  "anchor": "second",
+  "text": "类型：UART\n最大组数：4\n说明：注意引脚复用。\n类型：GPIO\n最大组数：5\n说明：注意引脚复用。\n类型：SPI\n最大组数：6\n说明：注意引脚复用。\n类型：IIC\n最大组数：7\n说明：注意引脚复用。\n类型：PWM\n最大组数：8\n说明：注意引脚复用。",
+  "structure": {
+    "schema": 1,
+    "source": "129-d0dc90ed-c4b532dd",
+    "units": [
+      {
+        "kind": "table-row",
+        "section": [
+          "资源"
+        ],
+        "context": [
+          "行标识：UART"
+        ],
+        "text": "类型：UART\n最大组数：4\n说明：注意引脚复用。",
+        "notes": [
+          {
+            "id": "fn1",
+            "text": "含日志专用口。"
+          }
+        ],
+        "id": "b-UART",
+        "sourceAnchor": "uart",
+        "fingerprint": "137-c7cffdf5-8c7d37b9"
+      },
+      {
+        "kind": "table-row",
+        "section": [
+          "资源"
+        ],
+        "context": [
+          "行标识：GPIO"
+        ],
+        "text": "类型：GPIO\n最大组数：5\n说明：注意引脚复用。",
+        "notes": [],
+        "id": "b-GPIO",
+        "sourceAnchor": "gpio",
+        "fingerprint": "108-3e08690a-7711ff52"
+      },
+      {
+        "kind": "table-row",
+        "section": [
+          "资源"
+        ],
+        "context": [
+          "行标识：SPI"
+        ],
+        "text": "类型：SPI\n最大组数：6\n说明：注意引脚复用。",
+        "notes": [],
+        "id": "b-SPI",
+        "sourceAnchor": "spi",
+        "fingerprint": "106-cb8ed761-2c6550e9"
+      },
+      {
+        "kind": "table-row",
+        "section": [
+          "资源"
+        ],
+        "context": [
+          "行标识：IIC"
+        ],
+        "text": "类型：IIC\n最大组数：7\n说明：注意引脚复用。",
+        "notes": [],
+        "id": "b-IIC",
+        "sourceAnchor": "iic",
+        "fingerprint": "106-fdfcafa-98e5da76"
+      },
+      {
+        "kind": "table-row",
+        "section": [
+          "资源"
+        ],
+        "context": [
+          "行标识：PWM"
+        ],
+        "text": "类型：PWM\n最大组数：8\n说明：注意引脚复用。",
+        "notes": [],
+        "id": "b-PWM",
+        "sourceAnchor": "pwm",
+        "fingerprint": "106-1774d97-e6db05c7"
+      }
+    ],
+    "warnings": []
+  }
+}

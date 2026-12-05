@@ -12,6 +12,7 @@ globalThis.configure = rows => {
 const operations = {
   version: () => sdk.version,
   page: book => DitaKnowledgeReader.renderPage(book, { localSemantic: true }),
+  scopeQuery: (query, model) => engine.scopeQuery(query, model),
   constraints: query => sdk.queryConstraints(query),
   normalizeQuery: query => sdk.normalizeTechnicalTerms(query, DitaKnowledgeSearchProfile.technicalAliases),
   compatible: index => semantic.compatible(index),
@@ -21,7 +22,7 @@ const operations = {
     globalThis.lexicalIndex ||= engine.build(globalThis.records);
     const records = globalThis.records;
     return engine.search(records, globalThis.lexicalIndex, query, options.manualId, 50, options).map(hit => ({
-      ...hit, excerpt: engine.excerpt(records[hit.position].text, query)
+      ...hit, excerpt: hit.excerpt || engine.excerpt(records[hit.position].text, query)
     }));
   },
   rank: (chunks, scores, query, lexical, options) =>
