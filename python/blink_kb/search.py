@@ -123,6 +123,11 @@ class Search:
     def search(self, query, mode, options, *, warnings=None):
         auto = mode == "auto"
         limit = options["limit"]
+        if "m" in unicodedata.normalize("NFKC", query).lower():
+            scoped = self.rules.call("scopeQuery", query, self.books[0]["model"])
+            if scoped["warning"]:
+                raise ValueError(scoped["warning"])
+            query = scoped["query"]
         if self.rules.call("constraints", query)["requiresLexical"]:
             mode = "lexical"
         elif auto:

@@ -269,7 +269,8 @@
       if (!query) { renderRoute(); return; }
       get('kbReferenceMissing').hidden = true;
       const start = performance.now(), manualId = get('kbScope').value, scope = filters();
-      const matches = engine.search(records, book.index, query, manualId, 40, scope);
+      const scoped = engine.scopeQuery(query, book.model);
+      const matches = scoped.warning ? [] : engine.search(records, book.index, scoped.query, manualId, 40, scope);
       if (get('kbResults').hidden) window.scrollTo(0, 0);
       get('kbHome').hidden = true; get('kbReading').hidden = true; get('kbResults').hidden = false; get('kbBack').hidden = true;
       get('kbSidebar').querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
@@ -279,18 +280,18 @@
         get('kbSearchMeta').textContent = (hits.length === 40 ? '前 40 个结果' : hits.length + ' 个结果') + ' · ' + book.model +
           ' · ' + mode + ' · ' + Math.round(performance.now() - start) + ' ms';
         const list = get('kbResultList'), fragment = document.createDocumentFragment(); list.replaceChildren();
-        if (!hits.length) { list.append(make('p', '没有找到匹配内容。可尝试完整 AT 命令、参数名，或更短的关键词。', 'empty')); return; }
+        if (!hits.length) { list.append(make('p', scoped.warning || '未找到明确说明或匹配内容。可尝试完整 AT 命令、参数名，或更短的关键词。', 'empty')); return; }
         for (const match of hits) {
           const record = records[match.position], button = make('button', undefined, 'search-result'); button.type = 'button';
           const heading = make('strong'), excerpt = make('p'); highlight(heading, record.title, query); highlight(excerpt, match.excerpt || engine.excerpt(record.text, query), query);
           button.append(make('small', (record.sharedKey ? '公共说明' : record.manualTitle) + '  /  ' + match.reason), heading, excerpt, make('span', '查看原文 →', 'result-link'));
-          button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor, query)); fragment.append(button);
+          button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor, match.focus || scoped.query)); fragment.append(button);
         }
         list.replaceChildren(fragment);
       }
       render(matches, semantic?.checked && useSemantic !== true ? '关键词 · 回车执行语义检索' : '关键词');
-      if (useSemantic !== true || !semantic?.checked) return;
-      const criteria = JSON.stringify({ query, manualId, ...scope });
+      if (scoped.warning || useSemantic !== true || !semantic?.checked) return;
+      const criteria = JSON.stringify({ query: scoped.query, manualId, ...scope });
       if (lastSearch?.criteria === criteria) { render(lastSearch.hits, lastSearch.label); return; }
       const job = new AbortController(); searchJob = job;
       get('kbSearchMeta').append(' · 正在本机检索…');
