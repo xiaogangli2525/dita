@@ -12,6 +12,7 @@ globalThis.configure = rows => {
 const operations = {
   version: () => sdk.version,
   page: book => DitaKnowledgeReader.renderPage(book, { localSemantic: true }),
+  scopeQuery: (query, model) => engine.scopeQuery(query, model),
   constraints: query => sdk.queryConstraints(query),
   normalizeQuery: query => sdk.normalizeTechnicalTerms(query, DitaKnowledgeSearchProfile.technicalAliases),
   compatible: index => semantic.compatible(index),

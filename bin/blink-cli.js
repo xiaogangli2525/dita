@@ -229,18 +229,20 @@ async function main() {
     const manual = options.manual ? resolveManual(book, options.manual) : null;
     const query = options.query.join(' ').trim();
     if (query.length > 500) throw new Error('搜索内容不能超过 500 个字符');
+    const scoped = engine.scopeQuery(query, book.model);
+    if (scoped.warning) throw Error(scoped.warning);
     const filters = { module: options.module || '', mode: options.mode || '' };
     let searchMode = options.search || 'auto';
     if (searchMode === 'auto') searchMode = semanticData.compatible(book.semantic) ? 'hybrid' : 'lexical';
     const warnings = outdated && searchMode === 'lexical' ? ['语义索引版本已更新，当前使用关键词检索。请使用 --build-index 重新生成以启用新版语义检索。'] : [];
     if (searchMode !== 'lexical' && outdated) throw Error('语义索引编码配置已更新，请使用 --build-index 重新生成');
-    const lexical = engine.search(records, ensureSearchIndex(), query, manual?.id || '', 50, filters);
+    const lexical = engine.search(records, ensureSearchIndex(), scoped.query, manual?.id || '', 50, filters);
     // Exact command names and error codes retain their existing hard constraints.
-    if (semantic.requiresLexical(query)) searchMode = 'lexical';
+    if (semantic.requiresLexical(scoped.query)) searchMode = 'lexical';
     let hits = lexical.slice(0, options.limit);
     if (searchMode !== 'lexical') {
       if (!book.semantic) throw Error('此知识库尚无语义索引，请在工作台勾选离线语义索引后重新发布，或由发布人员使用 --build-index 生成');
-      hits = await semantic.search(records, book.semantic, query, lexical, { ...filters, manualId: manual?.id || '', limit: options.limit, semanticOnly: searchMode === 'semantic' });
+      hits = await semantic.search(records, book.semantic, scoped.query, lexical, { ...filters, manualId: manual?.id || '', limit: options.limit, semanticOnly: searchMode === 'semantic' });
     }
     const results = hits.map(hit => {
       const record = records[hit.position], source = sourceFor(book, record.manualId);
@@ -251,7 +253,7 @@ async function main() {
         score: hit.score, reason: hit.reason + (bodyMention ? ' · 正文提及 ' + entity : ''), matchedTerms: hit.matchedTerms,
         evidence: bodyMention ? 'body-mention' : 'chapter-match',
         sourcePath: record.sourcePath || '', fingerprint: record.fingerprint || '',
-        excerpt: hit.excerpt || engine.excerpt(record.text, query), semanticScore: hit.semanticScore,
+        excerpt: hit.excerpt || engine.excerpt(record.text, scoped.query), semanticScore: hit.semanticScore,
         ...(hit.chunk ? { chunk: { ...hit.chunk, blockId: record.structure?.units.some(unit => unit.id === hit.chunk.unitId) ? hit.chunk.unitId : undefined } } : {}), source };
     });
     if (options.json) outputJson({ schema: 1, query, knowledgeBase,
@@ -281,4 +283,3 @@ async function main() {
 }
 
 main();
-

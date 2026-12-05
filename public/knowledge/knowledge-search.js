@@ -65,6 +65,20 @@
       if (!value || value.records !== records) { value = { records, api: sdk.create(rows(records), { ...options, compiled: index.compiled }) }; cached.set(index, value); }
       return value.api;
     }
+    /** Separate a named module from the question before either search path.
+     * @param {string} query @param {string} model */
+    function scopeQuery(query, model) {
+      const current = sdk.normalize(model || '');
+      if (!current) return { query, warning: '' };
+      const pattern = /\b(?:m[lrn]\d{3,4}[a-z0-9]*|m5\d{3}[a-z0-9]*)(?:-[a-z0-9]+)*\b/gi;
+      const value = query.normalize('NFKC');
+      const models = value.match(pattern) || [];
+      const other = models.find(name => sdk.normalize(name) !== current);
+      if (other) return { query: '', warning: '当前知识库适用于 ' + model + '，无法核实 ' + other + ' 的资料。请切换型号。' };
+      if (!models.length) return { query, warning: '' };
+      const rest = value.replace(pattern, ' ').trim().replace(/^(?:的|[:：,，])\s*/, '');
+      return { query: rest, warning: rest ? '' : '请补充要查询的功能或接口。' };
+    }
     // Recognize only a single peripheral and a count request. Extra qualifiers
     // (simultaneous use, baud rate, etc.) must keep the original search semantics.
     /** @param {string} value */
@@ -131,7 +145,7 @@
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index */
     function prepare(records, index) { engine(records, index); }
-    return { tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
+    return { scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
   }
   function runtimeSource() {
     const { SCHEMA, fingerprint, prose, validate } = blocks();
@@ -141,4 +155,3 @@
   const api = { createSearchEngine, runtimeSource };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
-
