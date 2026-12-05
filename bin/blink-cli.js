@@ -251,7 +251,7 @@ async function main() {
       return { id: record.manualId + '#' + record.anchor, title: record.title, manual: record.manualTitle,
         manualId: record.manualId, module: record.module, mode: record.mode, anchor: record.anchor,
         score: hit.score, reason: hit.reason + (bodyMention ? ' · 正文提及 ' + entity : ''), matchedTerms: hit.matchedTerms,
-        evidence: bodyMention ? 'body-mention' : 'chapter-match',
+        evidence: hit.referenceOnly ? 'reference-only' : bodyMention ? 'body-mention' : 'chapter-match',
         sourcePath: record.sourcePath || '', fingerprint: record.fingerprint || '',
         excerpt: hit.excerpt || engine.excerpt(record.text, scoped.query), semanticScore: hit.semanticScore,
         ...(hit.chunk ? { chunk: { ...hit.chunk, blockId: record.structure?.units.some(unit => unit.id === hit.chunk.unitId) ? hit.chunk.unitId : undefined } } : {}), source };
@@ -283,3 +283,4 @@ async function main() {
 }
 
 main();
+

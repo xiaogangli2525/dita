@@ -19,7 +19,7 @@
       const raw = sdk.normalize(query);
       if (!raw) return [];
       const terms = new Set([raw]);
-      const subject = countSubject(query);
+      const subject = question(query)?.subject || countSubject(query);
       if (subject) terms.add(subject);
       if (subject === 'iic') terms.add('i2c');
       for (const [alias, term] of Object.entries(profile.technicalAliases)) {
@@ -91,9 +91,18 @@
       const subjects = text.match(/uart|gpio|spi|iic|pwm/g);
       if (subjects?.length !== 1) return '';
       const request = text.replace(/^(?:请问)?(?:模组|模块)?/, '').replace(subjects[0], '@');
-      const before = /^(?:最多|最大)?(?:支持|有)?(?:最多)?(?:多少[个路组]?|几[个路组])@(?:接口)?$/;
-      const after = /^@(?:接口)?(?:的)?(?:最多|最大)?(?:支持|有|是)?(?:多少[个路组]?|几[个路组]|(?:数量|组数|路数|个数)(?:是多少)?)$/;
+      const before = /^(?:最多|最大)?(?:支持|有|一共有|能用)?(?:最多)?(?:多少[个路组]?|几[个路组])@(?:接口)?$/;
+      const after = /^@(?:接口)?(?:的)?(?:最多|最大)?(?:支持|有|是|一共有|总共有|能用)?(?:多少[个路组]?(?:通道)?|几[个路组](?:通道)?|(?:数量|组数|路数|个数)(?:是多少)?)$/;
       return before.test(request) || after.test(request) ? subjects[0] : '';
+    }
+    /** @param {string} query */
+    function countSubjects(query) {
+      const one = countSubject(query);
+      if (one) return [one];
+      const text = peripheral(query).replace(/\s+/g, '');
+      const list = /^(?:请问)?((?:uart|gpio|spi|iic|pwm)(?:(?:和|与|、|,)(?:uart|gpio|spi|iic|pwm))+)(?:分别|各)(.+)$/.exec(text);
+      if (!list || !countSubject('uart' + list[2])) return [];
+      return [...new Set(list[1].split(/和|与|、|,/))];
     }
     /** @param {import('./knowledge-contracts').SearchRecord} record @param {string} subject */
     function countRow(record, subject) {
@@ -109,6 +118,117 @@
       validate(record);
       return matches[0];
     }
+    /** @param {string} query */
+    function question(query) {
+      const text = peripheral(query);
+      if (sdk.queryConstraints(query).requiresLexical) return null;
+      const symbol = text.match(/\bcm_[a-z0-9_]+\b/g);
+      if (symbol?.length === 1) {
+        const rest = text.replace(symbol[0], '').replace(/[\s()?。]/g, '').replace(/^(?:请问)?(?:函数|接口)?(?:的)?/, '');
+        const kind = /^(?:返回值|返回码|返回什么)(?:是什么|有哪些|说明)?$/.test(rest) ? 'return' :
+          /^(?:参数|入参|形参)(?:是什么|有哪些|说明)?$/.test(rest) ? 'param' :
+          /^(?:怎么用|如何使用|怎么调用|如何调用|用法|使用示例|示例)$/.test(rest) ? 'example' : '';
+        if (kind) return { kind, subject: symbol[0] };
+      }
+      const devices = text.match(/\b(?:uart|spi|gpio|iic|pwm|mqtts?)\b/g);
+      if (devices?.length !== 1 || symbol) return null;
+      const subject = devices[0];
+      if (/^mqtt/.test(subject)) {
+        if (!/重连/.test(text)) return null;
+        return { subject, kind: /不|没有|禁用|禁止|关闭|停止|取消/.test(text) ? 'disable' : 'reconnect' };
+      }
+      if (/同时|并用|并行使用/.test(text) && /流控|流量控制|波特率/.test(text)) return { subject, kind: 'compound' };
+      if (/同时|并用|并行使用/.test(text)) return { subject, kind: 'simultaneous' };
+      if (/流控|流量控制|\brts\b|\bcts\b/.test(text)) return { subject, kind: 'flow' };
+      if (/波特率/.test(text)) return { subject, kind: 'baud' };
+      return null;
+    }
+    /** @param {string} text @param {number} offset */
+    function around(text, offset) {
+      const start = Math.max(0, offset - 45), end = offset + 155;
+      return (start ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
+    }
+    /** @typedef {{score:number,reason:string,excerpt:string,focus:string,referenceOnly:boolean}} Passage */
+    /** @param {string} text @param {string} subject @param {string} kind @param {boolean} code @returns {Passage|null} */
+    function apiPassage(text, subject, kind, code) {
+      const name = new RegExp('\\b' + subject + '\\b', 'i');
+      const first = name.exec(text);
+      if (!first) return null;
+      const reference = { score: 1, reason: '函数名匹配', excerpt: around(text, first.index), focus: first[0], referenceOnly: true };
+      if (!code) return reference;
+      // A Doxygen comment belongs only to the immediately following typed prototype.
+      // Never search for @return across multiple declarations in the same code block.
+      const prototype = new RegExp('^\\s*((?:[a-z_]\\w*[\\s*]+)+' + subject + '\\s*\\([^;{}]*\\)\\s*;)', 'i');
+      let declaration = null;
+      for (const comment of text.matchAll(/\/\*[\s\S]*?\*\//g)) {
+        const sig = prototype.exec(text.slice(comment.index + comment[0].length));
+        if (!sig) continue;
+        const doc = comment[0].slice(2, -2).replace(/^\s*\*\s?/gm, '').trim();
+        const tag = kind === 'return' ? /@(?:returns?|retval)\b[^@]+/gi : /@param\b[^@]+/gi;
+        const fields = kind === 'example' ? [] : (doc.match(tag) || []).map(field => field.trim());
+        declaration = { score: fields.length ? 5 : 2, reason: fields.length ?
+          (kind === 'return' ? '函数返回值' : '函数参数') : '函数声明',
+          excerpt: [sig[1], ...fields].join('\n'), focus: sig[1].split('\n')[0].trim(), referenceOnly: !fields.length };
+        if (fields.length) return declaration;
+      }
+      if (kind === 'example') {
+        const call = new RegExp('(?:^|[=;{}(,]|\\breturn)\\s*(' + subject + '\\s*\\()', 'im');
+        const unquoted = text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"/g, part => ' '.repeat(part.length));
+        const match = call.exec(unquoted);
+        if (match) {
+          const start = match.index + match[0].length - match[1].length;
+          return { score: 5, reason: '函数调用示例', excerpt: around(text, start),
+            focus: text.slice(start).split('\n')[0].slice(0, 100), referenceOnly: false };
+        }
+      }
+      return declaration || reference;
+    }
+    /** @param {string} text @param {string} context @param {string} subject @param {string} kind @returns {Passage|null} */
+    function conditionPassage(text, context, subject, kind) {
+      if (kind === 'compound') return null;
+      const entity = new RegExp('\\b' + subject + '\\b', 'i');
+      const pattern = kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
+        kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
+      let nearby = null;
+      for (const line of text.split(/[。\n]/)) {
+        const match = pattern.exec(line);
+        if (!match || !entity.test(peripheral(context + ' ' + line))) continue;
+        const other = peripheral(line).match(/\b(?:uart|spi|gpio|iic|pwm|mqtts?)\b/g) || [];
+        if (other.some(name => name !== subject)) continue;
+        const off = /(?:不|禁用|禁止|关闭|停止|取消)(?:自动)?重连|重连(?:功能)?(?:关闭|禁用)/.test(line);
+        const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
+        const direct = kind === 'disable' ? off && !uncertain :
+          kind === 'reconnect' ? !off && !uncertain && /自动重连|开启重连|启用重连/.test(line) :
+          kind === 'flow' ? /流控|流量控制/.test(line) : true;
+        const hit = { score: direct ? 5 : 2, reason: '条件相关原文', excerpt: around(text, text.indexOf(line) + match.index),
+          focus: line.trim().length <= 120 ? line.trim() : match[0], referenceOnly: !direct };
+        if (direct) return hit;
+        if (!nearby) nearby = hit;
+      }
+      return nearby;
+    }
+    /** @param {import('./knowledge-contracts').SearchRecord} record @param {import('./knowledge-structure').StructureUnit} unit */
+    function location(record, unit) {
+      return { kind: unit.kind, unitId: unit.id, sourceAnchor: unit.sourceAnchor, sourcePath: record.sourcePath || '',
+        section: unit.section, noteIds: unit.notes.map(note => note.id) };
+    }
+    /** @param {import('./knowledge-contracts').SearchRecord} record @param {{kind:string,subject:string}} request */
+    function passage(record, { kind, subject }) {
+      const api = subject.startsWith('cm_');
+      if (api && !record.text.toLowerCase().includes(subject)) return null;
+      let best = null;
+      for (const unit of record.structure?.units || [null]) {
+        const text = unit?.text || (unit ? '' : record.text);
+        const context = [record.title, ...(unit?.section || []), ...(unit?.context || [])].join(' ');
+        const hit = api ? apiPassage(text, subject, kind, unit?.kind === 'code') :
+          conditionPassage(text, context, subject, kind);
+        if (!hit || (best && hit.score <= best.score)) continue;
+        best = { ...hit, chunk: unit ? location(record, unit) : undefined,
+          excerpt: [hit.excerpt, ...(unit?.notes || []).map(note => '注脚：' + note.text)].join('\n') };
+      }
+      if (best?.chunk) validate(record);
+      return best;
+    }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index
      * @param {string} query @param {string} [manualId] @param {number} [limit] @param {{mode?:string,module?:string}} [filters] */
     function search(records, index, query, manualId = '', limit = 40, filters = {}) {
@@ -116,20 +236,43 @@
       const hits = api.search(query, scope).map(hit => ({
         position: Number(hit.record.id), score: hit.score, complete: true, reason: hit.reason, matchedTerms: hit.matchedTerms
       }));
-      const subject = countSubject(query);
-      if (!subject || limit <= 0) return hits;
+      const request = question(query);
+      if (request && limit > 0) {
+        const references = new Map(hits.map(hit => [hit.position, hit]));
+        const candidates = [];
+        for (const position of api.scopedPositions(scope)) {
+          const record = records[position];
+          const found = passage(record, request);
+          const fallback = references.get(position);
+          if (!found && (!fallback || request.subject.startsWith('cm_'))) continue;
+          const referenceOnly = !found || found.referenceOnly;
+          candidates.push({ position, complete: !referenceOnly, matchedTerms: found ? [request.subject] : fallback?.matchedTerms || [],
+            ...found, score: (found?.score || 0) * 1000 + Math.min(999, fallback?.score || 0),
+            referenceOnly, reason: found && !referenceOnly ? found.reason : '未找到明确说明 · 仅供参考' });
+        }
+        const keys = new Set();
+        return candidates.sort((a, b) => b.score - a.score).filter(hit => {
+          const key = records[hit.position].sharedKey || hit.position;
+          if (keys.has(key)) return false;
+          keys.add(key); return true;
+        }).slice(0, limit);
+      }
+      const subjects = countSubjects(query);
+      if (!subjects.length || limit <= 0) return hits;
       const evidence = [];
       const seen = new Set();
       for (const position of api.scopedPositions(scope)) {
         const record = records[position], key = record.sharedKey || position;
         if (seen.has(key)) continue;
-        const unit = countRow(record, subject);
-        if (!unit) continue;
-        seen.add(key);
-        evidence.push({ position, score: 6000, complete: true, reason: '外设数量表格行匹配',
-          matchedTerms: [subject], excerpt: [unit.text, ...unit.notes.map(note => '注脚：' + note.text)].join('\n'),
-          chunk: { kind: unit.kind, unitId: unit.id, sourceAnchor: unit.sourceAnchor, sourcePath: record.sourcePath || '',
-            section: unit.section, noteIds: unit.notes.map(note => note.id) } });
+        for (const subject of subjects) {
+          const unit = countRow(record, subject);
+          if (!unit) continue;
+          seen.add(key);
+          evidence.push({ position, score: 6000, complete: true, reason: '外设数量表格行匹配',
+            matchedTerms: [subject], focus: unit.text.split('\n')[0].split(/[:：]/).pop()?.trim(),
+            excerpt: [unit.text, ...unit.notes.map(note => '注脚：' + note.text)].join('\n'),
+            chunk: location(record, unit) });
+        }
         if (evidence.length >= limit) break;
       }
       return [...evidence, ...hits.filter(hit => !seen.has(records[hit.position].sharedKey || hit.position))].slice(0, limit);
@@ -145,7 +288,7 @@
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index */
     function prepare(records, index) { engine(records, index); }
-    return { scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
+    return { question, scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
   }
   function runtimeSource() {
     const { SCHEMA, fingerprint, prose, validate } = blocks();
@@ -155,3 +298,4 @@
   const api = { createSearchEngine, runtimeSource };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
+
