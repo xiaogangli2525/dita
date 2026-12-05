@@ -3,8 +3,9 @@
 (function (root) {
   const retrieval = typeof module !== 'undefined' ? require('./knowledge-retrieval') : root.DitaKnowledgeRetrieval;
   const defaultProfile = typeof module !== 'undefined' ? require('./knowledge-search-profile') : root.DitaKnowledgeSearchProfile;
+  function blocks() { return typeof module !== 'undefined' ? require('./knowledge-structure') : root.DitaKnowledgeStructure; }
   /** @param {ReturnType<typeof retrieval.createSdkSearch>} [sdk] */
-  function createSearchEngine(sdk = retrieval.createSdkSearch(), profile = defaultProfile) {
+  function createSearchEngine(sdk = retrieval.createSdkSearch(), profile = defaultProfile, validate = (/** @type {import('./knowledge-contracts').SearchRecord} */ record) => blocks().validate(record)) {
     const options = profile;
     const aliasRules = profile.aliasRules.map(rule => ({ ...rule, expression: new RegExp(rule.pattern, rule.flags || '') }));
     /** @type {WeakMap<object, {records: readonly import('./knowledge-contracts').SearchRecord[], api: import('./knowledge-retrieval').SdkEngine}>} */
@@ -18,6 +19,9 @@
       const raw = sdk.normalize(query);
       if (!raw) return [];
       const terms = new Set([raw]);
+      const subject = countSubject(query);
+      if (subject) terms.add(subject);
+      if (subject === 'iic') terms.add('i2c');
       for (const [alias, term] of Object.entries(profile.technicalAliases)) {
         if (raw.includes(alias) || raw === term) { terms.add(term); terms.add(alias); }
       }
@@ -61,12 +65,60 @@
       if (!value || value.records !== records) { value = { records, api: sdk.create(rows(records), { ...options, compiled: index.compiled }) }; cached.set(index, value); }
       return value.api;
     }
+    // Recognize only a single peripheral and a count request. Extra qualifiers
+    // (simultaneous use, baud rate, etc.) must keep the original search semantics.
+    /** @param {string} value */
+    function peripheral(value) {
+      return sdk.normalizeTechnicalTerms(value, profile.technicalAliases).replace(/\bi2c\b/g, 'iic').trim();
+    }
+    /** @param {string} query */
+    function countSubject(query) {
+      const text = peripheral(query).replace(/\s+/g, '').replace(/[?。]+$/, '');
+      const subjects = text.match(/uart|gpio|spi|iic|pwm/g);
+      if (subjects?.length !== 1) return '';
+      const request = text.replace(/^(?:请问)?(?:模组|模块)?/, '').replace(subjects[0], '@');
+      const before = /^(?:最多|最大)?(?:支持|有)?(?:最多)?(?:多少[个路组]?|几[个路组])@(?:接口)?$/;
+      const after = /^@(?:接口)?(?:的)?(?:最多|最大)?(?:支持|有|是)?(?:多少[个路组]?|几[个路组]|(?:数量|组数|路数|个数)(?:是多少)?)$/;
+      return before.test(request) || after.test(request) ? subjects[0] : '';
+    }
+    /** @param {import('./knowledge-contracts').SearchRecord} record @param {string} subject */
+    function countRow(record, subject) {
+      const matches = record.structure?.units.filter(unit => {
+        if (unit.kind !== 'table-row') return false;
+        const fields = unit.text.split('\n');
+        const name = /^(?:类型|外设|接口|名称|资源|接口类型|外设类型)[:：]\s*(.+)$/.exec(fields[0]);
+        return name && peripheral(name[1]) === subject &&
+          fields.some(field => /^(?:最大)?(?:组数|数量|路数|个数)[:：]\s*\d+\s*[组个路]?$/.test(field));
+      });
+      // Never attribute a number from a sibling row or pick between ambiguous variants.
+      if (matches?.length !== 1) return null;
+      validate(record);
+      return matches[0];
+    }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index
      * @param {string} query @param {string} [manualId] @param {number} [limit] @param {{mode?:string,module?:string}} [filters] */
     function search(records, index, query, manualId = '', limit = 40, filters = {}) {
-      const hits = engine(records, index).search(query, { ...filters, manualId, limit });
-      return hits.map(hit => ({ position: Number(hit.record.id), score: hit.score, complete: true, reason: hit.reason, matchedTerms: hit.matchedTerms }))
-        .filter(hit => !manualId || records[hit.position]?.manualId === manualId).slice(0, Math.max(0, limit));
+      const api = engine(records, index), scope = { ...filters, manualId, limit };
+      const hits = api.search(query, scope).map(hit => ({
+        position: Number(hit.record.id), score: hit.score, complete: true, reason: hit.reason, matchedTerms: hit.matchedTerms
+      }));
+      const subject = countSubject(query);
+      if (!subject || limit <= 0) return hits;
+      const evidence = [];
+      const seen = new Set();
+      for (const position of api.scopedPositions(scope)) {
+        const record = records[position], key = record.sharedKey || position;
+        if (seen.has(key)) continue;
+        const unit = countRow(record, subject);
+        if (!unit) continue;
+        seen.add(key);
+        evidence.push({ position, score: 6000, complete: true, reason: '外设数量表格行匹配',
+          matchedTerms: [subject], excerpt: [unit.text, ...unit.notes.map(note => '注脚：' + note.text)].join('\n'),
+          chunk: { kind: unit.kind, unitId: unit.id, sourceAnchor: unit.sourceAnchor, sourcePath: record.sourcePath || '',
+            section: unit.section, noteIds: unit.notes.map(note => note.id) } });
+        if (evidence.length >= limit) break;
+      }
+      return [...evidence, ...hits.filter(hit => !seen.has(records[hit.position].sharedKey || hit.position))].slice(0, limit);
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index @param {string} query @param {{manualId?:string,mode?:string,module?:string}} [filters] */
     function suggest(records, index, query, filters = {}) { return engine(records, index).suggest(query, 6, filters); }
@@ -81,7 +133,11 @@
     function prepare(records, index) { engine(records, index); }
     return { tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
   }
-  function runtimeSource() { return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ')'; }
+  function runtimeSource() {
+    const { SCHEMA, fingerprint, prose, validate } = blocks();
+    const validator = `(() => { const SCHEMA = ${SCHEMA}, fingerprint = ${fingerprint}, prose = ${prose}; return ${validate}; })()`;
+    return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
+  }
   const api = { createSearchEngine, runtimeSource };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);

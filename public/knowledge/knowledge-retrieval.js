@@ -450,7 +450,10 @@
         return found.slice(0, limit).map(function (item) { return item.display; });
       }
   
-      return { search: search, suggest: suggest, count: entries.length, indexStatus: restored ? "restored" : "built" };
+      function scopedPositions(settings) {
+        return entries.filter(function (entry) { return accepts(entry, settings); }).map(function (entry) { return entry.index; });
+      }
+      return { search: search, suggest: suggest, scopedPositions: scopedPositions, count: entries.length, indexStatus: restored ? "restored" : "built" };
     }
     return { create: create, compile: compile, normalize: normalize, normalizeTechnicalTerms: normalizeTechnicalTerms,
       queryConstraints: queryConstraints, version: "1.2.2" };

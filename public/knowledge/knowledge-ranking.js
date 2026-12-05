@@ -43,6 +43,10 @@
       for (const [rank, hit] of eligibleLexical.entries()) {
         if (!positions.has(hit.position)) combined.push({ ...hit, score: 1 / (60 + rank + 1) });
       }
+      // Preserve verified lexical rows even if a different chunk won the vector
+      // comparison for that chapter. Keep other hybrid candidates available.
+      const rows = eligibleLexical.filter(hit => hit.chunk?.kind === 'table-row');
+      if (rows.length) return distinct([...rows, ...combined.sort((a, b) => b.score - a.score)]).slice(0, limit);
       // Strong exact titles and explicit aliases retain lexical precedence.
       const first = eligibleLexical[0], next = eligibleLexical[1];
       const clearLexical = first && first.reason === '章节关键词匹配' && first.matchedTerms.length >= 3 &&

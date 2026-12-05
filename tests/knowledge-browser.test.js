@@ -132,6 +132,18 @@ test('selected symbols and search evidence stay marked in the original chapter o
   await page.locator('#second mark.kb-hit').waitFor();
   assert.equal(await nearest.getAttribute('id'), 'second');
   assert.equal(await page.locator('#kbArticle').innerText().then(text => text.includes('cm_port_reader')), true);
+  // Switch to a static page with real structured evidence, without the semantic service.
+  manual.entries[1] = require('./fixtures/kb-count-entry.json');
+  book.index = createSearchEngine().build(manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title })));
+  await page.route('http://reader.test/offline', route => route.fulfill({ contentType: 'text/html', body: renderPage(book) }));
+  await page.goto('http://reader.test/offline');
+  await search.fill('支持多少串口'); await search.press('Enter');
+  const rowHit = page.locator('#kbResultList button').first();
+  await rowHit.waitFor();
+  assert.match(await rowHit.innerText(), /含日志专用口/);
+  await rowHit.click();
+  await page.locator('#uart.kb-hit-context').waitFor();
+  assert.equal((await page.locator('#uart mark.kb-hit').allTextContents()).join(''), 'UART');
 });
 const hash = value => createHash('sha256').update(value).digest('hex');
 test('real HTTP knowledge delivery works across repositories and from a moved offline folder', async t => {

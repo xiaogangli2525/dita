@@ -21,7 +21,7 @@ const operations = {
     globalThis.lexicalIndex ||= engine.build(globalThis.records);
     const records = globalThis.records;
     return engine.search(records, globalThis.lexicalIndex, query, options.manualId, 50, options).map(hit => ({
-      ...hit, excerpt: engine.excerpt(records[hit.position].text, query)
+      ...hit, excerpt: hit.excerpt || engine.excerpt(records[hit.position].text, query)
     }));
   },
   rank: (chunks, scores, query, lexical, options) =>
