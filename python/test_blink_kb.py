@@ -161,8 +161,11 @@ serve(Path(os.environ["BLINK_TEST_KB"]))
         fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/kb-count-entry.json"
         book["manuals"][0]["entries"].append(json.loads(fixture.read_text(encoding="utf-8")))
         self.path = self.path.with_suffix(".json")
+        book["model"] = "MR380R"
         self.path.write_text(json.dumps(book), encoding="utf-8")
-        hit = self.command("支持多少串口", "--search", "lexical")["results"][0]
+        with self.assertRaisesRegex(ValueError, "MR380R.*ML307G"):
+            self.command("ML307G支持多少串口", "--search", "semantic")
+        hit = self.command("MR380R支持多少串口", "--search", "lexical")["results"][0]
         self.assertEqual(hit["chunk"]["blockId"], "b-UART")
         self.assertIn("含日志专用口", hit["excerpt"])
         data = self.command("--get", hit["id"], "--block", hit["chunk"]["blockId"])
