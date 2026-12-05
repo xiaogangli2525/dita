@@ -134,6 +134,13 @@ test('selected symbols and search evidence stay marked in the original chapter o
   assert.equal(await page.locator('#kbArticle').innerText().then(text => text.includes('cm_port_reader')), true);
   // Switch to a static page with real structured evidence, without the semantic service.
   book.model = 'MR380R';
+  const blocks = require('../public/knowledge/knowledge-structure');
+  const code = '/** @return OTHER */\nint cm_open_ex();\n/** @return READY */\nint cm_open();';
+  const data = { kind: 'code', section: [], context: [], text: code, notes: [] };
+  const unit = { ...data, id: 'b-prototypes', sourceAnchor: 'defs', fingerprint: blocks.fingerprint(data) };
+  manual.entries.push({ title: 'API', anchor: 'api', text: code, structure: blocks.seal('API', code, [unit]) });
+  manual.toc.push({ title: 'API', anchor: 'api' });
+  manual.body += '<h2 id="api">API</h2><pre id="defs">' + code + '</pre>';
   manual.entries[1] = require('./fixtures/kb-count-entry.json');
   book.index = createSearchEngine().build(manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title })));
   await page.route('http://reader.test/offline', route => route.fulfill({ contentType: 'text/html', body: renderPage(book) }));
@@ -148,6 +155,13 @@ test('selected symbols and search evidence stay marked in the original chapter o
   await rowHit.click();
   await page.locator('#uart.kb-hit-context').waitFor();
   assert.equal((await page.locator('#uart mark.kb-hit').allTextContents()).join(''), 'UART');
+  await search.fill('cm_open 返回值'); await search.press('Enter');
+  await rowHit.waitFor();
+  assert.match(await rowHit.innerText(), /READY/);
+  assert.doesNotMatch(await rowHit.innerText(), /OTHER/);
+  await rowHit.click();
+  await page.locator('#defs mark.kb-hit').first().waitFor();
+  assert.equal((await page.locator('#defs mark.kb-hit').allTextContents()).join(''), 'int cm_open();');
 });
 const hash = value => createHash('sha256').update(value).digest('hex');
 test('real HTTP knowledge delivery works across repositories and from a moved offline folder', async t => {

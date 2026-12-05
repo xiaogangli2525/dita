@@ -156,6 +156,17 @@ serve(Path(os.environ["BLINK_TEST_KB"]))
                     reading = run(get_args([*args, "--get", result["results"][0]["id"], "--block", block]))
                     self.assertEqual(reading["block"]["id"], block)
 
+    def test_reference_only_is_machine_readable(self):
+        book = read_book(self.path)
+        entry = book["manuals"][0]["entries"][0]
+        entry["text"] = "这里只提到 cm_port_read，没有返回值说明。"
+        self.path = self.path.with_suffix(".json")
+        self.path.write_text(json.dumps(book), encoding="utf-8")
+        hit = self.command("cm_port_read 返回值", "--search", "lexical")["results"][0]
+        self.assertEqual(hit["evidence"], "reference-only")
+        self.assertIn("cm_port_read", hit["excerpt"])
+        self.assertIn("仅供参考", hit["reason"])
+
     def test_lexical_count_row_round_trip(self):
         book = read_book(self.path)
         fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/kb-count-entry.json"

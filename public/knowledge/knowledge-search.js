@@ -130,8 +130,13 @@
           /^(?:怎么用|如何使用|怎么调用|如何调用|用法|使用示例|示例)$/.test(rest) ? 'example' : '';
         if (kind) return { kind, subject: symbol[0] };
       }
-      const devices = text.match(/\b(?:uart|spi|gpio|iic|pwm|mqtts?)\b/g);
-      if (devices?.length !== 1 || symbol) return null;
+      if (/\bhttps\b/.test(text) && /认证/.test(text) && /型号|哪些模组/.test(text)) {
+        // One SDK cannot establish a cross-model compatibility matrix.
+        return { subject: 'https', kind: 'compound' };
+      }
+      const devices = text.match(/\b(?:(?:uart|spi|gpio|iic|pwm)\d*|mqtts?)\b/g);
+      if (!devices || symbol) return null;
+      if (devices.length > 1) return /同时|并用|流控|波特率/.test(text) ? { subject: devices[0], kind: 'compound' } : null;
       const subject = devices[0];
       if (/^mqtt/.test(subject)) {
         if (!/重连/.test(text)) return null;
@@ -139,6 +144,8 @@
       }
       if (/同时|并用|并行使用/.test(text) && /流控|流量控制|波特率/.test(text)) return { subject, kind: 'compound' };
       if (/同时|并用|并行使用/.test(text)) return { subject, kind: 'simultaneous' };
+      if (/硬件流控/.test(text)) return { subject, kind: 'hardwareFlow' };
+      if (/软件流控/.test(text)) return { subject, kind: 'softwareFlow' };
       if (/流控|流量控制|\brts\b|\bcts\b/.test(text)) return { subject, kind: 'flow' };
       if (/波特率/.test(text)) return { subject, kind: 'baud' };
       return null;
@@ -185,9 +192,8 @@
     }
     /** @param {string} text @param {string} context @param {string} subject @param {string} kind @returns {Passage|null} */
     function conditionPassage(text, context, subject, kind) {
-      if (kind === 'compound') return null;
       const entity = new RegExp('\\b' + subject + '\\b', 'i');
-      const pattern = kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
+      const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
       let nearby = null;
       for (const line of text.split(/[。\n]/)) {
@@ -214,6 +220,7 @@
     }
     /** @param {import('./knowledge-contracts').SearchRecord} record @param {{kind:string,subject:string}} request */
     function passage(record, { kind, subject }) {
+      if (kind === 'compound') return null;
       const api = subject.startsWith('cm_');
       if (api && !record.text.toLowerCase().includes(subject)) return null;
       let best = null;
@@ -268,7 +275,7 @@
           const unit = countRow(record, subject);
           if (!unit) continue;
           seen.add(key);
-          evidence.push({ position, score: 6000, complete: true, reason: '外设数量表格行匹配',
+          evidence.push({ position, score: 6000, complete: true, reason: /能用/.test(query) ? '规格数量 · 实际可用数量需另行核实' : '外设数量表格行匹配',
             matchedTerms: [subject], focus: unit.text.split('\n')[0].split(/[:：]/).pop()?.trim(),
             excerpt: [unit.text, ...unit.notes.map(note => '注脚：' + note.text)].join('\n'),
             chunk: location(record, unit) });

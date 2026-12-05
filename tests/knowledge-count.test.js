@@ -100,7 +100,7 @@ test('API evidence is tied to the exact prototype, not an adjacent function or c
 test('conditions require evidence and reconnect polarity affects ordering', () => {
   const rows = [...records, codeRecord('MQTT', '开启自动重连', 'on'), codeRecord('MQTT', '关闭自动重连', 'off')];
   const engine = search.createSearchEngine(), index = engine.build(rows);
-  for (const q of ['UART是否支持流控', '哪些串口可同时使用']) {
+  for (const q of ['UART是否支持流控', '哪些串口可同时使用', 'UART和SPI能同时使用吗']) {
     assert.ok(engine.search(rows, index, q).every(h => h.referenceOnly));
   }
   for (const [q, id] of [['MQTT自动重连', 'on'], ['MQTT不自动重连', 'off']]) {
