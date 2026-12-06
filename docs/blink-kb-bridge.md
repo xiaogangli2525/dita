@@ -61,3 +61,16 @@ def run_kb(python_exe, launcher, project_root, config_file, blink_entry, kb_args
 在仓库根目录配置 Python 检索依赖后运行 `python -m unittest discover -s python -p test_blink_kb.py`。使用子进程测试时，需将仓库的 `python` 目录加入 `PYTHONPATH`。真实向量和网页查询测试还需设置 `BLINK_TEST_KB`、`BLINK_TEST_QUERY`、`BLINK_TEST_TITLE` 和 `BLINK_MODELS`。
 
 SDK 联调须另行验证切换工程、搜索及复制读取命令、网页阅读、错型号拒绝、缺模型回退，以及未安装知识库时构建照常执行。
+
+### 对已接入的 SDK 运行验收检查
+
+仅对可信工程运行。使用能启动该工程的 Python，在 DITA 仓库根目录执行以下命令。检查脚本只用 Python 标准库。被测工程还须能运行知识库关键词检索。
+
+```powershell
+python -X utf8 python/check_blink_sdk.py "D:\SDK\MR380R" --model MR380R --sdk-version v1 --expect "最大组数：4" --expect "引脚复用" --expect "专用"
+python -X utf8 python/check_blink_sdk.py "D:\SDK\MR380R" --other-root "D:\SDK\ML307G" --query "cm_modem_call返回值" --expect cm_modem_call --expect "@return"
+```
+
+脚本在临时目录调用首个工程的 `blink-cli.py`，只运行 `kb`。它检查默认文档、JSON 格式、首条结果、结构块与锚点、原文回读，以及临时覆盖文档时的型号和版本校验。用可重复的 `--expect` 同时核对摘要和原文。测试文档只写入临时目录，脚本不修改 SDK 配置，不执行结果中的命令字符串。
+
+`--other-root` 检查另一工程的型号或版本切换。未提供时标记 SKIP。退出码 0 表示已执行的检查通过，1 表示验收失败，2 表示参数错误。SKIP 不计为通过。正式 Windows 包装器的 PowerShell 回读、网页、向量检索和未安装知识库时的真实编译需另行验收。

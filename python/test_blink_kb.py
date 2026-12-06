@@ -187,6 +187,15 @@ class OfflineKB(unittest.TestCase):
         wrong = invoke(switched + " --info --json --kb " + quote(first / "knowledge.json"))
         self.assertEqual(wrong.returncode, 3)
         self.assertEqual(wrong.stdout, "")
+        checker = Path(__file__).with_name("check_blink_sdk.py").resolve()
+        check = [sys.executable, "-X", "utf8", str(checker), str(first), "--model", "MR380R",
+                 "--sdk-version", "v1", "--other-root", str(second), "--expect", "最大组数：4", "--expect", "日志专用口"]
+        good = subprocess.run(check, capture_output=True, encoding="utf-8", timeout=90)
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertIn("PASS -C", good.stdout)
+        bad = subprocess.run([*check, "--expect", "缺少此内容"], capture_output=True, encoding="utf-8", timeout=90)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("缺少预期内容", bad.stderr)
         book["sdkVersion"] = "wrong"
         (second / "knowledge.json").write_text(json.dumps(book), encoding="utf-8")
         self.assertEqual(invoke(switched + " --get 'm#second'").returncode, 3)
