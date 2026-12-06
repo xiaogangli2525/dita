@@ -191,6 +191,24 @@ class OfflineKB(unittest.TestCase):
         (second / "knowledge.json").write_text(json.dumps(book), encoding="utf-8")
         self.assertEqual(invoke(switched + " --get 'm#second'").returncode, 3)
 
+    def test_reader_log_retries_only_transient_windows_sharing_violations(self):
+        from unittest.mock import Mock, patch
+        from kb_setup import release_reader_log
+
+        log = Mock()
+        log.name = "reader.log"
+        busy = OSError("busy")
+        busy.winerror = 32
+        with patch.object(Path, "unlink", side_effect=[busy, None]) as unlink, patch("kb_setup.time.sleep") as pause:
+            release_reader_log(log)
+            log.close.assert_called_once()
+            self.assertEqual(unlink.call_count, 2)
+            pause.assert_called_once()
+        for error in (PermissionError("denied"), busy):
+            with patch.object(Path, "unlink", side_effect=error), patch("kb_setup.time.monotonic", side_effect=[0, 6]):
+                with self.assertRaises(OSError):
+                    release_reader_log(log)
+
     def test_optional_model_fallback_is_selective(self):
         from unittest.mock import Mock
         from blink_kb.search import Search, VectorUnavailable
