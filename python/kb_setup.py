@@ -104,6 +104,22 @@ def install_model(root, destination):
             os.replace(temp, target(name))
 
 
+def release_reader_log(log):
+    # A Windows venv launcher can exit before the child releases its inherited
+    # handle. Retry only a sharing violation, before TemporaryDirectory cleanup.
+    log.close()
+    path = Path(log.name)
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) != 32 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def probe_reader(root, docs, query, expected):
     # Start exactly the reader shipped in the package and never use a system HTTP proxy for loopback.
     http = build_opener(ProxyHandler({}))
@@ -139,6 +155,7 @@ def probe_reader(root, docs, query, expected):
             if process.poll() is None:
                 process.terminate()
             process.wait(timeout=10)
+            release_reader_log(log)
 
 
 def check(root, dest):

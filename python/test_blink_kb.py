@@ -128,6 +128,87 @@ class OfflineKB(unittest.TestCase):
             self.assertEqual(result.returncode, 3, result.stderr)
             self.assertEqual(result.stdout, "")
 
+    @unittest.skipUnless(sys.platform == "win32" and os.environ.get("BLINK_TEST_KB"),
+                         "requires Windows and the portable KB fixture")
+    def test_powershell_sdk_switch_and_copy_read_command(self):
+        import base64
+        import shutil
+
+        client = Path(os.environ["BLINK_TEST_KB"]).resolve().parent
+        if not (client / "launch-kb.py").is_file():
+            self.skipTest("fixture is not a portable bundle")
+        fixtures = Path(__file__).resolve().parents[1] / "tests/fixtures"
+        first = self.path.parent.resolve() / "SDK A"
+        second = self.path.parent.resolve() / "中文 SDK 'B'"
+        shutil.copytree(fixtures / "blink-project", first)
+        second.mkdir()
+        # Use the shipped client and native dependencies without copying models.
+        target = first / "blink-kb"
+        target.mkdir()
+        shutil.copy2(client / "launch-kb.py", target)
+        for name in ("blink_kb", "_vendor"):
+            shutil.copytree(client / name, target / name)
+        entry = json.loads((fixtures / "kb-count-entry.json").read_text(encoding="utf-8"))
+        for root, model, version in [(first, "MR380R", "v1"), (second, "ML307G", "v2")]:
+            book = dict(schema=1, title="SDK", model=model, sdkVersion=version,
+                        manuals=[dict(id="m", title="手册", entries=[entry])])
+            (root / "knowledge.json").write_text(json.dumps(book), encoding="utf-8")
+            kb = dict(path="knowledge.json", model=model, sdkVersion=version)
+            (root / "blink-cli.json").write_text(json.dumps(dict(schema=1, operations=dict(kb=kb))), encoding="utf-8")
+
+        def invoke(command):
+            script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n" + command + "\nexit $LASTEXITCODE"
+            encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+            return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+                                  cwd=first, env=dict(os.environ, BLINK_PYTHON=sys.executable),
+                                  capture_output=True, encoding="utf-8", timeout=40)
+
+        def quote(value):
+            return "'" + str(value).replace("'", "''") + "'"
+
+        command = ".\\blink-cli.bat"
+        info = invoke(command + " kb --info --json")
+        self.assertEqual(info.returncode, 0, info.stderr)
+        self.assertEqual(json.loads(info.stdout)["model"], "MR380R")
+        switched = command + " -C " + quote(second) + " kb"
+        result = invoke(switched + " 'ML307G支持多少串口' --search lexical --limit 1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        read = result.stdout.split("读取：", 1)[1].strip()
+        # Only execute the exact command independently assembled from trusted fixture literals.
+        expected = ("& " + quote(first / "blink-cli.bat") + " -C " + quote(second) +
+                    " --config " + quote(second / "blink-cli.json") + " kb --kb " +
+                    quote(second / "knowledge.json") + " --get 'm#second' --block 'b-UART'")
+        self.assertEqual(read, expected)
+        result = invoke(read + " --json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["knowledgeBase"]["model"], "ML307G")
+        self.assertIn("含日志专用口", data["text"])
+        wrong = invoke(switched + " --info --json --kb " + quote(first / "knowledge.json"))
+        self.assertEqual(wrong.returncode, 3)
+        self.assertEqual(wrong.stdout, "")
+        book["sdkVersion"] = "wrong"
+        (second / "knowledge.json").write_text(json.dumps(book), encoding="utf-8")
+        self.assertEqual(invoke(switched + " --get 'm#second'").returncode, 3)
+
+    def test_reader_log_retries_only_transient_windows_sharing_violations(self):
+        from unittest.mock import Mock, patch
+        from kb_setup import release_reader_log
+
+        log = Mock()
+        log.name = "reader.log"
+        busy = OSError("busy")
+        busy.winerror = 32
+        with patch.object(Path, "unlink", side_effect=[busy, None]) as unlink, patch("kb_setup.time.sleep") as pause:
+            release_reader_log(log)
+            log.close.assert_called_once()
+            self.assertEqual(unlink.call_count, 2)
+            pause.assert_called_once()
+        for error in (PermissionError("denied"), busy):
+            with patch.object(Path, "unlink", side_effect=error), patch("kb_setup.time.monotonic", side_effect=[0, 6]):
+                with self.assertRaises(OSError):
+                    release_reader_log(log)
+
     def test_optional_model_fallback_is_selective(self):
         from unittest.mock import Mock
         from blink_kb.search import Search, VectorUnavailable
