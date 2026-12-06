@@ -26,7 +26,7 @@ def parse_html(data):
     return json.JSONDecoder().raw_decode(data[marker + 3:])[0]
 
 
-def read_book(path):
+def read_book(path, *, expected=None):
     if path.is_dir():
         path = next((path / name for name in MEMBERS if (path / name).is_file()), path)
     if not path.is_file():
@@ -44,8 +44,11 @@ def read_book(path):
             name = next((item for item in MEMBERS if item in entries), None)
             if not name:
                 raise ValueError("ZIP 中缺少 docs/knowledge.json 或 docs/index.html")
-            with archive.open(entries[name]) as stream:
-                data = limited_read(stream, MAX_DATA)
+            try:
+                with archive.open(entries[name]) as stream:
+                    data = limited_read(stream, MAX_DATA)
+            except RuntimeError as error:
+                raise ValueError(f"无法读取知识库 ZIP：{error}") from error
     else:
         name = path.name
         with path.open("rb") as stream:
@@ -54,6 +57,10 @@ def read_book(path):
     manuals = book.get("manuals") if isinstance(book, dict) else None
     if not isinstance(manuals, list) or not 1 <= len(manuals) <= 30 or book.get("schema") != 1:
         raise ValueError("知识库格式无效")
+    if expected is not None:
+        actual = book.get("model"), book.get("sdkVersion")
+        if actual != expected:
+            raise ValueError(f"知识库与工程不匹配：{path}。预期 {expected!r}，实际 {actual!r}")
     manual_ids = set()
     for manual in manuals:
         manual_id = manual["id"]

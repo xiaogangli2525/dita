@@ -6,9 +6,45 @@ import re
 import shlex
 import sys
 from zipfile import BadZipFile
+import zlib
 
 from .book import default_path, read_book, source_of
-from .search import ENTITY, Search
+from .search import ENTITY, QueryError, Search
+
+
+class ReadError(ValueError):
+    """A valid reference did not resolve."""
+
+
+def quote(value):
+    if sys.platform == "win32":
+        return "'" + value.replace("'", "''") + "'"
+    return shlex.quote(value)
+
+
+def configure_project(args, root, config, entry):
+    """Bridge v1. Context comes from Blink, never from the document package."""
+    root, config, entry = map(Path, (root, config, entry))
+    if not all(path.is_absolute() for path in (root, config, entry)) or not root.is_dir():
+        raise ValueError("Blink 需要有效的工程根目录及配置、入口的绝对路径")
+    if not config.exists():
+        raise QueryError(f"工程未声明 operations.kb：{config}")
+    descriptor = json.loads(config.read_text(encoding="utf-8-sig"))
+    if (not isinstance(descriptor, dict) or type(descriptor.get("schema")) is not int
+            or descriptor["schema"] != 1 or not isinstance(descriptor.get("operations"), dict)):
+        raise ValueError(f"不支持的工程配置：{config}")
+    operations = descriptor["operations"]
+    if "kb" not in operations:
+        raise QueryError("工程未声明 operations.kb")
+    kb = operations["kb"]
+    if not isinstance(kb, dict) or not all(isinstance(kb.get(k), str) and kb[k].strip()
+                                          for k in ("path", "model", "sdkVersion")):
+        raise ValueError("operations.kb 必须声明 path、model、sdkVersion")
+    args.expected = kb["model"], kb["sdkVersion"]
+    args.kb = root / (args.kb or kb["path"])
+    args.merge = [root / path for path in args.merge]
+    prefix = "& " if sys.platform == "win32" else ""
+    return f"{prefix}{quote(str(entry))} -C {quote(str(root))} --config {quote(str(config))} kb"
 
 
 def get_args(argv):
@@ -36,12 +72,19 @@ def get_args(argv):
         parser.error("无法识别的参数：" + " ".join(remaining))
     if len(args.merge) > 29:
         parser.error("最多合并 30 个知识库包")
-    if args.block and not args.get:
+    if args.block is not None and (not args.block or not args.get):
         parser.error("--block 必须与 --get 一起使用")
     if bool(args.query) == bool(args.info or args.list or args.get or args.serve):
         parser.error("请输入一个搜索问题，或使用 --info / --list / --get / --serve")
     if args.serve and (args.merge or args.json):
         parser.error("--serve 一次打开一份已解压的知识库，使用文本输出")
+    if args.get is not None:
+        key, separator, anchor = args.get.partition("#")
+        if not separator or not key or not anchor:
+            parser.error("--get 引用格式应为 手册ID#章节锚点")
+    if args.query and not 1 <= len(" ".join(args.query).strip().encode("utf-16-le")) // 2 <= 500:
+        parser.error("请输入 1～500 字符的搜索内容")
+    args.expected = None
     return args
 
 
@@ -60,18 +103,16 @@ def manual_id(manuals, query):
             labels = (manual.get("module"), (manual.get("source") or {}).get("repository"))
             details = dict.fromkeys(label for label in labels if label and label != manual["title"])
             candidates.append(" · ".join([f'{manual["title"]} [{manual["id"]}]', *details]))
-        raise ValueError("--manual 匹配到多份手册，请指定 ID：\n" + "\n".join(candidates))
-    raise ValueError("找不到手册：" + query)
+        raise QueryError("--manual 匹配到多份手册，请指定 ID：\n" + "\n".join(candidates))
+    raise QueryError("找不到手册：" + query)
 
 
 def chapter(manuals, args, base):
-    key, separator, anchor = args.get.partition("#")
-    if not separator or not key or not anchor:
-        raise ValueError("--get 引用格式应为 手册ID#章节锚点")
+    key, _, anchor = args.get.partition("#")
     manual = manuals.get(key)
     entry = next((e for e in manual["entries"] if e["anchor"] == anchor), None) if manual else None
     if entry is None:
-        raise ValueError(f"找不到手册或章节：{args.get}")
+        raise ReadError(f"找不到手册或章节：{args.get}")
     result = dict(schema=1, id=args.get, title=entry["title"], manual=manual["title"],
                   module=manual.get("module") or manual["title"], text=entry["text"],
                   sourcePath=entry.get("sourcePath") or "", fingerprint=entry.get("fingerprint") or "",
@@ -82,7 +123,7 @@ def chapter(manuals, args, base):
         structure = Rules([]).call("validateBlock", entry)
         unit = next((item for item in (structure or {}).get("units", []) if item["id"] == args.block), None)
         if not unit:
-            raise ValueError("找不到结构块，请核对 ID，或使用 --get 读取整章")
+            raise ReadError("找不到结构块，请核对 ID，或使用 --get 读取整章")
         result["block"] = {key: value for key, value in unit.items() if key != "text"}
         result["text"] = "\n".join(filter(None, [*unit["section"], *unit["context"], unit["text"],
                                                  *("注脚：" + note["text"] for note in unit["notes"])]))
@@ -115,7 +156,7 @@ def describe_hits(search, hits, query, manuals):
 
 def run(args):
     paths = [p.resolve() for p in [args.kb or default_path(), *args.merge]]
-    books = [read_book(path) for path in paths]
+    books = [read_book(path, expected=args.expected) for path in paths]
     first = books[0]
     manuals = {}
     for book in books:
@@ -149,15 +190,14 @@ def run(args):
                     generatedAt=first.get("generatedAt"), manualCount=len(manuals), chapterCount=len(search.records),
                     searchEngine=version, semantic=semantic, manuals=summaries)
     query = " ".join(args.query).strip()
-    if not 1 <= len(query.encode("utf-16-le", errors="surrogatepass")) // 2 <= 500:
-        raise ValueError("请输入 1～500 字符的搜索内容")
     options = dict(manualId=manual_id(manuals.values(), args.manual) if args.manual else "",
                    module=args.module, mode=args.mode, limit=args.limit)
-    mode, hits = search.search(query, args.search, options)
-    results = describe_hits(search, hits, query, manuals)
     warnings = []
-    if mode == "lexical" and any(index and not ok for index, ok in zip(search.indexes, search.compatible)):
-        warnings.append("语义索引版本不兼容，当前使用关键词检索，请在工作台重新生成索引。")
+    if args.expected and args.search in ("semantic", "hybrid"):
+        # Exact identifiers still use lexical matching, but honor the SDK resource contract.
+        search.prepare_vectors()
+    mode, hits = search.search(query, args.search, options, warnings=warnings)
+    results = describe_hits(search, hits, query, manuals)
     return dict(schema=1, query=query, knowledgeBase=base, searchEngine=version,
                 searchMode=mode, warnings=warnings, count=len(results), results=results)
 
@@ -181,7 +221,6 @@ def print_result(data, args, command):
             return
         label = {"lexical": "关键词检索", "hybrid": "离线混合检索", "semantic": "离线语义检索"}[data["searchMode"]]
         print(f'搜索：{data["query"]}\n找到 {data["count"]} 条相关内容 · {label}\n')
-        quote = (lambda value: "'" + value.replace("'", "''") + "'") if sys.platform == "win32" else shlex.quote
         paths = data["knowledgeBase"]["paths"]
         prefix = command + " --kb " + quote(paths[0]) + "".join(" --merge " + quote(path) for path in paths[1:])
         for number, hit in enumerate(data["results"], 1):
@@ -193,18 +232,33 @@ def print_result(data, args, command):
 
 def main(argv=None, *, command="blink-cli kb"):
     try:
-        args = get_args(argv)
+        argv = list(sys.argv[1:] if argv is None else argv)
+        bridge = argv[:1] == ["--blink-bridge-v1"]
+        if bridge and len(argv) < 4:
+            raise QueryError("--blink-bridge-v1 需要 ROOT CONFIG ENTRY")
+        args = get_args(argv[4:] if bridge else argv)
+        if bridge:
+            command = configure_project(args, *argv[1:4])
         if args.serve:
             from .reader import serve
 
-            serve((args.kb or default_path()).resolve())
+            serve((args.kb or default_path()).resolve(), expected=args.expected)
         else:
             print_result(run(args), args, command)
     except SystemExit as exit_status:
         return exit_status.code
-    except (OSError, ValueError, KeyError, TypeError, BadZipFile, ImportError) as error:
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile, zlib.error, EOFError, ImportError) as error:
         print(f"错误：{error}", file=sys.stderr)
-        return 1
+        if isinstance(error, ReadError):
+            return 1
+        if isinstance(error, QueryError):
+            return 2
+        return 3
+    except Exception as error:
+        print(f"知识库内部错误：{type(error).__name__}: {error}", file=sys.stderr)
+        return 4
     return 0
 
 

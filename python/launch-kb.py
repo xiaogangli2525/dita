@@ -10,7 +10,7 @@ from zipfile import BadZipFile
 def main():
     if (sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 12)
             or sysconfig.get_platform() != "win-amd64"):
-        sys.exit(f"需要 Windows x64 CPython 3.12。当前为 {sys.executable}，"
+        raise ValueError(f"需要 Windows x64 CPython 3.12。当前为 {sys.executable}，"
                  f"{sys.version.split()[0]} ({sysconfig.get_platform()})。可解压配套运行包。")
     root = Path(__file__).resolve().parent
     sys.path.insert(0, str(root))
@@ -46,4 +46,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except (ValueError, OSError, RuntimeError, ImportError, BadZipFile, subprocess.SubprocessError) as error:
         print(f"运行失败：{error}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(3)

@@ -13,6 +13,14 @@ MODULES = ("knowledge-search-profile.js", "knowledge-retrieval.js", "knowledge-s
 ENTITY = re.compile(r"\b(?:https?|ftp|mqtt|webui|gpio|pdp|apn|ssl|tls|tcp|udp|dns|ntp)\b", re.I | re.ASCII)
 
 
+class QueryError(ValueError):
+    """Invalid user input."""
+
+
+class VectorUnavailable(ValueError):
+    """Optional local inference resources are missing."""
+
+
 class Rules:
     def __init__(self, records):
         import quickjs
@@ -40,15 +48,20 @@ class Rules:
 
 class VectorSearch:
     def __init__(self, profile, assets_file, model_root):
-        import numpy
-        import onnxruntime
-        from tokenizers import Tokenizer
+        try:
+            import numpy
+            import onnxruntime
+            from tokenizers import Tokenizer
+        except (ImportError, OSError) as error:
+            raise VectorUnavailable(f"向量检索依赖不可用：{error}") from error
 
         self.np = numpy
         self.profile = profile
         directory = model_root / profile["model"]
         for name, expected in manifest(assets_file).items():
             asset = directory / name
+            if not asset.is_file():
+                raise VectorUnavailable(f"缺少向量模型文件：{asset}。请检查 BLINK_MODELS 或安装模型。")
             if not matches(asset, expected):
                 raise ValueError(f"向量模型缺失或校验失败：{asset}。请运行 install-deps.cmd 检查或修复。")
         self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
@@ -65,7 +78,7 @@ class VectorSearch:
         model_input = re.sub("[A-Z]", lambda match: match[0].lower(), model_input)
         tokens = self.tokenizer.encode(model_input)
         if len(tokens.ids) > self.profile["tokenLimit"]:
-            raise ValueError("搜索内容超出模型 Token 预算，请缩短问题")
+            raise QueryError("搜索内容超出模型 Token 预算，请缩短问题")
         inputs = {"input_ids": tokens.ids, "attention_mask": tokens.attention_mask, "token_type_ids": tokens.type_ids}
         inputs = {field.name: np.array([inputs[field.name]], dtype=np.int64) for field in self.session.get_inputs()}
         vector = self.session.run(["last_hidden_state"], inputs)[0][0, 0].astype(np.float64)
@@ -107,7 +120,8 @@ class Search:
                            for index in self.indexes]
         self.model_root = Path(model_root) if model_root else default_model_root()
 
-    def search(self, query, mode, options):
+    def search(self, query, mode, options, *, warnings=None):
+        auto = mode == "auto"
         limit = options["limit"]
         if "m" in unicodedata.normalize("NFKC", query).lower():
             scoped = self.rules.call("scopeQuery", query, self.books[0]["model"])
@@ -116,12 +130,20 @@ class Search:
             query = scoped["query"]
         if self.rules.call("constraints", query)["requiresLexical"]:
             mode = "lexical"
-        elif mode == "auto":
+        elif auto:
             mode = "hybrid" if all(self.compatible) else "lexical"
+            if mode == "lexical" and warnings is not None:
+                warnings.append("缺少兼容的语义索引，当前使用关键词检索。")
         lexical = self.rules.call("lexical", query, options)
         if mode == "lexical":
             return mode, lexical[:limit]
-        self.prepare_vectors()
+        try:
+            self.prepare_vectors()
+        except VectorUnavailable as error:
+            if not auto or warnings is None:
+                raise
+            warnings.append(f"{error} 当前使用关键词检索。")
+            return "lexical", lexical[:limit]
         scores = self.vector.scores(self.values, self.rules.call("normalizeQuery", query))
         return mode, self.rules.call("rank", self.chunks, scores, query, lexical,
                                      dict(options, semanticOnly=mode == "semantic"))

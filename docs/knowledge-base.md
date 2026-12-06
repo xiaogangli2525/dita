@@ -257,7 +257,9 @@ $env:BLINK_MODELS = (Resolve-Path .\models).Path
 python -m blink_kb --kb .\release\docs "支持多少串口" --json
 ```
 
-接到团队的 CLI 时，将发行包内的 `blink_kb` 模块（含 `_rules` 数据目录）和依赖随工具打包，在 `kb` 分发函数里调用 `from blink_kb.__main__ import main` 和 `return main(kb_args)`，传入 `kb` 之后的原始参数。模块返回进程退出码。可用环境变量 `BLINK_KB` / `BLINK_MODELS` 指定默认文档与模型。封装为 EXE 时需把规则目录和依赖的原生库作为随包资源收集。
+OpenCPU 工程推荐使用 [Blink 独立进程接口 v1](blink-kb-bridge.md)，由知识库核对当前工程的型号和版本。以下直接嵌入方式适用于共享 Python 环境且由调用方自行校验工程身份的工具。
+
+直接嵌入时，将发行包内的 `blink_kb` 模块（含 `_rules` 数据目录）和依赖随工具打包，在 `kb` 分发函数里调用 `from blink_kb.__main__ import main` 和 `return main(kb_args)`，传入 `kb` 之后的原始参数。模块返回进程退出码。可用环境变量 `BLINK_KB` / `BLINK_MODELS` 指定默认文档与模型。封装为 EXE 时需把规则目录和依赖的原生库作为随包资源收集。
 
 构建可转发离线包时，使用包含 `knowledge.json` 的发布目录。可同时放入同一份发布的 HTML 阅读页和手册。构建机下载 Windows x64 的 Python 3.12 依赖，接收方复用已有的 Python 3.12 解释器。
 
