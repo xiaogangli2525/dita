@@ -167,12 +167,13 @@ test('search-to-chapter handoff stays bound to the selected knowledge base', asy
   const searched = run(['--kb', zipPath, 'HTTP连接失败', '--json'], dir);
   assert.equal(searched.status, 0, searched.stderr);
   const output = JSON.parse(searched.stdout);
-  assert.equal(output.knowledgeBase.path, zipPath);
+  const canonical = fs.realpathSync.native(zipPath);
+  assert.equal(output.knowledgeBase.path, canonical);
   const get = run(['--kb', output.knowledgeBase.path, '--get', output.results[0].id, '--json'], dir);
   assert.equal(get.status, 0, get.stderr);
   const chapter = JSON.parse(get.stdout);
   assert.equal(chapter.knowledgeBase.model, 'ML307G');
-  assert.equal(chapter.knowledgeBase.path, zipPath);
+  assert.equal(chapter.knowledgeBase.path, canonical);
   assert.match(chapter.text, /超时参数/);
   const plain = run(['--kb', zipPath, 'HTTP连接失败'], dir);
   assert.equal(plain.status, 0, plain.stderr);
@@ -232,7 +233,7 @@ test('CLI merges compatible manual packs and keeps chapter reads bound to every 
   const get = run(['--kb', a, '--merge', b, '--get', ref, '--json']);
   assert.equal(get.status, 0, get.stderr);
   assert.match(JSON.parse(get.stdout).text, /SECOND_MANUAL_CONTENT/);
-  assert.deepEqual(JSON.parse(get.stdout).knowledgeBase.paths, [a, b]);
+  assert.deepEqual(JSON.parse(get.stdout).knowledgeBase.paths, [a, b].map(file => fs.realpathSync.native(file)));
   const duplicate = run(['--kb', a, '--merge', a, '--info']);
   assert.equal(duplicate.status, 3); assert.match(duplicate.stderr, /重复手册/);
 });
