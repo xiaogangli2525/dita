@@ -79,7 +79,12 @@ test('CDATA text renders as inert text in ordinary Author paragraphs and standal
   assert.equal(author.renderDitaNode(node, document)?.textContent, 'A < B & C');
   const { createDeliveryCore } = require('../public/delivery/delivery-core');
   const delivery = createDeliveryCore({});
-  assert.equal(delivery.ditaToMarkdown(node), 'A < B & C');
+  const md = delivery.ditaToMarkdown(node);
+  assert.equal(md, 'A &lt; B & C');
+  assert.equal(preview.renderMarkdownToHtml(md), '<p>A &lt; B &amp; C</p>\n');
+  const literal = delivery.ditaToMarkdown({ ...node, data: '&lt;id&gt;' });
+  assert.equal(preview.renderMarkdownToHtml(literal), '<p>&amp;lt;id&amp;gt;</p>\n');
+  assert.equal(preview.renderMarkdownToHtml('`&lt;id&gt;`'), '<p><code>&amp;lt;id&amp;gt;</code></p>\n');
 });
 
 test('ordinary annotated edits preserve untouched PI positions and entities, and retain crossed comment markers', () => {

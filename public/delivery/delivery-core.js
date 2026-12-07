@@ -261,8 +261,13 @@ async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', 
   return html;
 }
 
+// Escape literal XML text before inserting it into Markdown prose.
+function mdText(text) {
+  return text.replace(/&(?=(?:[a-z][a-z0-9]*|#\d+|#x[\da-f]+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function mdEscape(text) {
-  return String(text || '').replace(/([\\`*{}[\]()#+\-.!])/g, '\\$1');
+  return mdText(String(text || '')).replace(/([\\`*{}[\]()#+\-.!])/g, '\\$1');
 }
 
 function markdownFootnote(node, ctx) {
@@ -286,7 +291,7 @@ function mdInline(node, ctx) {
   return (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>' : '') + renderMdInline(node, ctx);
 }
 function renderMdInline(node, ctx) {
-  if (node.nodeType === 3 || node.nodeType === 4) return node.data;
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data);
   if (node.nodeType !== 1) return '';
   const tag = node.localName;
   const inner = () => Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('');
@@ -298,10 +303,10 @@ function renderMdInline(node, ctx) {
   if (['codeph', 'filepath', 'varname', 'parmname', 'msgph'].includes(tag)) return '`' + node.textContent + '`';
   if (tag === 'xref' && node.getAttribute('type') === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'xref') { const h = publicationLink(node, ctx); return '[' + inner() + '](' + h + ')'; }
-  if (tag === 'image') { const resolved = resolveAssetPath(node.getAttribute('href') || '', ctx); const a = assets.imagePresentation(node).alt; const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved; return '![' + a + '](' + src + ')'; }
+  if (tag === 'image') { const resolved = resolveAssetPath(node.getAttribute('href') || '', ctx); const a = assets.imagePresentation(node).alt; const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved; return '![' + mdText(a) + '](' + src + ')'; }
   if (tag === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'ins' && (node.getAttribute('class') || '').includes('oxy-insert')) return '**' + inner() + '**';
-  if (tag === 'del' && (node.getAttribute('class') || '').includes('oxy-delete')) return '~~' + node.textContent + '~~';
+  if (tag === 'del' && (node.getAttribute('class') || '').includes('oxy-delete')) return '~~' + mdText(node.textContent) + '~~';
   if (tag === 'span' && (node.getAttribute('class') || '').includes('oxy-comment')) { const c = node.getAttribute('data-comment') || ''; return '<!-- ' + c + ' -->'; }
   if (tag === 'oxy_options') return '';
   return inner();
@@ -314,14 +319,14 @@ function ditaToMarkdown(node, ctx = createContext()) {
   return (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>\n' : '') + renderDitaMarkdown(node, ctx);
 }
 function renderDitaMarkdown(node, ctx) {
-  if (node.nodeType === 3 || node.nodeType === 4) { const t = node.data.replace(/\s+/g, ' '); return t; }
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data.replace(/\s+/g, ' '));
   if (node.nodeType === 7 || node.nodeType === 8) return '';
   if (node.nodeType !== 1) return '';
   const tag = node.localName;
   if (tag === 'oxy_options') return '';
   const children = () => Array.from(node.childNodes).map(function(n) { return ditaToMarkdown(n, ctx); }).join('');
 
-  if (tag === 'title') return '\n## ' + node.textContent.trim() + '\n\n';
+  if (tag === 'title') return '\n## ' + mdText(node.textContent.trim()) + '\n\n';
   if (tag === 'p') { const t = Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim(); return t ? t + '\n\n' : ''; }
   if (tag === 'shortdesc') { const t = Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim(); return t ? '> ' + t + '\n\n' : ''; }
 
@@ -338,7 +343,7 @@ function renderDitaMarkdown(node, ctx) {
     const type = node.getAttribute('type') || 'note';
     const label = type === 'other' && node.getAttribute('othertype') ? node.getAttribute('othertype') : type.charAt(0).toUpperCase() + type.slice(1);
     const body = Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim();
-    return '> **' + label + ':** ' + body + '\n\n';
+    return '> **' + mdText(label) + ':** ' + body + '\n\n';
   }
 
   if (tag === 'image') {
@@ -346,7 +351,7 @@ function renderDitaMarkdown(node, ctx) {
     const a = assets.imagePresentation(node).alt;
     const resolved = resolveAssetPath(href, ctx);
     const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved;
-    return '![' + a + '](' + src + ')\n\n';
+    return '![' + mdText(a) + '](' + src + ')\n\n';
   }
 
   if (tag === 'xref' && node.getAttribute('type') === 'fn') return markdownFootnote(node, ctx);
@@ -356,7 +361,7 @@ function renderDitaMarkdown(node, ctx) {
     let r = '\n';
     for (const c of node.childNodes) {
       if (c.nodeType !== 1) continue;
-      if (c.localName === 'title' || c.localName === 'figtitle') r += '*' + c.textContent.trim() + '*\n\n';
+      if (c.localName === 'title' || c.localName === 'figtitle') r += '*' + mdText(c.textContent.trim()) + '*\n\n';
       else r += ditaToMarkdown(c, ctx);
     }
     return r;
@@ -369,7 +374,7 @@ function renderDitaMarkdown(node, ctx) {
 
   if (tag === 'section' || tag === 'example') {
     const tEl = Array.from(node.childNodes).find(n => n.localName === 'title');
-    return (tEl ? '\n### ' + tEl.textContent.trim() + '\n\n' : '\n') + Array.from(node.childNodes).filter(child => child !== tEl).map(child => ditaToMarkdown(child, ctx)).join('');
+    return (tEl ? '\n### ' + mdText(tEl.textContent.trim()) + '\n\n' : '\n') + Array.from(node.childNodes).filter(child => child !== tEl).map(child => ditaToMarkdown(child, ctx)).join('');
   }
 
   if (['body', 'conbody', 'refbody', 'taskbody', 'topic', 'concept', 'reference', 'task'].includes(tag)) return children();
@@ -424,7 +429,7 @@ function mdDl(node, ctx) {
   for (const entry of entries) {
     const dt = Array.from(entry.childNodes).find(n => ['dt', 'pt'].includes(n.localName));
     const dd = Array.from(entry.childNodes).find(n => ['dd', 'pd'].includes(n.localName));
-    if (dt) r += '**' + dt.textContent.trim() + '**\n';
+    if (dt) r += '**' + mdText(dt.textContent.trim()) + '**\n';
     if (dd) r += ': ' + Array.from(dd.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim() + '\n\n';
   }
   return r;
@@ -456,12 +461,12 @@ async function exportMapToMarkdown({ map, files, title, loadImageBytes, model = 
         if (child === topicTitle) continue;
         body += ditaToMarkdown(child, ctx);
       }
-      sections.push({ path: entry.path, title: topicTitle?.textContent?.trim() || entry.title || entry.path, body });
+      sections.push({ path: entry.path, title: mdText(topicTitle?.textContent?.trim() || entry.title || entry.path), body });
     } catch (error) {
       throw new Error(entry.path + '：' + error.message, { cause: error });
     }
   }
-  let md = '# ' + (title || map.title || map.path) + '\n\n';
+  let md = '# ' + mdText(title || map.title || map.path || '') + '\n\n';
   if (model) md += '> 适用型号：' + mdEscape(model) + '。\n\n';
   if (version) md += '> 文档版本：' + mdEscape(version) + '\n\n';
   md += '**目录**\n\n';

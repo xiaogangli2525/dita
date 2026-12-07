@@ -140,3 +140,29 @@ test('peripheral counts distinguish specification, usable ports and missing row 
     assert.ok(engine.search(records, index, '有多少个串口可以给业务同时使用').every(hit => hit.chunk?.unitId !== 'b-UART'));
   }
 });
+
+test('port evidence follows the full identifier in the sentence before its heading', () => {
+  const rows = [
+    codeRecord('UART1', 'UART2 支持硬件流控。', 'conflict'),
+    codeRecord('UART1', 'UART10 支持硬件流控。', 'prefix'),
+    codeRecord('UART1、UART2', '支持硬件流控。', 'ambiguous'),
+    codeRecord('UART1', 'UART2 配置如下。支持硬件流控。', 'other-scope'),
+    codeRecord('UART1', '支持硬件流控。', 'inherited'),
+    codeRecord('UART2', 'UART2 支持硬件流控；UART1 不支持硬件流控。', 'exact')
+  ];
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    const index = engine.build(rows);
+    for (const query of ['UART1 是否支持硬件流控', '串口１ 是否支持硬件流控']) {
+      const hits = engine.search(rows, index, query);
+      assert.equal(hits[0].chunk.unitId, 'exact');
+      assert.equal(hits[0].excerpt, 'UART1 不支持硬件流控');
+      assert.equal(hits[0].referenceOnly, false);
+      assert.equal(hits[1].chunk.unitId, 'inherited');
+      assert.equal(hits[1].referenceOnly, false);
+      const chunks = [{ position: 0, unitId: 'conflict', text: rows[0].text }];
+      for (const list of [hits, rank(rows, chunks, () => 0.99, query, hits)]) {
+        for (const index of [0, 1, 2, 3]) assert.equal(list.find(hit => hit.position === index)?.referenceOnly, true);
+      }
+    }
+  }
+});

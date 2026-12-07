@@ -40,3 +40,32 @@ test('inline emphasis, parameter lists and script markers retain semantics and e
  assert.match(html,/<strong>Bold<\/strong>/);assert.match(html,/<em>Italic<\/em>/);assert.match(html,/<sub>2<\/sub>/);assert.match(html,/<dt><strong>Parameter<\/strong><\/dt>/);
  const md=await core.exportMapToMarkdown({map:{title:'T',children:[{type:'file',path:'a.dita'}]},files:new Map([['a.dita',{current:source}]])});assert.match(md,/\*\*Parameter\*\*/);assert.match(md,/Description \*emphasis\*/);
 });
+
+test('Markdown export keeps literal command arguments visible in the HTTP manual', async () => {
+  buildMockDom();
+  const file = 'examples/http_httpsusermanual/topics/mn326e_xy_topics/g_mn326e_xy_close_instance.dita';
+  const source = await require('node:fs/promises').readFile(require('node:path').join(__dirname, '..', file), 'utf8');
+  const md = await core.exportMapToMarkdown({
+    map: { title: 'HTTP', children: [{ type: 'file', path: file }] }, files: new Map([[file, { current: source }]])
+  });
+  assert.match(md, /\| AT\+HTTPCLOSE=&lt;id&gt; \|/);
+  const html = core.renderMarkdownToHtml(md);
+  assert.match(html, /<td>AT\+HTTPCLOSE=&lt;id&gt;<\/td>/);
+  assert.doesNotMatch(html, /<id>/);
+});
+
+test('delivery preserves external image URLs, including path escapes, query and fragment', async () => {
+  buildMockDom();
+  const url = 'https://assets.example/draw%2Fnet.svg?version=2&signature=a%2Bb%3D#detail';
+  const attribute = url.replace('&', '&amp;');
+  const source = '<topic id="t"><title>Image</title><body><p><image href="' + attribute + '"/></p></body></topic>';
+  const input = {
+    map: { title: 'Image', children: [{ type: 'file', path: 'topics/a.dita' }] },
+    files: new Map([['topics/a.dita', { current: source }]]),
+    loadImageBytes: () => assert.fail('external URL was treated as a workspace file')
+  };
+  assert.ok((await core.exportMapToHtml(input)).includes('src="' + attribute + '"'));
+  const md = await core.exportMapToMarkdown(input);
+  assert.ok(md.includes('![](' + url + ')'));
+  assert.ok(core.renderMarkdownToHtml(md).includes('src="' + attribute + '"'));
+});
