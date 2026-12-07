@@ -16,6 +16,20 @@ from blink_kb.__main__ import get_args, run
 from blink_kb.book import parse_html, read_book
 
 
+class AcceptanceText(unittest.TestCase):
+    def test_numeric_boundaries(self):
+        from check_blink_sdk import contains_expected
+
+        label = "最大组数：4"
+        for value in ("40", "41", "4.5", "4．５"):
+            self.assertFalse(contains_expected("最大组数：" + value, label))
+        self.assertFalse(contains_expected("14组", "4组"))
+        self.assertFalse(contains_expected("3.4组", "4组"))
+        self.assertTrue(contains_expected("最大组数：40，最大组数：4组", label))
+        self.assertTrue(contains_expected("含日志专用口。", "专用"))
+        self.assertFalse(contains_expected("v1x2", "v1.2"))
+
+
 class OfflineKB(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
