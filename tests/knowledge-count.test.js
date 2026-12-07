@@ -24,6 +24,12 @@ test('count requests return the exact row in both shared and embedded search', (
         if (i === 0) assert.match(hit.excerpt, /含日志专用口/);
       }
     }
+    for (const q of ['UART 有几组', '串口一共几路', '模组提供几组串口', '这个模块有多少个串口']) {
+      const [first] = engine.search(records, index, q);
+      assert.equal(first.chunk.unitId, 'b-UART', q);
+      assert.match(first.excerpt, /最大组数：4[\s\S]*引脚复用[\s\S]*日志专用口/);
+      assert.equal(first.referenceOnly, false);
+    }
     assert.equal(engine.search(records, index, 'I²C 有几路？')[0].chunk.unitId, 'b-IIC');
     for (const q of ['串口波特率是多少', 'UART 是否支持流控', '哪些串口可同时使用', '有几路串口能同时使用',
       'UART1数量', 'SPI和UART数量', 'cm_uart_open', 'AT+UART', '错误码 -17']) {
@@ -108,5 +114,29 @@ test('conditions require evidence and reconnect polarity affects ordering', () =
     assert.equal(hit.chunk.unitId, id);
     assert.equal(hit.referenceOnly, false);
     assert.ok(other.referenceOnly);
+  }
+});
+
+test('peripheral counts distinguish specification, usable ports and missing row evidence', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    const index = engine.build(records);
+    const chunks = [{ position: 1, unitId: 'b-SPI', text: 'SPI unrelated quantity' }];
+    for (const q of ['有多少个串口可以给业务使用', 'UART有几组可供用户使用', '能用几个串口']) {
+      const hits = engine.search(records, index, q);
+      for (const list of [hits, rank(records, chunks, () => 0.99, q, hits)]) {
+        assert.equal(list[0].chunk.unitId, 'b-UART', q);
+        assert.match(list[0].reason, /实际可用数量需另行核实/);
+        assert.ok(list.every(hit => hit.referenceOnly), q);
+      }
+    }
+    const q = '支持多少串口';
+    const partial = engine.search(records, index, q, 'guide');
+    assert.ok(partial.length && partial.every(hit => hit.referenceOnly));
+    const full = engine.search(records, index, q);
+    const [other] = rank(records, chunks, () => 0.99, q, full, { semanticOnly: true });
+    assert.equal(other.referenceOnly, true);
+    chunks[0].unitId = 'b-UART';
+    assert.equal(rank(records, chunks, () => 0.99, q, full, { semanticOnly: true })[0].referenceOnly, false);
+    assert.ok(engine.search(records, index, '有多少个串口可以给业务同时使用').every(hit => hit.chunk?.unitId !== 'b-UART'));
   }
 });

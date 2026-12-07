@@ -1,7 +1,7 @@
 'use strict';
 (function (root) {
   const search = typeof module !== 'undefined' ? require('./knowledge-search') : root.DitaKnowledgeSearch;
-  const { aliasesFor, question } = search.createSearchEngine();
+  const { aliasesFor, question, countRequest } = search.createSearchEngine();
   function rank(records, chunks, similarityAt, query, lexical, { manualId = '', module = '', mode = '', limit = 10, semanticOnly = false } = {}) {
     const byChapter = new Map();
     const entities = query.toLowerCase().match(/at\+[a-z0-9_]+|cm_[a-z0-9_]+|\b(?:https?|ftp|mqtt|webui|gpio|pdp|apn|ssl|tls|tcp|udp|dns|ntp)\b/g) || [];
@@ -38,31 +38,28 @@
       reason: lexicalRank.has(hit.position) ? '关键词与语义匹配' : '语义相关片段', matchedTerms: [],
       semanticScore: Math.round(hit.similarity * 1000) / 1000
     }));
-    if (question(query)) {
+    const count = countRequest(query).subjects.length > 0;
+    if (count || question(query)) {
       // A vector match alone cannot establish a requested capability or API field.
       const references = combined.sort((a, b) => b.score - a.score).map(hit => ({
         ...hit, referenceOnly: true, reason: '语义相关 · 未核实所问条件 · 仅供参考'
       }));
       if (semanticOnly) return references.slice(0, limit).map(hit => {
-        const exact = eligibleLexical.find(item => item.position === hit.position && !item.referenceOnly &&
+        const exact = eligibleLexical.find(item => item.position === hit.position && (count || !item.referenceOnly) &&
           item.chunk?.unitId && item.chunk.unitId === hit.chunk?.unitId);
         return exact ? { ...exact, score: hit.score, semanticScore: hit.semanticScore } : hit;
       });
+      // A single chapter can contain verified rows for several requested interfaces.
+      if (count) {
+        const chapters = new Set(eligibleLexical.map(hit => records[hit.position].sharedKey || hit.position));
+        return [...eligibleLexical, ...references.filter(hit => !chapters.has(records[hit.position].sharedKey || hit.position))].slice(0, limit);
+      }
       return distinct([...eligibleLexical, ...references]).slice(0, limit);
     }
     if (!semanticOnly) {
       const positions = new Set(combined.map(hit => hit.position));
       for (const [rank, hit] of eligibleLexical.entries()) {
         if (!positions.has(hit.position)) combined.push({ ...hit, score: 1 / (60 + rank + 1) });
-      }
-      // Preserve verified lexical rows even if a different chunk won the vector
-      // comparison for that chapter. Keep other hybrid candidates available.
-      const rows = eligibleLexical.filter(hit => hit.chunk?.kind === 'table-row');
-      if (rows.length) {
-        const key = hit => records[hit.position].sharedKey || hit.position;
-        const chapters = new Set(rows.map(key));
-        const rest = distinct(combined.filter(hit => !chapters.has(key(hit))).sort((a, b) => b.score - a.score));
-        return [...rows, ...rest].slice(0, limit);
       }
       // Strong exact titles and explicit aliases retain lexical precedence.
       const first = eligibleLexical[0], next = eligibleLexical[1];
