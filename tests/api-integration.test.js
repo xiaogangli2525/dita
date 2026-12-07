@@ -82,6 +82,24 @@ test('HTTP workflow protects edits, Git baselines, repository boundaries and wor
       audience: ['O"Brien'], otherprops: ["a'b"], platform: ['4G'], product: ['型号乙', '型号甲'], rev: ["draft's"]
     } });
   });
+  await t.test('large Topic edits share a request budget across single save, Save As and batch save', async t => {
+    const large = 'topics/large.dita', small = 'topics/small.dita';
+    t.after(() => Promise.all([large, small].map(name => fs.rm(path.join(repo, name), { force: true }))));
+    const original = '<topic><p>' + 'a'.repeat(3 * 1024 * 1024) + '</p></topic>';
+    const edited = original.replace('a', 'b');
+    await fs.writeFile(path.join(repo, large), original);
+    await fs.writeFile(path.join(repo, small), '<topic/>');
+    const edit = { path: large, expectedContent: original, content: edited };
+    assert.equal((await request('/api/file', 'PUT', edit)).status, 200);
+    assert.equal(await fs.readFile(path.join(repo, large), 'utf8'), edited);
+    assert.equal((await request('/api/file', 'PUT', { ...edit, content: original })).status, 409);
+    assert.equal(await fs.readFile(path.join(repo, large), 'utf8'), edited);
+    assert.equal((await request('/api/file', 'POST', { path: large, expectedContent: edited, content: original, overwrite: true })).status, 201);
+    const batch = [edit, { path: small, expectedContent: '<topic/>', content: '<topic id="small"/>' }];
+    assert.equal((await request('/api/file/batch', 'PUT', { files: batch })).status, 200);
+    assert.equal(await fs.readFile(path.join(repo, large), 'utf8'), edited);
+    assert.equal(await fs.readFile(path.join(repo, small), 'utf8'), batch[1].content);
+  });
   await t.test('dirty branch switches are refused even if force is supplied', async () => {
     await fs.writeFile(file, initial.replace('Original', 'Saved edit'));
     const result = await request('/api/branch', 'POST', { branch: 'other', force: true });

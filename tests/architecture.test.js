@@ -116,3 +116,29 @@ test('closing a restoring AI task discards the capture before loading another so
   assert.equal(result, null);
   assert.deepEqual(calls, ['a']);
 });
+
+test('branch switch preserves an ignored draft when the target branch tracks its path', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-ignored-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  git('init', '-b', 'drafts');
+  await fs.writeFile(path.join(root, '.gitignore'), 'notes.dita\n');
+  git('add', '.gitignore');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'Ignore drafts');
+  git('switch', '-c', 'published');
+  const file = path.join(root, 'notes.dita');
+  await fs.writeFile(file, 'published');
+  git('add', '-f', 'notes.dita');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'Track notes');
+  git('switch', 'drafts');
+  const draft = Buffer.from('<topic>本地草稿</topic>\r\n');
+  await fs.writeFile(file, draft);
+  const service = createGitService({ getRoot: () => root });
+  assert.equal((await service.gitWorktreeStatus()).clean, true);
+  await assert.rejects(service.switchBranch('published'), error => error.status === 409 && /notes\.dita/.test(error.message));
+  assert.deepEqual(await fs.readFile(file), draft);
+  assert.equal((await service.listBranches()).current, 'drafts');
+  await fs.unlink(file);
+  await service.switchBranch('published');
+  assert.equal(await fs.readFile(file, 'utf8'), 'published');
+});

@@ -81,7 +81,12 @@
     }
     /** @param {string} value */
     function peripheral(value) {
-      return sdk.normalizeTechnicalTerms(value, profile.technicalAliases).replace(/\bi2c\b/g, 'iic').trim();
+      return sdk.normalizeTechnicalTerms(value, profile.technicalAliases).replace(/\bi2c(?=\d|\b)/g, 'iic').trim();
+    }
+    /** @param {string} value */
+    function deviceNames(value) {
+      const names = peripheral(value).match(/\b(?:(?:uart|spi|gpio|iic|pwm)(?:[ \t]*\d+)?|mqtts?)\b/g) || [];
+      return [...new Set(names.map(name => name.replace(/[ \t]/g, '')))];
     }
     /** @param {string} query */
     function countSubject(query) {
@@ -143,8 +148,8 @@
         // One SDK cannot establish a cross-model compatibility matrix.
         return { subject: 'https', kind: 'compound' };
       }
-      const devices = text.match(/\b(?:(?:uart|spi|gpio|iic|pwm)\d*|mqtts?)\b/g);
-      if (!devices || symbol) return null;
+      const devices = deviceNames(query);
+      if (!devices.length || symbol) return null;
       if (devices.length > 1) return /同时|并用|流控|波特率/.test(text) ? { subject: devices[0], kind: 'compound' } : null;
       const subject = devices[0];
       if (/^mqtt/.test(subject)) {
@@ -201,24 +206,24 @@
     }
     /** @param {string} text @param {string} context @param {string} subject @param {string} kind @returns {Passage|null} */
     function conditionPassage(text, context, subject, kind) {
-      const entity = new RegExp('\\b' + subject + '\\b', 'i');
+      let scope = deviceNames(context);
       const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
       let nearby = null;
-      for (const line of text.split(/[。\n]/)) {
+      for (const line of text.split(/[。\n；;！？!?]|\.(?=\s|$)/)) {
+        const named = deviceNames(line);
+        if (named.length) scope = named;
         const match = pattern.exec(line);
-        if (!match || !entity.test(peripheral(context + ' ' + line))) continue;
-        const other = peripheral(line).match(/\b(?:uart|spi|gpio|iic|pwm|mqtts?)\b/g) || [];
-        if (other.some(name => name !== subject)) continue;
+        if (!match || scope.length !== 1 || scope[0] !== subject) continue;
         const off = /(?:不|禁用|禁止|关闭|停止|取消)(?:自动)?重连|重连(?:功能)?(?:关闭|禁用)/.test(line);
         const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
         const direct = kind === 'disable' ? off && !uncertain :
           kind === 'reconnect' ? !off && !uncertain && /自动重连|开启重连|启用重连/.test(line) :
           kind === 'flow' ? /流控|流量控制/.test(line) : true;
-        const hit = { score: direct ? 5 : 2, reason: '条件相关原文', excerpt: around(text, text.indexOf(line) + match.index),
+        const hit = { score: direct ? (named.length ? 6 : 5) : 2, reason: '条件相关原文', excerpt: around(line, match.index),
           focus: line.trim().length <= 120 ? line.trim() : match[0], referenceOnly: !direct };
-        if (direct) return hit;
-        if (!nearby) nearby = hit;
+        if (direct && named.length) return hit;
+        if (!nearby || nearby.score < hit.score) nearby = hit;
       }
       return nearby;
     }
@@ -315,7 +320,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.0' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.1' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 

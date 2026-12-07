@@ -9,7 +9,8 @@
   }
 function resolveAssetPath(href, ctx = { topicPath: '' }) {
   if (!href) return '';
-  let raw = decodeURIComponent(href.split('?')[0].split('#')[0]);
+  if (/^https?:\/\//i.test(href)) return href;
+  const raw = decodeURIComponent(href.split('?')[0].split('#')[0]);
   if (/^(https?:|data:|\/)/i.test(raw)) return raw;
   const topicDir = ctx.topicPath ? ctx.topicPath.replace(/[^/]+$/, '') : '';
   const combined = topicDir + raw;
