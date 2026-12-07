@@ -74,3 +74,13 @@ python -X utf8 python/check_blink_sdk.py "D:\SDK\MR380R" --other-root "D:\SDK\ML
 脚本在临时目录调用首个工程的 `blink-cli.py`，只运行 `kb`。它检查默认文档、JSON 格式、首条结果、结构块与锚点、原文回读，以及临时覆盖文档时的型号和版本校验。用可重复的 `--expect` 同时核对摘要和原文。测试文档只写入临时目录，脚本不修改 SDK 配置，不执行结果中的命令字符串。
 
 `--other-root` 检查另一工程的型号或版本切换。未提供时标记 SKIP。退出码 0 表示已执行的检查通过，1 表示验收失败，2 表示参数错误。SKIP 不计为通过。正式 Windows 包装器的 PowerShell 回读、网页、向量检索和未安装知识库时的真实编译需另行验收。
+
+### MR380R v1 演示包的 Windows 验收入口
+
+`tests/fixtures/blink-project/verify-kb.cmd` 是演示包启动脚本的源文件。打包时保留 CRLF 行尾，与 `check_blink_sdk.py` 一起放在演示包根目录。不要用演示入口覆盖正式 SDK。部署其他型号或版本时使用上面的通用 Python 命令。
+
+```powershell
+.\verify-kb.cmd --expect "最大组数：4" --expect "引脚复用" --expect "专用"
+```
+
+Windows 自动测试使用模拟手册，从另一目录调用此脚本，核对中文参数、双工程切换、退出码和本地虚拟环境优先级。演示包默认只检查 UART 与最大组数两个字段，核对具体数量和限制时请显式传入预期文本。
