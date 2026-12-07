@@ -168,7 +168,9 @@ async function main() {
     const ignoreSemantic = options.info || options.list || options.get || !!options['build-index'] ||
       options.search === 'lexical' || outdated || (auto && !hasAllIndexes);
     const book = books.length === 1 ? books[0] : mergeBooks(books, { ignoreSemantic });
-    const knowledgeBase = { path: knowledgePath, paths: knowledgePaths, title: book.title, model: book.model, sdkVersion: book.sdkVersion };
+    // Report the same file identity for Windows short names, links and ordinary paths.
+    const canonicalPaths = knowledgePaths.map(name => fs.realpathSync.native(name));
+    const knowledgeBase = { path: canonicalPaths[0], paths: canonicalPaths, title: book.title, model: book.model, sdkVersion: book.sdkVersion };
     const records = flatten(book);
     if (options['build-index']) {
       const target = path.resolve(options['build-index']);
