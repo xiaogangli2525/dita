@@ -19,7 +19,7 @@
       const raw = sdk.normalize(query);
       if (!raw) return [];
       const terms = new Set([raw]);
-      const subject = question(query)?.subject || countSubject(query);
+      const subject = question(query)?.subject || countRequest(query).subjects[0];
       if (subject) terms.add(subject);
       if (subject === 'iic') terms.add('i2c');
       for (const [alias, term] of Object.entries(profile.technicalAliases)) {
@@ -79,8 +79,6 @@
       const rest = value.replace(pattern, ' ').trim().replace(/^(?:的|[:：,，])\s*/, '');
       return { query: rest, warning: rest ? '' : '请补充要查询的功能或接口。' };
     }
-    // Recognize only a single peripheral and a count request. Extra qualifiers
-    // (simultaneous use, baud rate, etc.) must keep the original search semantics.
     /** @param {string} value */
     function peripheral(value) {
       return sdk.normalizeTechnicalTerms(value, profile.technicalAliases).replace(/\bi2c\b/g, 'iic').trim();
@@ -90,7 +88,8 @@
       const text = peripheral(query).replace(/\s+/g, '').replace(/[?。]+$/, '');
       const subjects = text.match(/uart|gpio|spi|iic|pwm/g);
       if (subjects?.length !== 1) return '';
-      const request = text.replace(/^(?:请问)?(?:模组|模块)?/, '').replace(subjects[0], '@');
+      const request = text.replace(/^(?:请问)?(?:(?:这个|该)?(?:模组|模块))?/, '').replace(subjects[0], '@')
+        .replace(/一共(?:有)?|总共(?:有)?|提供/, '有');
       const before = /^(?:最多|最大)?(?:支持|有|一共有|能用)?(?:最多)?(?:多少[个路组]?|几[个路组])@(?:接口)?$/;
       const after = /^@(?:接口)?(?:的)?(?:最多|最大)?(?:支持|有|是|一共有|总共有|能用)?(?:多少[个路组]?(?:通道)?|几[个路组](?:通道)?|(?:数量|组数|路数|个数)(?:是多少)?)$/;
       return before.test(request) || after.test(request) ? subjects[0] : '';
@@ -103,6 +102,16 @@
       const list = /^(?:请问)?((?:uart|gpio|spi|iic|pwm)(?:(?:和|与|、|,)(?:uart|gpio|spi|iic|pwm))+)(?:分别|各)(.+)$/.exec(text);
       if (!list || !countSubject('uart' + list[2])) return [];
       return [...new Set(list[1].split(/和|与|、|,/))];
+    }
+    /** @param {string} query */
+    function countRequest(query) {
+      const text = peripheral(query).replace(/\s+/g, '');
+      const usage = /(?:可(?:以)?|能)?(?:供|给)(?:业务|用户|应用)(?:使用|用)|(?:业务|用户|应用)(?:可用|能用)|实际可用|能用/;
+      const available = usage.test(text);
+      // Keep other qualifiers intact so a simultaneous-use or flow-control question
+      // cannot become a plain count request after stripping a usage phrase.
+      const subjects = countSubjects(available ? text.replace(usage, '') : text);
+      return { subjects, available };
     }
     /** @param {import('./knowledge-contracts').SearchRecord} record @param {string} subject */
     function countRow(record, subject) {
@@ -264,7 +273,7 @@
           keys.add(key); return true;
         }).slice(0, limit);
       }
-      const subjects = countSubjects(query);
+      const { subjects, available } = countRequest(query);
       if (!subjects.length || limit <= 0) return hits;
       const evidence = [];
       const seen = new Set();
@@ -275,14 +284,17 @@
           const unit = countRow(record, subject);
           if (!unit) continue;
           seen.add(key);
-          evidence.push({ position, score: 6000, complete: true, reason: /能用/.test(query) ? '规格数量 · 实际可用数量需另行核实' : '外设数量表格行匹配',
+          evidence.push({ position, score: 6000, complete: !available, referenceOnly: available,
+            reason: available ? '仅供参考 · 此行给出规格总数，实际可用数量需另行核实' : '外设数量表格行匹配',
             matchedTerms: [subject], focus: unit.text.split('\n')[0].split(/[:：]/).pop()?.trim(),
             excerpt: [unit.text, ...unit.notes.map(note => '注脚：' + note.text)].join('\n'),
             chunk: location(record, unit) });
         }
         if (evidence.length >= limit) break;
       }
-      return [...evidence, ...hits.filter(hit => !seen.has(records[hit.position].sharedKey || hit.position))].slice(0, limit);
+      const related = hits.filter(hit => !seen.has(records[hit.position].sharedKey || hit.position))
+        .map(hit => ({ ...hit, complete: false, referenceOnly: true, reason: '未找到对应的数量表格行 · 仅供参考' }));
+      return [...evidence, ...related].slice(0, limit);
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index @param {string} query @param {{manualId?:string,mode?:string,module?:string}} [filters] */
     function suggest(records, index, query, filters = {}) { return engine(records, index).suggest(query, 6, filters); }
@@ -295,7 +307,7 @@
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index */
     function prepare(records, index) { engine(records, index); }
-    return { question, scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
+    return { question, countRequest, scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
   }
   function runtimeSource() {
     const { SCHEMA, fingerprint, prose, validate } = blocks();
