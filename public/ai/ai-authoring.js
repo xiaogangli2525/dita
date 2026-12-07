@@ -45,29 +45,17 @@
       storageMessage();
     }
     function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveTask, 250); }
-    async function rememberManual(snapshot) {
-      if (!snapshot) return null;
-      try { return { path: snapshot.path, stamp: await root.DitaAiTaskStore.fingerprint(snapshot, root.DitaBrowserFiles.sha256) }; }
-      catch { return { path: snapshot.path, stamp: null }; }
-    }
+    const taskRecovery = root.DitaAiTaskRecovery.createRecovery(path => A.manual.capture(path), root.DitaBrowserFiles.sha256);
+    const rememberManual = snapshot => snapshot ? taskRecovery.rememberManual(snapshot) : null;
     function recoveryMessage(message, stale = false) { get('aiRecoveryStatus').textContent = message; get('aiRecoveryStatus').hidden = !message; get('aiRecoveryStatus').classList.toggle('is-stale', stale); }
     async function restoreTask(ticket) {
       const saved = taskStore.load(taskOwner); storageMessage();
       if (!saved) return false;
       const workspace = A.api.token;
-      let captured = null, blocked = saved.fromScan ? '扫描来源需要重新核对，请从扫描报告重新选择，或基于当前原文开始新任务。' : '';
-      try {
-        if (saved.selected) {
-          const current = await A.manual.capture(saved.selected.path);
-          if (current.content !== saved.selected.source) blocked = '原文已变化，旧提案只供查看。可先恢复文档草稿再重新打开 AI，或基于当前原文开始新任务。';
-        }
-        if (saved.manual) {
-          captured = await A.manual.capture(saved.manual.path);
-          const latest = await rememberManual(captured);
-          if (!saved.manual.stamp || latest.stamp !== saved.manual.stamp) blocked = '关联手册或型号设置已变化，旧提案只供查看，请基于当前原文开始新任务。';
-        }
-      } catch { blocked = '当前无法核对原文或关联来源，旧提案只供查看，请重新定位或开始新任务。'; }
-      if (ticket !== opening || workspace !== A.api.token || !dialog.open) return false;
+      const current = () => ticket === opening && workspace === A.api.token && dialog.open;
+      const checkedSources = await taskRecovery.checkSources(saved, current);
+      if (!checkedSources || !current()) return false;
+      const { captured, blocked } = checkedSources;
       selected = saved.selected; manual = captured; manualRecovery = saved.manual; scanRecovery = saved.fromScan; scanTask = null;
       filePath = saved.filePath; token = workspace; selection = selected && { path: selected.path, source: selected.source, start: selected.start, end: selected.end };
       thread = selected ? conversationCore.create(selected, saved.history) : null;

@@ -2,7 +2,8 @@
 (function (root) {
   function createController(A) {
     const get = id => document.getElementById(id), parts = new Map(), recipes = new Map(), preferences = new Map(), sourceStates = new Map(), capture = root.DitaKnowledgeCapture.createCapture(A);
-    let busy = false, publishing = false, generatingVectors = false, loading = false, filtersReady = false, filterFailed = false, operation = 0, abort, compiled = null, chosenModel = '', preferenceKey = '';
+    const operations = root.DitaKnowledgeOperations.createOperations(() => A.api.token);
+    let loading = false, filtersReady = false, filterFailed = false, compiled = null, chosenModel = '', preferenceKey = '';
     const publisher = root.DitaKnowledgePublisher.createPublisher();
     let lastManifest = null;
     const batchCapture = root.DitaKnowledgeBatch.createBatchCapture(A);
@@ -21,7 +22,7 @@
     }
     function read() { return { semantic: get('knowledgeSemantic').checked, compact: get('knowledgeCompact').checked, mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel || get('knowledgeModel').value.trim(), sdkVersion: get('knowledgeSdk').value, sources: [...recipes.values()] }; }
     function restore(plan) {
-      if (busy) throw Error('请等待当前加入操作完成');
+      if (operations.busy) throw Error('请等待当前加入操作完成');
       if (plan.sources.length && !validModel(plan.model)) throw Error('包含手册来源的方案须填写有效的交付型号，例如 ML307G。');
       error('');
       get('knowledgeQuickIssues').replaceChildren();
@@ -38,7 +39,7 @@
       const recipe = recipes.get(key); recipe.overrides = overrides; invalidate(); renderCollection();
     } });
     function addSources(input, old, skipExisting = false) {
-      if (busy) throw Error('请等待当前核对完成');
+      if (operations.busy) throw Error('请等待当前核对完成');
       const model = chosenModel || get('knowledgeModel').value.trim();
       if (!validModel(model)) throw Error('请先在发布窗口填写具体交付型号');
       const keyFor = recipe => sourceKey(recipe.repositoryRoot, recipe.path);
@@ -72,6 +73,7 @@
     }
     function controls() {
       summarize();
+      const { busy, phase } = operations;
       get('knowledgeMergeFront').disabled = busy;
       get('knowledgeSemantic').disabled = busy;
       get('knowledgeRebuild').disabled = busy || !get('knowledgeSemantic').checked;
@@ -79,7 +81,7 @@
       for (const id of ['knowledgeTitle', 'knowledgeSdk', 'knowledgeVersion', 'knowledgeFilter', 'knowledgePrefixes', 'knowledgeMode', 'knowledgeModule', 'knowledgePlan', 'knowledgePlanSave', 'knowledgePlanLoad', 'knowledgePlanNew', 'knowledgePlanExport', 'knowledgePlanImport', 'knowledgeSourcesAdd', 'knowledgeBulkOpen', 'knowledgeBatchCheck', 'knowledgeBatchRetry']) get(id).disabled = busy;
       get('knowledgeAdd').disabled = busy || loading || filterFailed; get('knowledgeFilter').disabled = busy || loading;
       get('knowledgeBatchCheck').disabled = busy || loading || !recipes.size; get('knowledgeBatchRetry').disabled = busy || loading || ![...recipes.keys()].some(key => !parts.has(key)); get('knowledgeBatchCancel').hidden = !busy;
-      get('knowledgeBatchCancel').textContent = generatingVectors ? '取消向量生成' : publishing ? '取消发布' : '取消核对';
+      get('knowledgeBatchCancel').textContent = phase === 'vectors' ? '取消向量生成' : phase === 'publishing' ? '取消发布' : '取消核对';
       get('knowledgeModel').disabled = busy || recipes.size > 0;
       const ready = !busy && !loading && recipes.size > 0 && readyParts().every(part => part && !part.staleMetadata.length);
       get('knowledgePreview').disabled = busy || !ready; get('knowledgeChunkPreview').disabled = busy || !ready; get('knowledgeDownload').disabled = busy || !ready; get('knowledgeClear').disabled = busy || !recipes.size;
@@ -89,7 +91,7 @@
       }
     }
     async function openNoteIssue(recipe, issue, recheck) {
-      if (busy || A.workspace.busy) return;
+      if (operations.busy || A.workspace.busy) return;
       const dialog = get('knowledgeDialog'), model = chosenModel || get('knowledgeModel').value.trim();
       if (recipe.repositoryRoot !== A.state.root) {
         if ([...A.state.filesMap.values()].some(file => file.dirty)) {
@@ -215,30 +217,37 @@
       if (!paths.length) list.textContent = '请先加载文档库或打开一个主题。';
     }
     async function refreshSources() {
-      const generation = ++operation, workspace = A.api.token; preferenceKey = workspaceKey();
+      const task = operations.begin('sources'); preferenceKey = workspaceKey();
       const local = [...recipes.values()].filter(item => !item.revision && item.repositoryRoot === A.state.root && item.branch === (A.state.currentBranch || ''));
       const recipe = local[0];
       const pref = preferences.get(preferenceKey) || (recipe ? { ...recipe, paths: local.filter(item => sameQuickSettings(item, recipe)).map(item => item.path) } : {});
       sourceChoices(pref); quickFields(pref);
       get('knowledgeFilter').replaceChildren(new Option('正在加载条件文件…', '')); loading = true; filtersReady = false; filterFailed = false; controls();
-      const current = () => generation === operation && workspace === A.api.token && get('knowledgeDialog').open;
+      const current = () => task.current() && get('knowledgeDialog').open;
       try {
         const filters = await A.manual.listFilters(); if (!current()) return;
         get('knowledgeFilter').replaceChildren(new Option('不过滤正文', ''));
         for (const path of filters.files) get('knowledgeFilter').add(new Option((filters.descriptions?.[path] || '条件文件') + ' · ' + path, path));
         quickFilter(pref.filterPath); loading = false; filtersReady = true; controls();
       } catch (cause) { if (current()) { get('knowledgeFilter').replaceChildren(); error('条件文件读取失败，暂不能加入手册：' + cause.message); loading = false; filterFailed = true; controls(); } }
+      finally { task.finish(); }
     }
     async function show() {
-      if (busy) return;
+      if (operations.busy) return;
       error(''); plans.show(); if (!get('knowledgeTitle').value) get('knowledgeTitle').value = '模组开发者知识库';
       const models = new Set([...(A.project.value?.models || []), chosenModel].filter(Boolean));
       get('knowledgeModels').replaceChildren(...[...models].map(value => new Option(value, value)));
       get('knowledgeDialog').showModal(); renderCollection(); await refreshSources();
     }
-    function cancel() { remember(); abort?.abort(); publisher.dispose(); compiled = null; operation++; for (const [key, value] of sourceStates) if (!parts.has(key) && value.state !== 'error') sourceStates.set(key, { state: 'pending', message: '已取消，需重新核对' }); busy = false; publishing = false; generatingVectors = false; loading = false; get('knowledgePublishProgress').hidden = true; controls(); }
+    function cancel() {
+      remember(); operations.cancel(); publisher.dispose(); compiled = null;
+      for (const [key, value] of sourceStates) {
+        if (!parts.has(key) && value.state !== 'error') sourceStates.set(key, { state: 'pending', message: '已取消，需重新核对' });
+      }
+      loading = false; get('knowledgePublishProgress').hidden = true; controls();
+    }
     async function add() {
-      if (busy || loading || filterFailed) return;
+      if (operations.busy || loading || filterFailed) return;
       get('knowledgeQuickIssues').replaceChildren();
       const model = get('knowledgeModel').value.trim(), version = get('knowledgeVersion').value.trim();
       const paths = [...get('knowledgeSources').querySelectorAll('input:checked')].map(input => input.value);
@@ -251,16 +260,16 @@
       if (version.length > 80) { error('文档版本请限制在 80 字以内。'); return; }
       if (chosenModel && model !== chosenModel) { error('本发布集合已固定为 ' + chosenModel + '，请清空后更换型号。'); return; }
       remember(); const settings = { ...preferences.get(workspaceKey()), model, version }, repositoryRoot = A.state.root, branch = A.state.currentBranch || '';
-      const generation = ++operation, workspace = A.api.token;
-      abort = new AbortController(); busy = true; controls(); error('');
+      const task = operations.begin('checking');
+      controls(); error('');
       let checkingPath;
       try {
         const staged = [];
         for (const [index, path] of paths.entries()) {
           checkingPath = path;
           status('正在检查并加入 ' + (index + 1) + '/' + paths.length + ' · ' + path);
-          staged.push({ ...(await capture.collect(path, { ...settings, previous: recipes.get(sourceKey(repositoryRoot, path))?.previous }, abort.signal)), path });
-          if (generation !== operation || workspace !== A.api.token) return;
+          staged.push({ ...(await capture.collect(path, { ...settings, previous: recipes.get(sourceKey(repositoryRoot, path))?.previous }, task.signal)), path });
+          if (!task.current()) return;
         }
         if (staged.some(item => !item.current())) throw Error('源内容已变化，请重新加入本批手册。');
         if (new Set([...recipes.keys(), ...paths.map(path => sourceKey(repositoryRoot, path))]).size > 30) throw Error('本版最多组合 30 份手册。');
@@ -272,42 +281,41 @@
         }
         chosenModel = model; invalidate(); renderCollection(); status('已加入 ' + staged.length + ' 份手册快照，可预览或继续添加。');
       } catch (cause) {
-        if (generation !== operation) return;
+        if (!task.current()) return;
         const issues = await root.DitaManualDomain.describeNoteIssues(cause.issues, root.DitaBrowserFiles.sha256);
-        if (generation !== operation) return;
+        if (!task.current()) return;
         error(cause.message); status('加入未完成，已添加的其它手册仍保留。');
         renderNoteIssues(get('knowledgeQuickIssues'), issues, { repositoryRoot, branch, path: checkingPath, filterPath: settings.filterPath }, () => add());
       }
-      finally { if (generation === operation) { busy = false; controls(); } }
+      finally { if (task.finish()) controls(); }
     }
     async function batch(keys = [...recipes.keys()]) {
-      if (busy || !keys.length) return;
+      if (operations.busy || !keys.length) return;
       if (loading) { status('来源列表正在读取，请稍后核对。'); return; }
-      const generation = ++operation, workspace = A.api.token, staged = new Map(); abort = new AbortController(); const signal = abort.signal;
-      busy = true; error(''); invalidate();
+      const task = operations.begin('checking'), staged = new Map();
+      error(''); invalidate();
       for (const key of keys) { parts.delete(key); sourceStates.set(key, { state: 'pending', message: '等待核对' }); }
       renderCollection();
-      const active = () => generation === operation && workspace === A.api.token && !signal.aborted;
       try {
         for (const [index, key] of keys.entries()) {
-          if (!active()) return;
+          if (!task.current()) return;
           const recipe = recipes.get(key); sourceStates.set(key, { state: 'running', message: '正在读取与检查来源…' }); renderCollection();
           status('正在核对 ' + (index + 1) + '/' + keys.length + ' · ' + recipe.repository + ' / ' + recipe.title);
           try {
-            const result = await batchCapture.collect(recipe, chosenModel, signal); if (!active()) return;
+            const result = await batchCapture.collect(recipe, chosenModel, task.signal); if (!task.current()) return;
             staged.set(key, result); sourceStates.set(key, { state: 'success', message: '内容检查通过，等待整批来源复核' });
           } catch (cause) {
-            if (!active()) return;
+            if (!task.current()) return;
             sourceStates.set(key, { state: 'error', message: cause.message, noteIssues: cause.noteIssues });
           }
           renderCollection();
         }
         for (const [key, result] of staged) {
-          if (!active()) return;
-          try { await result.verify(); if (!active()) return; }
-          catch (cause) { if (!active()) return; sourceStates.set(key, { state: 'error', message: cause.message }); staged.delete(key); }
+          if (!task.current()) return;
+          try { await result.verify(); if (!task.current()) return; }
+          catch (cause) { if (!task.current()) return; sourceStates.set(key, { state: 'error', message: cause.message }); staged.delete(key); }
         }
-        if (!active()) return;
+        if (!task.current()) return;
         for (const [key, result] of staged) {
           if (!result.current()) {
             sourceStates.set(key, { state: 'error', message: '编辑内容已变化，请保存后重新核对' });
@@ -319,7 +327,7 @@
         }
         const failures = keys.length - staged.size;
         status('核对完成：' + staged.size + '/' + keys.length + ' 份通过' + (failures ? '，' + failures + ' 份需处理，可编辑来源后重试未完成项。' : '。所有来源就绪后，可预览并统一导出。'));
-      } finally { if (generation === operation) { busy = false; invalidate(); renderCollection(); } }
+      } finally { if (task.finish()) { invalidate(); renderCollection(); } }
     }
     function showProgress(value) {
       const labels = { validate: '检查发布内容', index: '建立检索索引', render: '生成阅读页面', capacity: '核对交付大小',
@@ -333,23 +341,24 @@
       get('knowledgePublishDetail').textContent = detail;
       if (Number.isFinite(value.bytes)) get('knowledgeCapacity').textContent = '压缩前核算 ' + (value.bytes / 1048576).toFixed(2) + ' MiB / 上限 64 MiB';
       const vectors = value.stage === 'vectors';
-      if (vectors !== generatingVectors) { generatingVectors = vectors; controls(); }
+      if (operations.setVectorStage(vectors)) controls();
       if (vectors && Number.isFinite(value.reusedManuals)) get('knowledgeVectorStatus').textContent = '向量：复用 ' + value.reusedManuals + ' 份，重新生成 ' + value.rebuiltManuals + ' 份';
       status((labels[value.stage] || '正在准备发布') + (detail ? ' · ' + detail : '') + '…');
     }
     async function build(options) {
       if (!compiled) {
         const manuals = readyParts(); if (!manuals.length || manuals.some(part => !part)) throw Error('请先重新核对所有手册来源');
-        compiled = await publisher.prepare({ mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel, sdkVersion: get('knowledgeSdk').value, manuals }, options);
+        const prepared = await publisher.prepare({ mergeFrontMatter: get('knowledgeMergeFront').checked, title: get('knowledgeTitle').value, model: chosenModel, sdkVersion: get('knowledgeSdk').value, manuals }, options);
+        if (!options.signal.aborted) compiled = prepared;
       }
       return compiled;
     }
     async function publish(previewOnly) {
-      if (busy) return;
-      const generation = ++operation, workspace = A.api.token, semantic = !previewOnly && get('knowledgeSemantic').checked;
-      abort = new AbortController(); busy = true; publishing = true; controls();
-      const current = () => generation === operation && workspace === A.api.token;
-      const options = { signal: abort.signal, onProgress: value => { if (current()) showProgress(value); } };
+      if (operations.busy) return;
+      const task = operations.begin('publishing'), semantic = !previewOnly && get('knowledgeSemantic').checked;
+      controls();
+      const current = task.current;
+      const options = { signal: task.signal, onProgress: value => { if (current()) showProgress(value); } };
       showProgress({ stage: 'validate' });
       try {
         error(''); await build(options); if (!current()) return;
@@ -360,7 +369,7 @@
           get('knowledgePreviewDialog').showModal(); get('knowledgePreviewFrame').srcdoc = output.html;
           status('阅读页面已准备好，预览和导出使用同一份发布内容。');
         } else {
-          const output = await publisher.download({ semantic, compact: semantic && get('knowledgeCompact').checked, force: get('knowledgeRebuild').checked, token: workspace }, options);
+          const output = await publisher.download({ semantic, compact: semantic && get('knowledgeCompact').checked, force: get('knowledgeRebuild').checked, token: task.workspace }, options);
           if (!current()) return;
           lastManifest = output.manifest;
           if (semantic) {
@@ -375,7 +384,7 @@
       } catch (cause) {
         if (current()) { publisher.dispose(); compiled = null; if (cause.name !== 'AbortError') error(cause.message); }
       } finally {
-        if (current()) { busy = false; publishing = false; generatingVectors = false; get('knowledgePublishProgress').hidden = true; controls(); }
+        if (task.finish()) { get('knowledgePublishProgress').hidden = true; controls(); }
       }
     }
     const preview = () => publish(true), download = () => publish(false);
@@ -391,7 +400,7 @@
     get('knowledgeSourcesAdd').addEventListener('click', () => sources.show());
     get('knowledgeBatchCheck').addEventListener('click', () => batch());
     get('knowledgeBatchRetry').addEventListener('click', () => batch([...recipes.keys()].filter(key => !parts.has(key))));
-    get('knowledgeBatchCancel').addEventListener('click', () => { const vectors = generatingVectors, wasPublishing = publishing; cancel(); renderCollection(); if (vectors) get('knowledgeVectorStatus').textContent = '向量生成已取消，可重新导出。'; status(vectors ? '已取消向量生成，手册来源仍可用于重新导出。' : wasPublishing ? '已取消发布，手册来源仍可用于重新导出。' : '已取消核对，未完成来源需重新核对后发布。'); });
+    get('knowledgeBatchCancel').addEventListener('click', () => { const vectors = operations.phase === 'vectors', wasPublishing = operations.phase === 'publishing'; cancel(); renderCollection(); if (vectors) get('knowledgeVectorStatus').textContent = '向量生成已取消，可重新导出。'; status(vectors ? '已取消向量生成，手册来源仍可用于重新导出。' : wasPublishing ? '已取消发布，手册来源仍可用于重新导出。' : '已取消核对，未完成来源需重新核对后发布。'); });
     get('knowledgeButton').addEventListener('click', show); get('knowledgeAdd').addEventListener('click', add);
     get('knowledgeClose').addEventListener('click', () => { cancel(); get('knowledgeDialog').close(); }); get('knowledgeDialog').addEventListener('cancel', cancel);
     get('knowledgeChunkPreview').addEventListener('click', () => chunkPreview.show());
@@ -401,7 +410,7 @@
     get('knowledgeClear').addEventListener('click', () => { parts.clear(); recipes.clear(); sourceStates.clear(); chosenModel = ''; invalidate(); renderCollection(); status('发布集合已清空。'); });
     for (const id of ['knowledgeTitle', 'knowledgeSdk']) get(id).addEventListener('input', invalidate);
     for (const id of ['knowledgeVersion', 'knowledgePrefixes', 'knowledgeMode', 'knowledgeModule']) get(id).addEventListener('change', remember);
-    get('knowledgeFilter').addEventListener('change', () => { if (busy || loading || !get('knowledgeFilter').options.length || get('knowledgeFilter').selectedOptions[0]?.disabled) return; filterFailed = false; remember(); controls(); error(''); });
+    get('knowledgeFilter').addEventListener('change', () => { if (operations.busy || loading || !get('knowledgeFilter').options.length || get('knowledgeFilter').selectedOptions[0]?.disabled) return; filterFailed = false; remember(); controls(); error(''); });
     A.events.on('note-rules:changed', () => {
       let changed = false;
       for (const [key, recipe] of recipes) {

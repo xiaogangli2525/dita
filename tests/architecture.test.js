@@ -82,3 +82,37 @@ test('workspace changes discard pending Map refreshes and retain the editing buf
   await new Promise(resolve => setTimeout(resolve, 220));
   assert.equal(requests.length, 0); assert.equal(map.current, '<map><title>Pending edit</title></map>');
 });
+
+test('cancelled knowledge work cannot finish a restarted publication', () => {
+  const { createOperations } = require('../public/knowledge/knowledge-operations');
+  let workspace = 'first';
+  const operations = createOperations(() => workspace);
+  const check = operations.begin('checking');
+  operations.cancel();
+  const publish = operations.begin('publishing');
+  assert.ok(check.signal.aborted);
+  assert.equal(check.current(), false);
+  assert.equal(check.finish(), false);
+  assert.ok(operations.setVectorStage(true));
+  assert.equal(operations.phase, 'vectors');
+  workspace = 'second';
+  assert.equal(publish.current(), false);
+  const sources = operations.begin('sources');
+  assert.equal(publish.finish(), false);
+  assert.equal(operations.busy, false);
+  assert.ok(sources.current());
+  assert.ok(sources.finish());
+});
+
+test('closing a restoring AI task discards the capture before loading another source', async () => {
+  const { createRecovery } = require('../public/ai/ai-task-recovery');
+  const calls = [];
+  let current = true;
+  const recovery = createRecovery(async path => {
+    calls.push(path); current = false; return { content: 'text' };
+  }, async () => 'stamp');
+  const result = await recovery.checkSources({ fromScan: false, selected: { path: 'a', source: 'text' },
+    manual: { path: 'book', stamp: 'stamp' } }, () => current);
+  assert.equal(result, null);
+  assert.deepEqual(calls, ['a']);
+});
