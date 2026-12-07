@@ -3,16 +3,22 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { bookFromPath, flatten, mergeBooks } = require('../lib/knowledge-book');
 const semantic = require('../lib/knowledge-semantic');
 const semanticData = require('../public/knowledge/knowledge-semantic');
-const { createSearchEngine } = require('../public/knowledge/knowledge-search');
+const { createSearchEngine, rulesVersion } = require('../public/knowledge/knowledge-search');
 const { queryConstraints } = require('../public/knowledge/knowledge-retrieval').createSdkSearch();
 const { assertReadable } = require('../public/knowledge/knowledge-limits');
 
+class CliError extends Error {
+  constructor(exitCode, message) {
+    super(message);
+    this.exitCode = exitCode;
+  }
+}
+
 function defaultKnowledgePath() {
+  if (process.env.BLINK_KB) return process.env.BLINK_KB;
   const candidates = [
-    process.env.BLINK_KB,
     path.resolve(process.cwd(), 'docs', 'knowledge.json'),
     path.resolve(process.cwd(), 'knowledge.json'),
     path.resolve(process.cwd(), 'docs', 'index.html'),
@@ -30,20 +36,24 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--') { options.query.push(...args.slice(i + 1)); break; }
-    if (arg === '--merge') {
-      if (!args[i + 1] || args[i + 1].startsWith('--')) throw Error('--merge 缺少参数');
-      options.merge.push(args[++i]);
-      if (options.merge.length > 29) throw Error('最多合并 30 个知识库包');
+    const equals = arg.startsWith('--') ? arg.indexOf('=') : -1;
+    const key = equals < 0 ? arg : arg.slice(0, equals);
+    if (key === '--merge' || values.has(key)) {
+      const value = equals < 0 ? args[++i] : arg.slice(equals + 1);
+      if (value == null || (equals < 0 && value.startsWith('--'))) throw Error(key + ' 缺少参数');
+      if (key === '--merge') {
+        options.merge.push(value);
+        if (options.merge.length > 29) throw Error('最多合并 30 个知识库包');
+      } else {
+        options[key.slice(2)] = value;
+      }
     } else if (arg === '--json') options.json = true;
     else if (arg === '--list') options.list = true;
     else if (arg === '--rebuild') options.rebuild = true;
     else if (arg === '--info') options.info = true;
     else if (arg === '--serve') options.serve = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
-    else if (values.has(arg)) {
-      if (i + 1 >= args.length || args[i + 1].startsWith('--')) throw new Error(arg + ' 缺少参数');
-      options[arg.slice(2)] = args[++i];
-    } else if (arg.startsWith('-') && !queryConstraints(arg).numeric) throw new Error('未知参数：' + arg);
+    else if (arg.startsWith('-') && !queryConstraints(arg).numeric) throw new Error('未知参数：' + arg);
     else options.query.push(arg);
   }
   if (options.query.length > 1 && /^kb$/i.test(options.query[0])) options.query.shift();
@@ -52,14 +62,19 @@ function parseArgs(args) {
     if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 50) throw new Error('--limit 必须是 1～50 的整数');
   }
   if (options.rebuild && !options['build-index']) throw Error('--rebuild 仅用于 --build-index');
-  if (options.block && !options.get) throw Error('--block 仅用于 --get');
+  if (options.get !== undefined && !/^[^#]+#[\s\S]+$/.test(options.get)) throw Error('--get 引用格式应为 manualId#章节锚点');
+  if (options.block !== undefined && (!options.block || !options.get)) throw Error('--block 仅用于 --get');
   if (options.chunking && (!options['build-index'] || !['structure', 'legacy'].includes(options.chunking))) throw Error('--chunking 仅用于 --build-index，可选 structure 或 legacy');
   if (options.search && !['auto', 'lexical', 'hybrid', 'semantic'].includes(options.search)) throw Error('--search 须为 auto、lexical、hybrid 或 semantic');
   const commands = [options.list, options.info, options.get, options['build-index'], options.serve].filter(Boolean);
   if (commands.length > 1) throw new Error('管理命令不能同时使用');
   if (commands.length && options.query.length) throw new Error('管理命令不能同时带搜索问题');
   if (!commands.length && !options.query.length && !options.help) throw new Error('请输入搜索内容，或使用 --list / --info');
-  if (options.serve && options.merge.length) throw Error('网页阅读器一次打开一份发布包');
+  if (options.serve && (options.merge.length || options.json)) throw Error('--serve 一次打开一份已解压的知识库，使用文本输出');
+  if (options.query.length) {
+    const length = options.query.join(' ').trim().length;
+    if (!length || length > 500) throw Error('请输入 1～500 字符的搜索内容');
+  }
   return options;
 }
 
@@ -75,9 +90,9 @@ function resolveManual(book, value) {
       const labels = new Set([manual.module, manual.source?.repository].filter(label => label && label !== manual.title));
       return [manual.title + ' [' + manual.id + ']', ...labels].join(' · ');
     });
-    throw new Error('--manual 匹配到多份手册，请指定 ID：\n' + candidates.join('\n'));
+    throw new CliError(2, '--manual 匹配到多份手册，请指定 ID：\n' + candidates.join('\n'));
   }
-  throw new Error('找不到手册：' + value);
+  throw new CliError(2, '找不到手册：' + value);
 }
 
 function sourceFor(book, manualId) {
@@ -136,6 +151,7 @@ async function main() {
   }
 
   try {
+    const { bookFromPath, flatten, mergeBooks } = require('../lib/knowledge-book');
     const selectedPath = options.kb || defaultKnowledgePath();
     if (!selectedPath) throw new Error('没有找到知识库。请使用 --kb 指定 ZIP/目录，或设置 BLINK_KB 环境变量。');
     const knowledgePath = path.resolve(selectedPath);
@@ -147,7 +163,10 @@ async function main() {
     const knowledgePaths = [knowledgePath, ...options.merge.map(name => path.resolve(name))];
     const books = knowledgePaths.map(name => bookFromPath(name, { structured: !!options['build-index'] && options.chunking !== 'legacy' }));
     const outdated = books.some(value => value.semantic && !semanticData.compatible(value.semantic));
-    const ignoreSemantic = !!options['build-index'] || options.search === 'lexical' || outdated;
+    const auto = !options.search || options.search === 'auto';
+    const hasAllIndexes = books.every(item => semanticData.compatible(item.semantic));
+    const ignoreSemantic = options.info || options.list || options.get || !!options['build-index'] ||
+      options.search === 'lexical' || outdated || (auto && !hasAllIndexes);
     const book = books.length === 1 ? books[0] : mergeBooks(books, { ignoreSemantic });
     const knowledgeBase = { path: knowledgePath, paths: knowledgePaths, title: book.title, model: book.model, sdkVersion: book.sdkVersion };
     const records = flatten(book);
@@ -171,22 +190,27 @@ async function main() {
       return;
     }
     const engine = createSearchEngine();
-    const engineVersion = require('../public/knowledge/knowledge-retrieval').createSdkSearch().version;
+    const engineVersion = engine.engineVersion;
     let searchIndex = book.index?.compiled ? book.index : null;
     function ensureSearchIndex() { if (!searchIndex) searchIndex = engine.build(records); return searchIndex; }
 
     if (options.info) {
+      const indexes = books.map(item => item.semantic).filter(Boolean);
       const info = { schema: 1, title: book.title, model: book.model, sdkVersion: book.sdkVersion,
-        generatedAt: book.generatedAt, manualCount: book.manuals.length, chapterCount: records.length,
-        searchEngine: engineVersion, semantic: book.semantic ? { profile: book.semantic.profile.id, chunks: book.semantic.chunks.length,
-          vectorEncoding: semanticData.vectorEncoding(book.semantic.schema), compatible: semanticData.compatible(book.semantic) } : null, manuals: book.manuals.map(manual => ({
-          id: manual.id, title: manual.title, version: manual.version, chapters: manual.entries.length,
+        generatedAt: book.generatedAt ?? null, manualCount: book.manuals.length, chapterCount: records.length,
+        searchEngine: engineVersion, searchRulesVersion: rulesVersion,
+        publishedRulesVersions: books.map(item => item.searchRulesVersion ?? null),
+        semantic: indexes.length ? { profile: indexes[0].profile.id, chunks: indexes.reduce((n, index) => n + index.chunks.length, 0),
+          vectorEncoding: indexes.every(index => index.schema === 2) ? 'int8' : 'float32', compatible: hasAllIndexes } : null,
+        manuals: book.manuals.map(manual => ({
+          id: manual.id, title: manual.title, version: manual.version || '', chapters: manual.entries.length,
           module: manual.module || manual.title, source: sourceFor(book, manual.id)
         })) };
       if (options.json) outputJson(info);
       else {
         process.stdout.write(book.title + '\n型号：' + book.model + ' · SDK：' + book.sdkVersion +
           '\n手册：' + book.manuals.length + ' · 章节：' + records.length + ' · 检索引擎：' + engineVersion +
+          '\n运行时检索规则：' + rulesVersion + ' · 发布时：' + info.publishedRulesVersions.map(value => value || '未知').join(', ') +
           (info.semantic?.compatible ? ' · 向量：' + info.semantic.vectorEncoding : '') + '\n');
       }
       return;
@@ -194,7 +218,7 @@ async function main() {
 
     if (options.list) {
       const manuals = book.manuals.map(manual => ({ id: manual.id, title: manual.title,
-        version: manual.version, chapters: manual.entries.length, module: manual.module || manual.title }));
+        version: manual.version || '', chapters: manual.entries.length, module: manual.module || manual.title }));
       if (options.json) outputJson({ schema: 1, title: book.title, manuals });
       else manuals.forEach(manual => process.stdout.write(manual.title + ' [' + manual.id + '] · ' + manual.chapters + ' 章\n'));
       return;
@@ -202,20 +226,19 @@ async function main() {
 
     if (options.get) {
       const split = options.get.indexOf('#');
-      if (split < 1 || split === options.get.length - 1) throw new Error('--get 引用格式应为 manualId#章节锚点');
       const manualId = options.get.slice(0, split), anchor = options.get.slice(split + 1);
       const manual = book.manuals.find(item => item.id === manualId);
-      if (!manual) throw new Error('找不到手册 ID：' + manualId);
+      if (!manual) throw new CliError(1, '找不到手册 ID：' + manualId);
       const entry = manual.entries.find(item => item.anchor === anchor);
-      if (!entry) throw new Error('找不到章节锚点：' + anchor);
+      if (!entry) throw new CliError(1, '找不到章节锚点：' + anchor);
       const result = { schema: 1, id: manual.id + '#' + entry.anchor, title: entry.title,
         manual: manual.title, module: manual.module || manual.title, text: entry.text,
         sourcePath: entry.sourcePath || '', fingerprint: entry.fingerprint || '', source: sourceFor(book, manual.id), knowledgeBase };
       if (options.block) {
         const structure = require('../public/knowledge/knowledge-structure').validate(entry);
-        if (!structure) throw Error('本章没有结构块，请重新核对发布；仍可使用 --get 读取整章');
+        if (!structure) throw new CliError(1, '本章没有结构块，请重新核对发布；仍可使用 --get 读取整章');
         const unit = structure.units.find(item => item.id === options.block);
-        if (!unit) throw Error('找不到结构块 ID：' + options.block);
+        if (!unit) throw new CliError(1, '找不到结构块 ID：' + options.block);
         result.block = { id: unit.id, kind: unit.kind, sourceAnchor: unit.sourceAnchor, fingerprint: unit.fingerprint,
           section: unit.section, context: unit.context, notes: unit.notes };
         result.text = [...unit.section, ...unit.context, unit.text, ...unit.notes.map(note => '注脚：' + note.text)].filter(Boolean).join('\n');
@@ -228,21 +251,27 @@ async function main() {
 
     const manual = options.manual ? resolveManual(book, options.manual) : null;
     const query = options.query.join(' ').trim();
-    if (query.length > 500) throw new Error('搜索内容不能超过 500 个字符');
     const scoped = engine.scopeQuery(query, book.model);
     if (scoped.warning) throw Error(scoped.warning);
     const filters = { module: options.module || '', mode: options.mode || '' };
     let searchMode = options.search || 'auto';
     if (searchMode === 'auto') searchMode = semanticData.compatible(book.semantic) ? 'hybrid' : 'lexical';
     const warnings = outdated && searchMode === 'lexical' ? ['语义索引版本已更新，当前使用关键词检索。请使用 --build-index 重新生成以启用新版语义检索。'] : [];
-    if (searchMode !== 'lexical' && outdated) throw Error('语义索引编码配置已更新，请使用 --build-index 重新生成');
     const lexical = engine.search(records, ensureSearchIndex(), scoped.query, manual?.id || '', 50, filters);
     // Exact command names and error codes retain their existing hard constraints.
     if (semantic.requiresLexical(scoped.query)) searchMode = 'lexical';
+    if (searchMode !== 'lexical' && outdated) throw Error('语义索引编码配置已更新，请使用 --build-index 重新生成');
+    if (auto && !hasAllIndexes && !outdated && !semantic.requiresLexical(scoped.query)) warnings.push('缺少兼容的语义索引，当前使用关键词检索。');
     let hits = lexical.slice(0, options.limit);
     if (searchMode !== 'lexical') {
       if (!book.semantic) throw Error('此知识库尚无语义索引，请在工作台勾选离线语义索引后重新发布，或由发布人员使用 --build-index 生成');
-      hits = await semantic.search(records, book.semantic, scoped.query, lexical, { ...filters, manualId: manual?.id || '', limit: options.limit, semanticOnly: searchMode === 'semantic' });
+      try {
+        hits = await semantic.search(records, book.semantic, scoped.query, lexical, { ...filters, manualId: manual?.id || '', limit: options.limit, semanticOnly: searchMode === 'semantic' });
+      } catch (error) {
+        if (!auto || !['ENOENT', 'MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED'].includes(error.cause?.code || error.code)) throw error;
+        searchMode = 'lexical';
+        warnings.push(error.message + ' 当前使用关键词检索。');
+      }
     }
     const results = hits.map(hit => {
       const record = records[hit.position], source = sourceFor(book, record.manualId);
@@ -257,7 +286,7 @@ async function main() {
         ...(hit.chunk ? { chunk: { ...hit.chunk, blockId: record.structure?.units.some(unit => unit.id === hit.chunk.unitId) ? hit.chunk.unitId : undefined } } : {}), source };
     });
     if (options.json) outputJson({ schema: 1, query, knowledgeBase,
-      searchEngine: engineVersion, searchMode, warnings, count: results.length, results });
+      searchEngine: engineVersion, searchRulesVersion: rulesVersion, searchMode, warnings, count: results.length, results });
     else if (!results.length) {
       warnings.forEach(message => process.stderr.write(message + '\n'));
       process.stdout.write('没有找到相关内容：' + query + '\n');
@@ -278,7 +307,9 @@ async function main() {
     }
   } catch (error) {
     process.stderr.write('错误：' + error.message + '\n');
-    process.exitCode = 1;
+    if (error instanceof CliError) process.exitCode = error.exitCode;
+    else if (error instanceof ReferenceError || error instanceof TypeError) process.exitCode = 4;
+    else process.exitCode = 3;
   }
 }
 

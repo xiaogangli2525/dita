@@ -63,6 +63,8 @@ def read_book(path, *, expected=None):
             raise ValueError(f"知识库与工程不匹配：{path}。预期 {expected!r}，实际 {actual!r}")
     manual_ids = set()
     for manual in manuals:
+        if not isinstance(manual, dict) or not all(isinstance(manual.get(k), str) for k in ("id", "title")):
+            raise ValueError("知识库手册格式无效")
         manual_id = manual["id"]
         entries = manual.get("entries")
         if manual_id in manual_ids or not isinstance(entries, list) or not entries:

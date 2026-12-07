@@ -54,7 +54,11 @@ def run_kb(python_exe, launcher, project_root, config_file, blink_entry, kb_args
 | 3 | 工程配置、文档、索引或依赖错误 |
 | 4 | 未预期的内部异常 |
 
-独立 Python CLI 同步采用上述退出码。依赖旧版错误码 1 的脚本应改为检查非零值或区分上述类别。
+Node 和 Python CLI 的公共命令采用上述退出码。依赖旧版错误码 1 的脚本应改为检查非零值或区分上述类别。
+
+新导出的清单通过 `search.rulesVersion` 标识查询、排序与证据规则，HTML 和 knowledge.json 通过 `searchRulesVersion` 保存同一发布版本。修改这些规则的行为时，在 `knowledge-search.js` 更新此版本。索引格式、检索引擎和向量模型各自保留原有版本。
+
+`--info --json` 中的 `searchRulesVersion` 是当前 CLI 实际执行的规则版本。`publishedRulesVersions` 按主知识库和各 `--merge` 参数的顺序记录各包发布时的版本，旧包为 `null`。搜索 JSON 也包含运行时版本，旧包可以直接使用新版 CLI。
 
 ## 验收
 

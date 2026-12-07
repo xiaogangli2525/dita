@@ -32,7 +32,7 @@ export interface KnowledgeManual { readonly frontCandidates?: readonly FrontCand
 export type KnowledgeBookManual = Pick<KnowledgeManual, 'id' | 'title' | 'version' | 'body' | 'toc' | 'entries' | 'mode' | 'module'> & {
   readonly scopeSummary?: string; readonly source: Pick<KnowledgeSource, 'repository' | 'commit' | 'dirty'>;
 };
-export interface KnowledgeBook { readonly commonChapters?: readonly CommonChapter[];
+export interface KnowledgeBook { readonly searchRulesVersion?: string; readonly commonChapters?: readonly CommonChapter[];
   readonly schema: 1; readonly title: string; readonly model: string; readonly sdkVersion: string; readonly generatedAt: string;
   readonly manuals: readonly KnowledgeBookManual[];
   index: SearchIndex;

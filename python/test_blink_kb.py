@@ -56,6 +56,51 @@ class OfflineKB(unittest.TestCase):
                                str(root), str(config), str(root / "blink cli"), *args],
                               cwd=Path(__file__).resolve().parent, env=env, capture_output=True, encoding="utf-8", timeout=20)
 
+    @unittest.skipUnless(os.environ.get("BLINK_TEST_KB"), "requires the integration environment with both CLIs")
+    def test_node_python_public_contract(self):
+        repo = Path(__file__).resolve().parents[1]
+        row = json.loads((repo / "tests/fixtures/kb-count-entry.json").read_text(encoding="utf-8"))
+        data = dict(schema=1, title="SDK", model="SAMPLE", sdkVersion="v1", searchRulesVersion="0.9.0",
+                    manuals=[dict(id="probe", title="资源", entries=[row])])
+        book = self.path.with_name("手册 A.json")
+        book.write_text(json.dumps(data), encoding="utf-8")
+        broken = book.with_name("broken.json")
+        broken.write_text("{", encoding="utf-8")
+        ref = "probe#" + row["anchor"]
+        def compare(args, expected):
+            responses = []
+            for command in (["node", str(repo / "bin/blink-cli.js")],
+                            [sys.executable, "-X", "utf8", "-m", "blink_kb"]):
+                result = subprocess.run([*command, "--kb", str(book), "--json", *args], cwd=repo / "python",
+                                        capture_output=True, encoding="utf-8", timeout=30)
+                self.assertEqual(result.returncode, expected, (command[0], args, result.stderr))
+                if expected:
+                    self.assertEqual(result.stdout, "")
+                    self.assertTrue(result.stderr.strip())
+                else:
+                    responses.append(json.loads(result.stdout))
+            if responses:
+                self.assertEqual(responses[0], responses[1], args)
+                return responses[0]
+
+        info = compare(["--info", "--merge", str(self.path)], 0)
+        self.assertEqual(info["publishedRulesVersions"], ["0.9.0", None])
+        self.assertRegex(info["searchRulesVersion"], r"^\d+\.\d+\.\d+$")
+        compare(["--list"], 0)
+        compare(["--get=" + ref], 0)
+        compare(["--get=" + ref, "--block=b-UART"], 0)
+        output = compare(["支持多少串口", "--search=lexical"], 0)
+        self.assertEqual(output["searchRulesVersion"], info["searchRulesVersion"])
+        self.assertEqual(output["results"][0]["chunk"]["blockId"], "b-UART")
+        self.assertEqual(compare(["cm_nonexistent_912", "--search=lexical"], 0)["count"], 0)
+        for args, code in [
+            (["--get=missing#a"], 1), (["--get=" + ref, "--block=missing"], 1),
+            (["--get=bad"], 2), (["--block=missing"], 2), (["--serve"], 2),
+            (["串口", "--manual=absent"], 2), (["--kb", str(broken), "--info"], 3),
+            (["--kb", str(book.with_name("absent.json")), "--info"], 3),
+        ]:
+            compare(args, code)
+
     def test_bridge_search_and_read(self):
         result = self.bridge("串口", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)

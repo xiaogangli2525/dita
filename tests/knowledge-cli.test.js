@@ -32,6 +32,20 @@ function run(args, cwd, env = {}) {
   });
 }
 
+test('published HTML, JSON and manifest identify the same retrieval rules', async () => {
+  const { zip } = fixture();
+  const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+  const read = name => Buffer.from(files['docs/' + name]).toString('utf8');
+  const manifest = JSON.parse(read('manifest.json'));
+  const data = JSON.parse(read('knowledge.json'));
+  const html = JSON.parse(read('index.html').match(/id="kbData">(.*?)<\/script>/s)[1]);
+  const version = require('../public/knowledge/knowledge-search').rulesVersion;
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.search.rulesVersion, version);
+  assert.equal(data.searchRulesVersion, version);
+  assert.equal(html.searchRulesVersion, version);
+});
+
 test('CLI block reads preserve table context and notes without returning unrelated chapter text', t => {
   const structure = require('../public/knowledge/knowledge-structure');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blink-block-'));
@@ -137,7 +151,7 @@ test('blink-cli reports a clear error when no knowledge base is configured', () 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blink-cli-empty-'));
   try {
     const result = run(['HTTP连接失败'], dir);
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 3);
     assert.match(result.stderr, /没有找到知识库/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -199,7 +213,7 @@ test('CLI bounds actual decompressed data even when ZIP size metadata is inaccur
   bytes.writeUInt32LE(1, central + 24);
   const zipPath = path.join(dir, 'knowledge.zip'); fs.writeFileSync(zipPath, bytes);
   const result = run(['--kb', zipPath, '--info']);
-  assert.equal(result.status, 1);
+  assert.equal(result.status, 3);
   assert.match(result.stderr, /解压后超过 128 MiB/);
 });
 
@@ -220,7 +234,7 @@ test('CLI merges compatible manual packs and keeps chapter reads bound to every 
   assert.match(JSON.parse(get.stdout).text, /SECOND_MANUAL_CONTENT/);
   assert.deepEqual(JSON.parse(get.stdout).knowledgeBase.paths, [a, b]);
   const duplicate = run(['--kb', a, '--merge', a, '--info']);
-  assert.equal(duplicate.status, 1); assert.match(duplicate.stderr, /重复手册/);
+  assert.equal(duplicate.status, 3); assert.match(duplicate.stderr, /重复手册/);
 });
 
 
@@ -238,7 +252,7 @@ test('older semantic profiles remain readable and auto falls back without mixing
   assert.match(value.warnings[0], /重新生成/);
   for (const mode of ['semantic', 'hybrid']) {
     const explicit = run(['--kb', target, 'HTTP连接失败', '--search', mode]);
-    assert.equal(explicit.status, 1); assert.match(explicit.stderr, /--build-index/);
+    assert.equal(explicit.status, 3); assert.match(explicit.stderr, /--build-index/);
   }
   const info = run(['--kb', target, '--info', '--json']);
   assert.equal(JSON.parse(info.stdout).semantic.compatible, false);
