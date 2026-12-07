@@ -127,8 +127,10 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
       const after = window.DitaAuthorSource.updateSource(input, surface);
       const args = { map: { title: 'CDATA', children: [{ type: 'file', path: 'cdata.dita' }] }, files: new Map([['cdata.dita', { current: input }]]) };
       const html = await window.DitaVisualCore.exportMapToHtml(args), md = await window.DitaVisualCore.exportMapToMarkdown(args);
+      const preview = new DOMParser().parseFromString(window.DitaVisualCore.renderMarkdownToHtml(md), 'text/html');
       return { unchanged: before === input, exact: after === input.replace('🔧 &amp; HTTP</title>', '🔧 &amp; HTTP 更新</title>'),
-        visible: surface.textContent.includes('A < B'), html: html.includes('A &lt; B'), md: md.includes('A < B') };
+        visible: surface.textContent.includes('A < B'), html: html.includes('A &lt; B'),
+        md: md.includes('A &lt; B') && preview.body.textContent.includes('A < B') };
     });
     assert.deepEqual(result, { unchanged: true, exact: true, visible: true, html: true, md: true });
   });
