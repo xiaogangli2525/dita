@@ -24,6 +24,8 @@ declare global {
   var DitaAiEditCore: typeof import('../public/ai/ai-edit-core');
   var DitaAiConversation: typeof import('../public/ai/ai-conversation');
   var DitaAiContext: typeof import('../public/ai/ai-context');
+  var DitaAiTaskRecovery: typeof import('../public/ai/ai-task-recovery');
+  var DitaKnowledgeOperations: typeof import('../public/knowledge/knowledge-operations');
   var DitaAiTaskStore: typeof import('../public/ai/ai-task-store');
   var DitaSearchCore: typeof import('../public/search-core');
   var DitaBrowserFiles: typeof import('../public/browser-files');
