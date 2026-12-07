@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,13 @@ class Failure(Exception):
 def require(condition, message):
     if not condition:
         raise Failure(message)
+
+
+def contains_expected(text, token):
+    # Keep literal substring matching, but do not split integers or decimals.
+    left = r"(?<!\d)(?<!\d[.．])" if token[0].isdecimal() else ""
+    right = r"(?!\d|[.．]\d)" if token[-1].isdecimal() else ""
+    return re.search(left + re.escape(token) + right, text) is not None
 
 
 def identity(data):
@@ -80,7 +88,8 @@ def check(args, work):
     require(read["id"] == hit["id"] and read["block"]["id"] == block and
             read["block"]["sourceAnchor"] == chunk["sourceAnchor"], "原文位置与搜索结果不一致")
     for token in args.expect:
-        require(token in hit["excerpt"] and token in read["text"], "摘要或原文缺少预期内容 " + token)
+        require(contains_expected(hit["excerpt"], token) and contains_expected(read["text"], token),
+                "摘要或原文缺少预期内容 " + token)
     print("PASS 首条结果、摘要与原文定位", block)
 
     # Positive control proves the override works before testing each invalid identity.

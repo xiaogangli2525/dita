@@ -16,6 +16,20 @@ from blink_kb.__main__ import get_args, run
 from blink_kb.book import parse_html, read_book
 
 
+class AcceptanceText(unittest.TestCase):
+    def test_numeric_boundaries(self):
+        from check_blink_sdk import contains_expected
+
+        label = "最大组数：4"
+        for value in ("40", "41", "4.5", "4．５"):
+            self.assertFalse(contains_expected("最大组数：" + value, label))
+        self.assertFalse(contains_expected("14组", "4组"))
+        self.assertFalse(contains_expected("3.4组", "4组"))
+        self.assertTrue(contains_expected("最大组数：40，最大组数：4组", label))
+        self.assertTrue(contains_expected("含日志专用口。", "专用"))
+        self.assertFalse(contains_expected("v1x2", "v1.2"))
+
+
 class OfflineKB(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -138,7 +152,7 @@ class OfflineKB(unittest.TestCase):
         if not (client / "launch-kb.py").is_file():
             self.skipTest("fixture is not a portable bundle")
         fixtures = Path(__file__).resolve().parents[1] / "tests/fixtures"
-        first = self.path.parent.resolve() / "SDK A"
+        first = self.path.parent.resolve() / "中文 SDK A"
         second = self.path.parent.resolve() / "中文 SDK 'B'"
         shutil.copytree(fixtures / "blink-project", first)
         second.mkdir()
@@ -156,12 +170,12 @@ class OfflineKB(unittest.TestCase):
             kb = dict(path="knowledge.json", model=model, sdkVersion=version)
             (root / "blink-cli.json").write_text(json.dumps(dict(schema=1, operations=dict(kb=kb))), encoding="utf-8")
 
-        def invoke(command):
+        def invoke(command, cwd=first, python=sys.executable):
             script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n" + command + "\nexit $LASTEXITCODE"
             encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
             return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                                  cwd=first, env=dict(os.environ, BLINK_PYTHON=sys.executable),
-                                  capture_output=True, encoding="utf-8", timeout=40)
+                                  cwd=cwd, env=dict(os.environ, BLINK_PYTHON=python),
+                                  capture_output=True, encoding="utf-8", timeout=90)
 
         def quote(value):
             return "'" + str(value).replace("'", "''") + "'"
@@ -188,14 +202,27 @@ class OfflineKB(unittest.TestCase):
         self.assertEqual(wrong.returncode, 3)
         self.assertEqual(wrong.stdout, "")
         checker = Path(__file__).with_name("check_blink_sdk.py").resolve()
-        check = [sys.executable, "-X", "utf8", str(checker), str(first), "--model", "MR380R",
-                 "--sdk-version", "v1", "--other-root", str(second), "--expect", "最大组数：4", "--expect", "日志专用口"]
-        good = subprocess.run(check, capture_output=True, encoding="utf-8", timeout=90)
+        shutil.copy2(checker, first)
+        # Match the shipped MR380R v1 batch file regardless of Git checkout settings.
+        wrapper = first / "verify-kb.cmd"
+        wrapper.write_bytes(wrapper.read_text(encoding="ascii").replace("\n", "\r\n").encode("ascii"))
+        verify = "& " + quote(wrapper)
+        check = (verify + " --other-root " + quote(second) +
+                 " --query '支持多少串口' --expect '最大组数：4' --expect '引脚复用' --expect '日志专用口'")
+        good = invoke(check, cwd=second)
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("PASS -C", good.stdout)
-        bad = subprocess.run([*check, "--expect", "缺少此内容"], capture_output=True, encoding="utf-8", timeout=90)
+        bad = invoke(check + " --expect '缺少此内容'", cwd=second)
         self.assertEqual(bad.returncode, 1)
         self.assertIn("缺少预期内容", bad.stderr)
+        self.assertEqual(invoke(verify + " --query 'UART'").returncode, 2)
+
+        # The documented local venv must win over a stale BLINK_PYTHON setting.
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(target / ".venv")],
+                       check=True, timeout=60)
+        local = invoke(verify, cwd=second, python=str(first / "missing.exe"))
+        self.assertEqual(local.returncode, 0, local.stderr)
+        self.assertIn("SKIP 第二工程", local.stdout)
         book["sdkVersion"] = "wrong"
         (second / "knowledge.json").write_text(json.dumps(book), encoding="utf-8")
         self.assertEqual(invoke(switched + " --get 'm#second'").returncode, 3)
