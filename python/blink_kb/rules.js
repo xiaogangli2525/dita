@@ -11,6 +11,7 @@ globalThis.configure = rows => {
 };
 const operations = {
   version: () => sdk.version,
+  rulesVersion: () => DitaKnowledgeSearch.rulesVersion,
   page: book => DitaKnowledgeReader.renderPage(book, { localSemantic: true }),
   scopeQuery: (query, model) => engine.scopeQuery(query, model),
   constraints: query => sdk.queryConstraints(query),

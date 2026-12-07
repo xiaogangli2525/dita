@@ -307,14 +307,15 @@
     }
     /** @param {readonly import('./knowledge-contracts').SearchRecord[]} records @param {import('./knowledge-contracts').SearchIndex} index */
     function prepare(records, index) { engine(records, index); }
-    return { question, countRequest, scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
+    return { engineVersion: sdk.version, question, countRequest, scopeQuery, tokens, highlightTerms, metadata, aliasesFor, build, search, suggest, excerpt, prepare };
   }
   function runtimeSource() {
     const { SCHEMA, fingerprint, prose, validate } = blocks();
     const validator = `(() => { const SCHEMA = ${SCHEMA}, fingerprint = ${fingerprint}, prose = ${prose}; return ${validate}; })()`;
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
-  const api = { createSearchEngine, runtimeSource };
+  // Bump for user-visible changes to query interpretation, ranking or evidence.
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.0' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 

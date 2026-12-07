@@ -174,6 +174,7 @@ def run(args):
         return chapter(manuals, args, base)
     search = Search(books)
     version = search.rules.call("version")
+    rules_version = search.rules.call("rulesVersion")
     if args.info or args.list:
         summaries = [dict(id=m["id"], title=m["title"], version=m.get("version") or "",
                           chapters=len(m["entries"]), module=m.get("module") or m["title"], source=source_of(m))
@@ -188,7 +189,8 @@ def run(args):
                         compatible=all(search.compatible)) if indexes else None
         return dict(schema=1, title=first["title"], model=first["model"], sdkVersion=first["sdkVersion"],
                     generatedAt=first.get("generatedAt"), manualCount=len(manuals), chapterCount=len(search.records),
-                    searchEngine=version, semantic=semantic, manuals=summaries)
+                    searchEngine=version, searchRulesVersion=rules_version,
+                    publishedRulesVersions=[b.get("searchRulesVersion") for b in books], semantic=semantic, manuals=summaries)
     query = " ".join(args.query).strip()
     options = dict(manualId=manual_id(manuals.values(), args.manual) if args.manual else "",
                    module=args.module, mode=args.mode, limit=args.limit)
@@ -198,7 +200,7 @@ def run(args):
         search.prepare_vectors()
     mode, hits = search.search(query, args.search, options, warnings=warnings)
     results = describe_hits(search, hits, query, manuals)
-    return dict(schema=1, query=query, knowledgeBase=base, searchEngine=version,
+    return dict(schema=1, query=query, knowledgeBase=base, searchEngine=version, searchRulesVersion=rules_version,
                 searchMode=mode, warnings=warnings, count=len(results), results=results)
 
 
@@ -213,6 +215,8 @@ def print_result(data, args, command):
     elif args.info:
         print(f'{data["title"]} · 型号：{data["model"]} · SDK：{data["sdkVersion"]}')
         print(f'手册：{data["manualCount"]} · 章节：{data["chapterCount"]} · 检索引擎：{data["searchEngine"]}')
+        published = ', '.join(v or '未知' for v in data['publishedRulesVersions'])
+        print(f'运行时检索规则：{data["searchRulesVersion"]} · 发布时：{published}')
     else:
         for warning in data["warnings"]:
             print(warning, file=sys.stderr)

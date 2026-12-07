@@ -124,17 +124,18 @@
       if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); }
       return value;
     }
-    const manifest = { schema: 1, title, model, sdkVersion, generatedAt, renderer: 'offline-knowledge-v1', mergeFrontMatter, search: { schema: 2, engine: 'sdk-search-1.2.2' },
+    const engine = search.createSearchEngine();
+    const manifest = { schema: 1, title, model, sdkVersion, generatedAt, renderer: 'offline-knowledge-v1', mergeFrontMatter, search: { schema: 2, engine: 'sdk-search-' + engine.engineVersion, rulesVersion: search.rulesVersion },
       manuals: manuals.map(manual => ({ id: manual.id, title: manual.title, version: manual.version, model, capturedAt: manual.capturedAt,
         mode: manual.mode || 'other', module: manual.module || manual.title, searchEntries: manual.entries.map(entry => ({ sourcePath: entry.sourcePath || '', fingerprint: entry.fingerprint || '', kind: entry.kind || 'guide', aliases: entry.aliases || [], definedSymbols: entry.definedSymbols || [] })),
         file: 'manuals/' + manual.id + '.html', chapters: manual.entries.length, source: manual.source, report: manual.report, htmlSha256: manual.htmlSha256 })) };
     /** @type {import('./knowledge-contracts').KnowledgeBook} */
-    const book = { schema: 1, title, model, sdkVersion, generatedAt, index: { schema: 2, compiled: {} }, ...(mergeFrontMatter && manuals.length > 1 ? { commonChapters } : {}), manuals: manuals.map(manual => ({ id: manual.id, title: manual.title,
+    const book = { schema: 1, searchRulesVersion: search.rulesVersion, title, model, sdkVersion, generatedAt, index: { schema: 2, compiled: {} }, ...(mergeFrontMatter && manuals.length > 1 ? { commonChapters } : {}), manuals: manuals.map(manual => ({ id: manual.id, title: manual.title,
       version: manual.version, ...(mergeFrontMatter && manuals.length > 1 ? { scopeSummary: manual.frontCandidates?.find(item => item.title === '适用型号')?.scopeSummary } : {}), mode: manual.mode || 'other', module: manual.module || manual.title, body: manual.body, toc: manual.toc, entries: manual.entries,
       source: { repository: manual.source.repository, commit: manual.source.commit, dirty: manual.source.dirty } })) };
     const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title, mode: manual.mode, module: manual.module })));
     onProgress({ stage: 'index' });
-    book.index = search.createSearchEngine().build(records);
+    book.index = engine.build(records);
     freeze(book); freeze(manifest); freeze(manuals);
     onProgress({ stage: 'render' });
     const html = reader.renderPage(book);
@@ -149,7 +150,7 @@
       const readme = createReadme(model, sdkVersion, Boolean(semantic));
       const finalManifest = semantic ? freeze({ ...manifest, semantic: manifestIndex(structuredClone(semantic.profile), semantic.chunks.length, semantic.schema) }) : manifest;
       // CLI data contains chapter text and provenance; its index is built at query time.
-      const cliBook = { schema: book.schema, title: book.title, model: book.model, sdkVersion: book.sdkVersion,
+      const cliBook = { schema: book.schema, searchRulesVersion: book.searchRulesVersion, title: book.title, model: book.model, sdkVersion: book.sdkVersion,
         generatedAt: book.generatedAt, ...(semantic ? { semantic } : {}), manuals: book.manuals.map(manual => ({
           id: manual.id, title: manual.title, version: manual.version, mode: manual.mode, module: manual.module,
           entries: manual.entries, source: manual.source
