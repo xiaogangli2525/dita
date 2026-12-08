@@ -59,6 +59,28 @@ test('real HTTP delivery has one note frame, readable filter labels and reviewed
   const text=await doc.locator('.export-footnotes').innerText(),names=text.match(/\b(?:ML|MN|MR)\d+[A-Z0-9]*(?:-[A-Z0-9]+)*\b/g)||[];assert.ok(names.length);assert.ok(names.every(name=>name===model),names.join(','));
   assert.match(text,/分包是在网络包/);assert.equal(await doc.locator('.footnote-backlink').count(),await doc.locator('.export-footnotes > ol > li').count());
   if(model==='ML307G'&&process.env.DITA_QA_SCREENSHOTS){const note=doc.locator('.dita-note').filter({hasText:/创建HTTP实例前/}).first();await note.screenshot({path:path.join(process.env.DITA_QA_SCREENSHOTS,'http-export-note.png')});await doc.locator('.export-footnotes').screenshot({path:path.join(process.env.DITA_QA_SCREENSHOTS,'http-export-footnotes.png')});}
+  if (model === 'ML307G') {
+   const file = path.join(temp, 'HTTP-manual.html'); await fs.writeFile(file, html);
+   await doc.goto(require('node:url').pathToFileURL(file).href);
+   const nav = doc.getByRole('navigation', { name: '章节目录' }), main = doc.locator('main');
+   const links = nav.locator('a'), link = links.nth(8), hash = await link.getAttribute('href');
+   assert.equal(await links.count(), await main.locator('h2[id^="sec-"]').count());
+   const side = await nav.boundingBox(), content = await main.boundingBox();
+   assert.ok(side.x + side.width < content.x);
+   await link.click();
+   await doc.waitForFunction(hash => location.hash === hash && Math.abs(document.querySelector(hash).getBoundingClientRect().top) < 30, hash);
+   assert.ok((await nav.boundingBox()).y >= 0);
+   await doc.setViewportSize({ width: 390, height: 780 });
+   assert.equal(await link.isVisible(), false);
+   const toggle = doc.getByRole('checkbox', { name: '章节目录' });
+   await toggle.focus(); await toggle.press('Space');
+   assert.equal(await link.isVisible(), true); await links.nth(2).click();
+   assert.equal(await doc.evaluate(() => location.hash), await links.nth(2).getAttribute('href'));
+   assert.ok(await doc.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+   await doc.emulateMedia({ media: 'print' });
+   assert.equal(await nav.evaluate(el => getComputedStyle(el).position), 'static');
+   assert.ok(await links.first().isVisible());
+  }
   await doc.close();assert.equal(await page.evaluate(()=>window.DitaApp.lastDeliveryRecord.modelNotePrefixPolicy),'explicit-prefix-v1');
  });
  await open('sample.ditamap');

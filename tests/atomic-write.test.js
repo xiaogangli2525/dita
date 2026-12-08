@@ -74,3 +74,72 @@ test('a failed conflict archive retains the synced draft without changing the ta
   assert.equal(await fs.readFile(path.join(root, draft), 'utf8'), '<draft/>');
   assert.equal(await fs.readFile(target, 'utf8'), '<external/>');
 });
+
+test('guarded saves recover edits at the actual publish boundary', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-publish-')), prior = process.env.DITA_SAVE_JOURNAL_DIR;
+  const journal = path.join(root, 'journal');
+  process.env.DITA_SAVE_JOURNAL_DIR = journal;
+  t.after(async () => {
+    if (prior === undefined) delete process.env.DITA_SAVE_JOURNAL_DIR; else process.env.DITA_SAVE_JOURNAL_DIR = prior;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const original = '<topic>旧</topic>', external = Buffer.from('<topic>Oxygen</topic>'), draft = Buffer.from('<topic>Workbench</topic>');
+  for (const phase of ['edit-before-move', 'replace-before-move', 'recreate-before-link', 'write-open-original', 'replace-after-link']) {
+    await t.test(phase, async () => {
+      const file = path.join(root, phase + '.dita');
+      await fs.writeFile(file, original);
+      const writer = createAtomicWriter({ ...fs, async rename(from, to) {
+        if (from === file) {
+          if (phase === 'edit-before-move') await fs.writeFile(file, external);
+          if (phase === 'replace-before-move') {
+            await fs.writeFile(file + '.oxygen', external);
+            await fs.rename(file + '.oxygen', file);
+          }
+        }
+        return fs.rename(from, to);
+      }, async link(from, to) {
+        if (to === file && !from.endsWith('.previous')) {
+          if (phase === 'recreate-before-link') await fs.writeFile(file, external, { flag: 'wx' });
+          if (phase === 'write-open-original') await fs.writeFile(from + '.previous', external);
+          await fs.link(from, to);
+          if (phase === 'replace-after-link') { await fs.writeFile(file + '.oxygen', external); await fs.rename(file + '.oxygen', to); }
+        } else await fs.link(from, to);
+      } });
+      let folder;
+      await assert.rejects(writer(file, draft, false, original), e => {
+        folder = e.message.split('：').at(-1);
+        return e.status === 409;
+      });
+      assert.deepEqual(await fs.readFile(path.join(folder, 'workbench')), draft);
+      assert.deepEqual(await fs.readFile(path.join(folder, 'disk')), external);
+      assert.deepEqual(await fs.readFile(file), phase === 'write-open-original' ? draft : external);
+    });
+  }
+  await t.test('unsupported hard links leave the original in place', async () => {
+    const file = path.join(root, 'unsupported.dita'); await fs.writeFile(file, original);
+    const writer = createAtomicWriter({ ...fs, link: async () => { throw Object.assign(Error('unsupported'), { code: 'ENOTSUP' }); } });
+    await assert.rejects(writer(file, draft, false, original), { code: 'ENOTSUP' });
+    assert.equal(await fs.readFile(file, 'utf8'), original);
+  });
+  await t.test('a terminated process can recover the missing path, or preserve a later external file', async () => {
+    const { spawnSync } = require('node:child_process');
+    const { createDocumentBatch } = require('../lib/document-batch');
+    const nested = path.join(root, 'topics'); await fs.mkdir(nested);
+    for (const restore of [true, false]) {
+      const file = path.join(nested, String(restore) + '.dita'); await fs.writeFile(file, original);
+      const worker = `const fs = require('node:fs/promises'); const [modulePath, file, root, old, draft] = process.argv.slice(1);
+        const writer = require(modulePath).createAtomicWriter({ ...fs, async rename(from, to) {
+          await fs.rename(from, to); if (from === file) process.exit(81);
+        } }); writer(file, Buffer.from(draft), false, old, root).catch(() => process.exit(82));`;
+      const child = spawnSync(process.execPath, ['-e', worker, require.resolve('../lib/document-files'), file, root, original, draft.toString()]);
+      assert.equal(child.status, 81, child.stderr.toString());
+      await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+      if (!restore) await fs.writeFile(file, external);
+      await createDocumentBatch({ directory: journal }).recover(root);
+      assert.deepEqual(await fs.readFile(file), restore ? Buffer.from(original) : external);
+      await createDocumentBatch({ directory: journal }).recover(root);
+      assert.ok(!(await fs.readdir(nested)).some(name => name.startsWith('.dita-save-')));
+    }
+  });
+});
