@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT || 5050);
 const HOST = process.env.HOST || '127.0.0.1';
 const demoMode = process.env.DITA_DEMO_MODE === '1';
 const gitWrites = !process.env.PUBLIC_ORIGIN && !demoMode && ['127.0.0.1', '::1', 'localhost'].includes(HOST);
-const knowledgeReads = new Set(['/api/knowledge/catalog', '/api/knowledge/capture', '/api/knowledge/verify']);
+const { workspaceAccess } = require('./lib/api-operations');
 let DOCS_ROOT = path.resolve(process.env.DOCS_ROOT || path.join(__dirname, '..', 'repo_ml353a'));
 const DEFAULT_DOCS_ROOT = DOCS_ROOT;
 const REPOSITORIES_ROOT = path.resolve(process.env.REPOSITORIES_ROOT || path.dirname(DEFAULT_DOCS_ROOT));
@@ -232,15 +232,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) {
-      // Model work uses immutable input. Knowledge source reads also touch
-      // working files, so they wait for a batch save before capturing them.
-      const readsKnowledgeSource = knowledgeReads.has(url.pathname);
-      if ((url.pathname.startsWith('/api/knowledge/') && !readsKnowledgeSource) ||
-          ['/api/ai/propose', '/api/ai/scan', '/api/ai/config'].includes(url.pathname)) {
-        await handleApi(req, res, url.pathname, url.searchParams); return;
-      }
-      const write = url.pathname === '/api/workspace' || req.method !== 'GET' && !readsKnowledgeSource && url.pathname !== '/api/export/pdf';
-      await workspaceLock(write, () => handleApi(req, res, url.pathname, url.searchParams));
+      const access = workspaceAccess(req.method, url.pathname);
+      const run = () => handleApi(req, res, url.pathname, url.searchParams);
+      if (access === 'none') await run();
+      else await workspaceLock(access === 'write', run);
       return;
     }
     if (await serveStatic(res, url.pathname === '/' ? '/index.html' : url.pathname)) return;

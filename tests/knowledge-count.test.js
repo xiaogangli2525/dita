@@ -166,3 +166,21 @@ test('port evidence follows the full identifier in the sentence before its headi
     }
   }
 });
+
+test('unverified conditions and questions never outrank a confirmed affirmative or negative statement', () => {
+  const query = 'UART1 是否支持硬件流控';
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    for (const text of ['UART1 的硬件流控尚待验证。', 'UART1 支持硬件流控？', 'UART1 的硬件流控尚未确认。', 'UART1 支持硬件流控。此项尚待实测。']) {
+      const rows = [codeRecord('UART1', text, 'pending')];
+      const [hit] = engine.search(rows, engine.build(rows), query);
+      assert.equal(hit.referenceOnly, true, text);
+      assert.equal(hit.complete, false);
+    }
+    for (const statement of ['UART1 不支持硬件流控', 'UART1 支持硬件流控']) {
+      const rows = [codeRecord('UART1', 'UART1 是否支持硬件流控？目前待确认。' + statement + '。', 'answer')];
+      const [hit] = engine.search(rows, engine.build(rows), query);
+      assert.equal(hit.referenceOnly, false);
+      assert.equal(hit.excerpt, statement);
+    }
+  }
+});

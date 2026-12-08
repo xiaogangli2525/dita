@@ -209,17 +209,24 @@
       let scope = deviceNames(context);
       const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
+      const pendingTerms = /(?:尚未|还未|未经|仍未|未|等待|有待|待|需要|需)(?:进一步)?(?:核实|验证|实测|测试|确认|确定|明确)|不确定|不明确|尚不清楚|未知|待定|待测|待查|\b(?:tbd|unconfirmed|unverified)\b/i;
+      const sentences = text.replace(/\.(?=\s|$)/g, '。').match(/[^。\n；;！？!?]+[？?]?/g) || [];
       let nearby = null;
-      for (const line of text.split(/[。\n；;！？!?]|\.(?=\s|$)/)) {
+      for (const [i, sentence] of sentences.entries()) {
+        const line = sentence.trim();
         const named = deviceNames(line);
         if (named.length) scope = named;
         const match = pattern.exec(line);
         if (!match || scope.length !== 1 || scope[0] !== subject) continue;
         const off = /(?:不|禁用|禁止|关闭|停止|取消)(?:自动)?重连|重连(?:功能)?(?:关闭|禁用)/.test(line);
+        const next = sentences[i + 1]?.trim() || '';
+        const qualifier = /^(?:(?:该|此)(?:项|功能|能力|结论|规格))?(?:目前|仍然|仍|尚|还)?(?:有待|待|未|需|不确定|未知)/.test(next);
+        const pending = /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
+          (qualifier && pendingTerms.test(next) && !deviceNames(next).length);
         const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
-        const direct = kind === 'disable' ? off && !uncertain :
+        const direct = !pending && (kind === 'disable' ? off && !uncertain :
           kind === 'reconnect' ? !off && !uncertain && /自动重连|开启重连|启用重连/.test(line) :
-          kind === 'flow' ? /流控|流量控制/.test(line) : true;
+          kind === 'flow' ? /流控|流量控制/.test(line) : true);
         const hit = { score: direct ? (named.length ? 6 : 5) : 2, reason: '条件相关原文', excerpt: around(line, match.index),
           focus: line.trim().length <= 120 ? line.trim() : match[0], referenceOnly: !direct };
         if (direct && named.length) return hit;
@@ -320,7 +327,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.1' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.2' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 
