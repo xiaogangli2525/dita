@@ -20,6 +20,8 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
   await fs.writeFile(path.join(repo, 'protected.ditamap'), protectedMap);
   const legacy = '<map title = \'Legacy &amp; HTTP\'><topicref href="small.dita"/></map>';
   await fs.writeFile(path.join(repo, 'legacy.ditamap'), legacy);
+  const largeMap = '<map><title>Large Map</title><!--' + 'x'.repeat(6 * 1024 * 1024) + '--><topicref href="small.dita"/></map>';
+  await fs.writeFile(path.join(repo, 'large.ditamap'), largeMap);
   for (const args of [['init'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture']]) execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
   const port = await new Promise(resolve => { const socket = net.createServer(); socket.listen(0, '127.0.0.1', () => { const port = socket.address().port; socket.close(() => resolve(port)); }); });
   const server = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, DOCS_ROOT: repo, REPOSITORIES_ROOT: temporary, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -133,6 +135,12 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
         md: md.includes('A &lt; B') && preview.body.textContent.includes('A < B') };
     });
     assert.deepEqual(result, { unchanged: true, exact: true, visible: true, html: true, md: true });
+  });
+  await t.test('a 6 MiB Map can open the save scope and persist an edited title', async () => {
+    await open('large.ditamap');
+    await page.locator('[data-map-title]').fill('Large Map revised');
+    await save('large.ditamap');
+    assert.ok(await fs.readFile(path.join(repo, 'large.ditamap'), 'utf8') === largeMap.replace('Large Map', 'Large Map revised'));
   });
   assert.deepEqual(errors, []);
 });

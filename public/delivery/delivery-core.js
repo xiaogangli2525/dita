@@ -286,15 +286,18 @@ function markdownFootnote(node, ctx) {
   return '[^' + index + ']';
 }
 
-function mdInline(node, ctx) {
+const cellBlocks = new Set(['p', 'div', 'li', 'sli', ...presentation.preformatted]);
+
+function mdInline(node, ctx, inCell = false) {
   const anchor = publicationAnchor(node, ctx);
-  return (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>' : '') + renderMdInline(node, ctx);
+  const content = (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>' : '') + renderMdInline(node, ctx, inCell);
+  return inCell && cellBlocks.has(node.localName) ? '\n' + content + '\n' : content;
 }
-function renderMdInline(node, ctx) {
+function renderMdInline(node, ctx, inCell) {
   if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data);
   if (node.nodeType !== 1) return '';
   const tag = node.localName;
-  const inner = () => Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('');
+  const inner = () => Array.from(node.childNodes).map(child => mdInline(child, ctx, inCell)).join('');
   if (tag === 'b') return '**' + inner() + '**';
   if (tag === 'i') return '*' + inner() + '*';
   if (tag === 'u') return inner();
@@ -411,7 +414,13 @@ function mdTable(node, ctx) {
   const allRows = [...headRows, ...bodyRows];
   if (!allRows.length) return '';
   if (allRows.some(row => Array.from(row.childNodes).some(cell => Number(cell.getAttribute?.('morerows')) > 0 || cell.getAttribute?.('namest') || cell.getAttribute?.('nameend')))) throw new Error('Markdown 表格不支持合并单元格，请选择 HTML 导出');
-  const matrix = allRows.map(row => Array.from(row.childNodes).filter(n => n.localName === 'entry' || n.localName === 'stentry').map(e => Array.from(e.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim().replace(/\|/g, '\\|')));
+  function cellText(cell) {
+    const text = Array.from(cell.childNodes).map(child => mdInline(child, ctx, true)).join('');
+    // Each GFM row must occupy one physical line, even for several DITA blocks.
+    return text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/\|/g, '\\|');
+  }
+  const matrix = allRows.map(row => Array.from(row.childNodes)
+    .filter(cell => cell.localName === 'entry' || cell.localName === 'stentry').map(cellText));
   const cols = Math.max(...matrix.map(r => r.length));
   let r = '\n';
   matrix.forEach((row, i) => {

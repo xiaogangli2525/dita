@@ -48,9 +48,9 @@ test('Markdown export keeps literal command arguments visible in the HTTP manual
   const md = await core.exportMapToMarkdown({
     map: { title: 'HTTP', children: [{ type: 'file', path: file }] }, files: new Map([[file, { current: source }]])
   });
-  assert.match(md, /\| AT\+HTTPCLOSE=&lt;id&gt; \|/);
+  assert.ok(md.split('\n').includes('| AT+HTTPCLOSE=&lt;id&gt; | OK<br>或ERROR |'));
   const html = core.renderMarkdownToHtml(md);
-  assert.match(html, /<td>AT\+HTTPCLOSE=&lt;id&gt;<\/td>/);
+  assert.match(html, /<td>AT\+HTTPCLOSE=&lt;id&gt;<\/td><td>OK<br>或ERROR<\/td>/);
   assert.doesNotMatch(html, /<id>/);
 });
 
@@ -68,4 +68,19 @@ test('delivery preserves external image URLs, including path escapes, query and 
   const md = await core.exportMapToMarkdown(input);
   assert.ok(md.includes('![](' + url + ')'));
   assert.ok(core.renderMarkdownToHtml(md).includes('src="' + attribute + '"'));
+});
+
+test('compact simpletable blocks, literal angles and pipes keep their cell positions', async () => {
+  buildMockDom();
+  const body = '<simpletable><sthead><stentry>型号</stentry><stentry>UART1</stentry><stentry>UART2</stentry></sthead>'
+    + '<strow><stentry>M</stentry><stentry/><stentry><p><b>A|B</b></p><p>&lt;br&gt;</p></stentry></strow></simpletable>';
+  const md = await core.exportMapToMarkdown({
+    map: { title: 'T', children: [{ type: 'file', path: 'test.dita' }] },
+    files: new Map([['test.dita', { current: '<topic id="t"><title>T</title><body>' + body + '</body></topic>' }]])
+  });
+  assert.ok(md.split('\n').includes('| M |  | **A\\|B**<br>&lt;br&gt; |'));
+  assert.ok(core.renderMarkdownToHtml(md).includes('<tr><td>M</td><td></td><td><strong>A|B</strong><br>&lt;br&gt;</td></tr>'));
+  const empty = core.renderMarkdownToHtml('| | Port | |\n|---|---|---|\n| | | |');
+  assert.ok(empty.includes('<th></th><th>Port</th><th></th>'));
+  assert.ok(empty.includes('<td></td><td></td><td></td>'));
 });
