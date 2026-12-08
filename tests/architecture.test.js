@@ -142,3 +142,30 @@ test('branch switch preserves an ignored draft when the target branch tracks its
   await service.switchBranch('published');
   assert.equal(await fs.readFile(file, 'utf8'), 'published');
 });
+
+test('repository discovery and branch switching respect nested repositories and linked worktrees', async t => {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-repo-scope-'));
+  t.after(() => fs.rm(temporary, { recursive: true, force: true }));
+  const root = path.join(temporary, 'collection'), http = path.join(root, 'http'), mqtt = path.join(root, 'mqtt');
+  const nested = path.join(root, 'independent'), worktree = path.join(root, 'release-copy');
+  for (const folder of [http, mqtt, nested]) await fs.mkdir(folder, { recursive: true });
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' }).trim();
+  const commit = cwd => git(cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture');
+  git(root, 'init', '-b', 'main');
+  const sibling = path.join(mqtt, 'a.dita');
+  await fs.writeFile(sibling, '<main/>'); git(root, 'add', 'mqtt'); commit(root);
+  git(root, 'switch', '-c', 'release');
+  await fs.writeFile(sibling, '<release/>'); git(root, 'add', 'mqtt'); commit(root);
+  git(root, 'switch', 'main');
+  git(nested, 'init', '-b', 'independent');
+  git(root, 'worktree', 'add', '-b', 'copy', worktree, 'main');
+  const service = createGitService({ getRoot: () => http, repositoriesRoot: root });
+  const canonical = await Promise.all([root, nested, worktree].map(dir => fs.realpath(dir)));
+  assert.deepEqual((await service.listRepositories()).map(item => item.name).sort(), ['collection', 'independent', 'release-copy']);
+  for (const dir of canonical) assert.equal(await service.resolveSelectedRepository(dir), dir);
+  await assert.rejects(service.resolveSelectedRepository(http), e => e.status === 400);
+  await assert.rejects(service.listBranches(), e => e.status === 400);
+  await assert.rejects(service.switchBranch('release'), e => e.status === 400);
+  assert.equal(git(root, 'branch', '--show-current'), 'main');
+  assert.equal(await fs.readFile(sibling, 'utf8'), '<main/>');
+});

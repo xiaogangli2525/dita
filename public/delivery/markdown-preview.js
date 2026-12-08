@@ -47,18 +47,19 @@
       if (/^https?:/i.test(src) || src.startsWith('/')) return src;
       return '/api/asset?path=' + encodeURIComponent(src);
     }
-    function textStyle(text) {
-      return plain(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    function textStyle(text, inCell) {
+      const escaped = inCell ? text.split(/<br\s*\/?>/i).map(plain).join('<br>') : plain(text);
+      return escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
         .replace(/~~([^~]+)~~/g, '<del>$1</del>').replace(/\*([^*]+)\*/g, '<em>$1</em>')
         .replace(/\[\^(\d+)\]/g, '<sup class="fn-ref">[$1]</sup>');
     }
-    function inline(text) {
+    function inline(text, inCell = false) {
       // Parse source tokens once. Formatting must never run over generated tags
       // or their attribute values, which could turn nested Markdown into HTML.
       const pattern = /`([^`]+)`|(!?)\[([^\]]*)\]\(([^)]+)\)/g;
       let result = '', cursor = 0, match;
       while ((match = pattern.exec(text))) {
-        result += textStyle(text.slice(cursor, match.index));
+        result += textStyle(text.slice(cursor, match.index), inCell);
         if (match[1] !== undefined) result += '<code>' + esc(match[1]) + '</code>';
         else {
           const target = match[2] ? imgSrc(match[4].trim()) : assets.safeLinkHref(match[4].trim());
@@ -68,7 +69,25 @@
         }
         cursor = pattern.lastIndex;
       }
-      return result + textStyle(text.slice(cursor));
+      return result + textStyle(text.slice(cursor), inCell);
+    }
+    function tableCells(line) {
+      const cells = [];
+      let cell = '', backslashes = 0;
+      // The first pipe is the leading border. Each subsequent unescaped pipe ends a cell.
+      for (const ch of line.trimEnd().slice(1)) {
+        if (ch === '|' && backslashes % 2 === 0) {
+          cells.push(cell.trim());
+          cell = '';
+        } else if (ch === '|') {
+          cell = cell.slice(0, -1) + '|';
+        } else {
+          cell += ch;
+        }
+        backslashes = ch === '\\' ? backslashes + 1 : 0;
+      }
+      if (cell) cells.push(cell.trim());
+      return cells;
     }
     const lines = md.split(/\n/);
     let html = '';
@@ -101,14 +120,14 @@
         let tableLines = [];
         while (i < lines.length && /^\|/.test(lines[i])) { tableLines.push(lines[i]); i++; }
         if (tableLines.length >= 2) {
-          const header = tableLines[0].split('|').filter(c => c.trim() !== '').map(c => c.trim());
+          const header = tableCells(tableLines[0]);
           html += '<table><thead><tr>';
-          header.forEach(h => html += '<th>' + inline(h) + '</th>');
+          header.forEach(h => html += '<th>' + inline(h, true) + '</th>');
           html += '</tr></thead><tbody>';
           for (let r = 2; r < tableLines.length; r++) {
-            const cells = tableLines[r].split('|').filter(c => c.trim() !== '').map(c => c.trim());
+            const cells = tableCells(tableLines[r]);
             html += '<tr>';
-            cells.forEach(c => html += '<td>' + inline(c) + '</td>');
+            header.forEach((_, col) => html += '<td>' + inline(cells[col] || '', true) + '</td>');
             html += '</tr>';
           }
           html += '</tbody></table>\n';

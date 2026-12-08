@@ -100,6 +100,24 @@ test('HTTP workflow protects edits, Git baselines, repository boundaries and wor
     assert.equal(await fs.readFile(path.join(repo, large), 'utf8'), edited);
     assert.equal(await fs.readFile(path.join(repo, small), 'utf8'), batch[1].content);
   });
+  await t.test('a large Map supports unsaved structure edits, resolution and save', async t => {
+    const target = 'large.ditamap', file = path.join(repo, target);
+    const original = '<map><title>Large</title><!--' + 'x'.repeat(6 * 1024 * 1024) + '--></map>';
+    await fs.writeFile(file, original);
+    t.after(() => fs.rm(file, { force: true }));
+    const edit = await request('/api/map/operation', 'POST', {
+      path: target, content: original, operation: 'addTopichead', title: 'New heading', sourcePath: ''
+    });
+    assert.equal(edit.status, 200);
+    const { content } = await edit.json();
+    assert.ok(content.includes('<title>New heading</title>'));
+    const resolved = await request('/api/map/resolve', 'POST', { path: target, content });
+    assert.equal(resolved.status, 200);
+    assert.equal((await resolved.json()).children[0].title, 'New heading');
+    const saved = await request('/api/file', 'PUT', { path: target, content, expectedContent: original });
+    assert.equal(saved.status, 200);
+    assert.ok(await fs.readFile(file, 'utf8') === content);
+  });
   await t.test('dirty branch switches are refused even if force is supplied', async () => {
     await fs.writeFile(file, initial.replace('Original', 'Saved edit'));
     const result = await request('/api/branch', 'POST', { branch: 'other', force: true });
