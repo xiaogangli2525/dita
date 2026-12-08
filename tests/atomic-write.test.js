@@ -23,3 +23,54 @@ test('atomic create conflicts remain conflicts and successful replace needs no c
  const a=mockIO('link','EEXIST');await assert.rejects(createAtomicWriter(a.io)('/repo/a.dita',Buffer.from('new'),true),e=>e.code==='EEXIST'&&e.status===409);assert.equal(a.calls.at(-1),'rm');
  const b=mockIO();await createAtomicWriter(b.io)('/repo/a.dita',Buffer.from('new'),false);assert.deepEqual(b.calls,['open','write','sync','close','rename']);
 });
+
+test('a late external replacement keeps the live file and both recoverable byte streams', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-save-race-'));
+  const prior = process.env.DITA_SAVE_JOURNAL_DIR;
+  process.env.DITA_SAVE_JOURNAL_DIR = path.join(root, 'recovery');
+  t.after(async () => {
+    if (prior === undefined) delete process.env.DITA_SAVE_JOURNAL_DIR;
+    else process.env.DITA_SAVE_JOURNAL_DIR = prior;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const file = path.join(root, 'topic.dita'), before = '<topic>old</topic>';
+  const draft = Buffer.from('<topic>draft</topic>'), external = Buffer.from('\uFEFF<topic>外部修改</topic>\r\n', 'utf16le');
+  await fs.writeFile(file, before);
+  const writer = createAtomicWriter({ ...fs, open: async (...args) => {
+    const handle = await fs.open(...args);
+    return { writeFile: data => handle.writeFile(data), close: () => handle.close(), sync: async () => {
+      await handle.sync();
+      const temp = path.join(root, 'oxygen.tmp');
+      await fs.writeFile(temp, external); await fs.rename(temp, file);
+    } };
+  } });
+  await assert.rejects(writer(file, draft, false, before), error => error.status === 409 && error.message.includes('conflicts'));
+  assert.deepEqual(await fs.readFile(file), external);
+  const parent = path.join(process.env.DITA_SAVE_JOURNAL_DIR, 'conflicts');
+  const [folder] = await fs.readdir(parent);
+  assert.deepEqual(await fs.readFile(path.join(parent, folder, 'workbench')), draft);
+  assert.deepEqual(await fs.readFile(path.join(parent, folder, 'disk')), external);
+  assert.equal(await fs.readFile(path.join(parent, folder, 'target.txt'), 'utf8'), file);
+});
+
+test('a failed conflict archive retains the synced draft without changing the target', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-save-recovery-'));
+  const target = path.join(root, 'a.dita'), old = process.env.DITA_SAVE_JOURNAL_DIR;
+  await fs.writeFile(target, '<external/>');
+  process.env.DITA_SAVE_JOURNAL_DIR = target; // A regular file cannot contain a recovery folder.
+  t.after(async () => {
+    if (old === undefined) delete process.env.DITA_SAVE_JOURNAL_DIR;
+    else process.env.DITA_SAVE_JOURNAL_DIR = old;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  let message;
+  await assert.rejects(createAtomicWriter()(target, Buffer.from('<draft/>'), false, '<original/>'), error => {
+    message = error.message; return error.status === 409;
+  });
+  const [draft] = (await fs.readdir(root)).filter(name => name.startsWith('.dita-save-'));
+  assert.ok(draft && message.includes(draft));
+  assert.equal(await fs.readFile(path.join(root, draft), 'utf8'), '<draft/>');
+  assert.equal(await fs.readFile(target, 'utf8'), '<external/>');
+});

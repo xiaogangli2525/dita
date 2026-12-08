@@ -46,7 +46,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Verify document saving and Git commit on Windows
-        run: node --test tests/document-batch.test.js tests/git-commit.test.js
+        run: node --test tests/atomic-write.test.js tests/api-save-acknowledgement.test.js tests/document-batch.test.js tests/git-commit.test.js
       - run: npm run prepare:semantic
       - run: node --test tests/knowledge-semantic.test.js tests/knowledge-structure.test.js tests/knowledge-cli.test.js tests/knowledge-cache.test.js tests/knowledge-publish.test.js
         env:

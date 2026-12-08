@@ -30,7 +30,7 @@ test('successful PUT and Save As acknowledge committed content without a fallibl
     await handle(req, { writeHead: value => { status = value; }, end: value => { result = JSON.parse(value); } }, '/api/file', new URLSearchParams());
     assert.equal(status, method === 'PUT' ? 200 : 201);
     assert.equal(result.saved, true); assert.equal(result.content, content);
-    assert.equal(reads, overwrite ? 1 : 0);
+    assert.equal(reads, 0);
     assert.equal(await files.readXmlFile(path.join(root, name)), content);
   }
 });
