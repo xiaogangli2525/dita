@@ -261,7 +261,7 @@
           '请逐段核对下列注脚的型号范围，并确认独立规则后再检查。';
         throw Object.assign(new Error(message), { issues });
       }
-      let output = await (format === 'md' ? A.ditaCore.exportMapToMarkdown : A.ditaCore.exportMapToHtml)({ map: snapshot.map, files: snapshot.files, model, version, title: snapshot.map.title, publicationData,
+      let output = await (format === 'md' ? A.ditaCore.exportMapToMarkdown : A.ditaCore.exportMapToHtml)({ map: snapshot.map, files: snapshot.files, model, version, title: snapshot.map.title, publicationData, chapterSidebar: format === 'html',
         loadImageBytes: path => (loadImageBytes || browserLoadImageBytes)(path, abortController?.signal, images) });
       let previewHtml;
       if (format === 'pdf' || format === 'docx') {

@@ -8,8 +8,9 @@
   }
 
   /** @param {{title: string, model?: string, version?: string,
-   * sections: readonly {title: string, body: string}[], footnotes?: readonly string[]}} documentData */
-  function renderHtmlDocument({ title, model = '', version = '', sections, footnotes = [] }) {
+   * sections: readonly {title: string, body: string}[], chapterSidebar?: boolean, footnotes?: readonly string[]}} documentData */
+  function renderHtmlDocument({ title, model = '', version = '', sections, chapterSidebar = false, footnotes = [] }) {
+    const sidebar = chapterSidebar && sections.length > 0;
     const css = [
       'body { font-family: Segoe UI, Microsoft YaHei, sans-serif; max-width: 860px; margin: 40px auto; padding: 0 20px; color: #202124; line-height: 1.7; }',
       'h1 { font-size: 28px; border-bottom: 2px solid #1a73e8; padding-bottom: 8px; }',
@@ -53,8 +54,43 @@
       'a.footnote-backlink { display:inline-block; margin-top:8px; font-size:12px; color:#426b80; text-decoration:none; } a.footnote-backlink:hover { text-decoration:underline; }',
       '@media print { .export-footnotes > ol > li { background:none; border:0; border-bottom:1px solid #ddd; border-radius:0; } a.footnote-backlink { display:none; } }'
 
-    ].join('\n');
+    ].join('\n') + (sidebar ? `
+.manual-layout { overflow-wrap: anywhere; }
+.manual-layout main { min-width: 0; }
+.manual-layout img { max-width: 100%; }
+.chapter-toggle { display: none; }
+@media screen {
+  .manual-layout .toc { border: 1px solid #dbe3e8; background: #f6f9fa; }
+  .manual-layout .toc ol { list-style-position: outside; padding-inline-start: 1.85rem; font-size: .925rem; }
+  .manual-layout .toc li::marker { color: #667783; font-variant-numeric: tabular-nums; }
+  .manual-layout .toc a { display: block; padding: .28rem .4rem; color: #244c63; line-height: 1.5; border-radius: 3px; }
+  .manual-layout .toc a:hover, .manual-layout .toc a:focus-visible { background: #e1edf2; color: #123c53; }
+  .manual-layout main h2:target { border-bottom-color: #28738d; }
+}
+@media screen and (min-width: 860px) {
+  body:has(.manual-layout) { max-width: 1240px; padding: 0 clamp(20px, 3vw, 48px); margin: 32px auto; }
+  .manual-layout { display: grid; grid-template-columns: clamp(205px, 23vw, 290px) minmax(0, 860px); column-gap: clamp(28px, 4vw, 64px); grid-template-areas: "toc title" "toc content"; align-items: start; }
+  .manual-layout header { grid-area: title; }
+  .manual-layout h1 { margin-top: 0; }
+  .manual-layout main { grid-area: content; }
+  .manual-layout .toc { grid-area: toc; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; box-sizing: border-box; margin: 0; padding: 16px; }
+}
+@media screen and (max-width: 859px) {
+  .manual-layout .toc { position: relative; padding: 0 14px; }
+  .manual-layout .toc h2 { display: none; }
+  .chapter-toggle { display: block; }
+  input.chapter-toggle { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  label.chapter-toggle { cursor: pointer; padding: .65rem 0; font-weight: 600; color: #244c63; }
+  label.chapter-toggle::before { content: '▸'; display: inline-block; width: 1.25em; }
+  input.chapter-toggle:checked + label::before { content: '▾'; }
+  input.chapter-toggle:focus-visible + label { outline: 2px solid #1a73e8; outline-offset: 2px; }
+  input.chapter-toggle:not(:checked) ~ ol { display: none; }
+}
+` : '');
     let toc = '<nav class="toc"><h2>\u76ee\u5f55</h2><ol>';
+    if (sidebar) toc = '<nav class="toc" aria-label="章节目录"><h2>章节目录</h2>'
+      + '<input class="chapter-toggle" type="checkbox" id="manual-toc-toggle" aria-controls="manual-chapters">'
+      + '<label class="chapter-toggle" for="manual-toc-toggle">章节目录</label><ol id="manual-chapters">';
     sections.forEach((sec, i) => { toc += '<li><a href="#sec-' + i + '">' + escapeHtmlAttr(sec.title) + '</a></li>'; });
     toc += '</ol></nav>';
     let body = '';
@@ -69,11 +105,11 @@
       '<meta name="viewport" content="width=device-width,initial-scale=1"/>',
       '<title>' + escapeHtmlAttr(title) + '</title>',
       '<style>' + css + '</style></head><body>',
-      '<h1>' + escapeHtmlAttr(title) + '</h1>',
+      (sidebar ? '<div class="manual-layout"><header>' : '') + '<h1>' + escapeHtmlAttr(title) + '</h1>',
       model ? '<p class="publication-scope">适用型号：' + escapeHtmlAttr(model) + '。</p>' : '',
       version ? '<p class="publication-version">文档版本：' + escapeHtmlAttr(version) + '</p>' : '',
-      toc,
-      body,
+      (sidebar ? '</header>' : '') + toc,
+      sidebar ? '<main>' + body + '</main></div>' : body,
       '</body></html>'
     ].join('\n');
     return html;

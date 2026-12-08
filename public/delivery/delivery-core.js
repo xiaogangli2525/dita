@@ -227,7 +227,7 @@ async function loadPublicationImages(entries, prepared, files, ctx, loadImageByt
   if (issues.length) throw Object.assign(new Error('图片无法读取，请检查问题清单'), { issues });
 }
 
-async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', version = '', publicationData }) {
+async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', version = '', publicationData, chapterSidebar = false }) {
   const prepared = publicationData || publication.preparePublication({ map, files, model }, collectPreviewPaths);
   files = prepared.files;
   const ctx = createContext();
@@ -256,7 +256,7 @@ async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', 
       throw new Error(entry.path + '：' + error.message, { cause: error });
     }
   }
-  const html = renderHtmlDocument({ title: title || map.title || map.path, model, version, sections, footnotes: ctx.htmlFootnotes });
+  const html = renderHtmlDocument({ title: title || map.title || map.path, model, version, sections, chapterSidebar, footnotes: ctx.htmlFootnotes });
   validatePublicationLinks(html, ctx);
   return html;
 }
