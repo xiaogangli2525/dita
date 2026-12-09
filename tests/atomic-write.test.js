@@ -143,3 +143,51 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
     }
   });
 });
+
+test('a finished save can be recovered in the same process while an active save is left alone', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const { recoverInterruptedSaves } = require('../lib/guarded-save');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-live-retry-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita');
+  await fs.writeFile(file, '<base/>');
+  let checked = false;
+  const io = { ...fs, async link(from, to) {
+    if (to !== file) return fs.link(from, to);
+    if (!checked) {
+      checked = true;
+      await recoverInterruptedSaves(root, directory);
+      await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+    }
+    throw Object.assign(Error('busy'), { code: 'EBUSY' });
+  } };
+  await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409, keepStaged: true });
+  await recoverInterruptedSaves(root, directory);
+  assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
+  const [folder] = await fs.readdir(path.join(directory, 'conflicts'));
+  assert.equal(await fs.readFile(path.join(directory, 'conflicts', folder, 'workbench'), 'utf8'), '<draft/>');
+});
+
+test('a crash after publication retains independent workbench bytes after an in-place outside edit', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const { spawnSync } = require('node:child_process'), { createDocumentBatch } = require('../lib/document-batch');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-independent-recovery-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita');
+  const draft = Buffer.from('\uFEFF<topic>工作台</topic>\r\n', 'utf16le');
+  await fs.writeFile(file, '<base/>');
+  const worker = `const fs = require('node:fs/promises'), [mod, directory, file, draft] = process.argv.slice(1);
+    require(mod).createAtomicWriter({ ...fs, async link(src, dst) {
+      await fs.link(src, dst); if (dst === file) process.exit(81);
+    } }, directory)(file, Buffer.from(draft, 'base64'), false, '<base/>').catch(() => process.exit(82));`;
+  const child = spawnSync(process.execPath, ['-e', worker, require.resolve('../lib/document-files'), directory, file, draft.toString('base64')]);
+  assert.equal(child.status, 81, child.stderr.toString());
+  assert.deepEqual(await fs.readFile(file), draft);
+  await fs.writeFile(file, '<outside/>');
+  await createDocumentBatch({ directory }).recover(root);
+  assert.equal(await fs.readFile(file, 'utf8'), '<outside/>');
+  const parent = path.join(directory, 'conflicts'), [folder] = await fs.readdir(parent);
+  assert.deepEqual(await fs.readFile(path.join(parent, folder, 'workbench')), draft);
+  assert.equal(await fs.readFile(path.join(parent, folder, 'disk'), 'utf8'), '<outside/>');
+  assert.equal(await fs.readFile(path.join(parent, folder, 'previous'), 'utf8'), '<base/>');
+});

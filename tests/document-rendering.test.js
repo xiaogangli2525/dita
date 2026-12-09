@@ -84,3 +84,19 @@ test('compact simpletable blocks, literal angles and pipes keep their cell posit
   assert.ok(empty.includes('<th></th><th>Port</th><th></th>'));
   assert.ok(empty.includes('<td></td><td></td><td></td>'));
 });
+
+test('the manual sidebar uses the filtered Map hierarchy and keeps reused chapters at their first published location', async () => {
+  buildMockDom();
+  const { parseXml } = require('../lib/xml-tree'), { createMapReader } = require('../lib/map-reader');
+  const source = '<map><title>Guide</title><topichead navtitle="Only B" product="B"><topicref href="shared.dita"/></topichead>'
+    + '<topicref href="shared.dita" processing-role="resource-only"/>'
+    + '<topichead navtitle="Group &amp; one"><topicref href="parent.dita"><topicref href="shared.dita"/></topicref></topichead>'
+    + '<topicgroup><topicref href="shared.dita"/><topicref href="last.dita"/></topicgroup></map>';
+  const map = { ...createMapReader().describe(parseXml(source).root, 'guide.ditamap'), source };
+  const files = new Map(['parent', 'shared', 'last'].map(title => [title + '.dita', { current: '<topic><title>' + title + '</title><body/></topic>' }]));
+  const html = await core.exportMapToHtml({ map, files, model: 'A', chapterSidebar: true });
+  const nav = html.match(/<nav\b[\s\S]*?<\/nav>/)[0];
+  assert.ok(nav.includes('<li><span>Group &amp; one</span><ol><li><a href="#sec-0">parent</a><ol><li><a href="#sec-1">shared</a></li></ol></li></ol></li><li><a href="#sec-2">last</a></li>'));
+  assert.doesNotMatch(nav, /Only B|topicgroup/);
+  assert.equal((nav.match(/href="#sec-1"/g) || []).length, 1);
+});

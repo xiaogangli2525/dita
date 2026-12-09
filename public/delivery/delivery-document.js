@@ -7,9 +7,39 @@
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  /** @typedef {{type: string, path?: string, title?: string, processingRole?: string, children?: ChapterNode[]}} ChapterNode */
+  /** @typedef {{path?: string, title: string, body: string}} Section */
+  /** @param {readonly Section[]} sections @param {readonly ChapterNode[]} nodes */
+  function chapterItems(sections, nodes) {
+    const remaining = new Map(sections.map((section, index) => [section.path, index]));
+    /** @param {number} index */
+    const link = index => '<a href="#sec-' + index + '">' + escapeHtmlAttr(sections[index].title) + '</a>';
+    /** @param {readonly ChapterNode[]} branch @returns {string} */
+    function items(branch) {
+      let html = '';
+      for (const node of branch) {
+        let label = '';
+        const index = node.type === 'file' && node.processingRole !== 'resource-only' ? remaining.get(node.path) : undefined;
+        if (index !== undefined) {
+          label = link(index);
+          remaining.delete(node.path);
+        }
+        const children = items(node.children || []);
+        if (children && node.type === 'container' && node.processingRole !== 'resource-only' && node.title) {
+          const title = node.title === 'frontmatter' ? '前置章节' : node.title === 'backmatter' ? '后置章节' : node.title;
+          if (!['topicgroup', 'topichead', 'booklists', 'part'].includes(title)) label = '<span>' + escapeHtmlAttr(title) + '</span>';
+        }
+        html += label ? '<li>' + label + (children ? '<ol>' + children + '</ol>' : '') + '</li>' : children;
+      }
+      return html;
+    }
+    const tree = items(nodes);
+    return tree + Array.from(remaining.values(), index => '<li>' + link(index) + '</li>').join('');
+  }
+
   /** @param {{title: string, model?: string, version?: string,
-   * sections: readonly {title: string, body: string}[], chapterSidebar?: boolean, footnotes?: readonly string[]}} documentData */
-  function renderHtmlDocument({ title, model = '', version = '', sections, chapterSidebar = false, footnotes = [] }) {
+   * sections: readonly Section[], chapterSidebar?: boolean, mapChildren?: readonly ChapterNode[], footnotes?: readonly string[]}} documentData */
+  function renderHtmlDocument({ title, model = '', version = '', sections, chapterSidebar = false, mapChildren, footnotes = [] }) {
     const sidebar = chapterSidebar && sections.length > 0;
     const css = [
       'body { font-family: Segoe UI, Microsoft YaHei, sans-serif; max-width: 860px; margin: 40px auto; padding: 0 20px; color: #202124; line-height: 1.7; }',
@@ -62,6 +92,8 @@
 @media screen {
   .manual-layout .toc { border: 1px solid #dbe3e8; background: #f6f9fa; }
   .manual-layout .toc ol { list-style-position: outside; padding-inline-start: 1.85rem; font-size: .925rem; }
+  .manual-layout .toc ol ol { margin: .1rem 0 .4rem; padding-inline-start: 1.35rem; border-inline-start: 1px solid #dbe3e8; }
+  .manual-layout .toc li > span { display: block; padding: .25rem .4rem; font-weight: 600; }
   .manual-layout .toc li::marker { color: #667783; font-variant-numeric: tabular-nums; }
   .manual-layout .toc a { display: block; padding: .28rem .4rem; color: #244c63; line-height: 1.5; border-radius: 3px; }
   .manual-layout .toc a:hover, .manual-layout .toc a:focus-visible { background: #e1edf2; color: #123c53; }
@@ -91,7 +123,8 @@
     if (sidebar) toc = '<nav class="toc" aria-label="章节目录"><h2>章节目录</h2>'
       + '<input class="chapter-toggle" type="checkbox" id="manual-toc-toggle" aria-controls="manual-chapters">'
       + '<label class="chapter-toggle" for="manual-toc-toggle">章节目录</label><ol id="manual-chapters">';
-    sections.forEach((sec, i) => { toc += '<li><a href="#sec-' + i + '">' + escapeHtmlAttr(sec.title) + '</a></li>'; });
+    if (sidebar && mapChildren) toc += chapterItems(sections, mapChildren);
+    else sections.forEach((sec, i) => { toc += '<li><a href="#sec-' + i + '">' + escapeHtmlAttr(sec.title) + '</a></li>'; });
     toc += '</ol></nav>';
     let body = '';
     sections.forEach((sec, i) => {

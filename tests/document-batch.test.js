@@ -19,10 +19,13 @@ async function fixture(t) {
   const originals = [iconv.encode(original, 'gbk'), Buffer.from(previous)];
   await Promise.all([fs.writeFile(map, originals[0]), fs.writeFile(topic, originals[1])]);
   const disk = () => Promise.all([fs.readFile(map), fs.readFile(topic)]);
-  const clean = async () => {
+  const clean = async ({ archived = false } = {}) => {
     assert.deepEqual((await fs.readdir(root)).sort(), ['manual.ditamap', 'topics']);
     assert.deepEqual(await fs.readdir(path.dirname(topic)), ['a.dita']);
-    assert.deepEqual(await fs.readdir(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; }), []);
+    const entries = await fs.readdir(directory, { recursive: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    const expected = name => name === 'single' || /^single[/\\][a-f0-9]{64}$/.test(name) ||
+      (archived && name.split(path.sep)[0] === 'conflicts');
+    assert.deepEqual(entries.filter(name => !expected(name)), []);
   };
   return { root, directory, map, topic, originals, requests, disk, clean };
 }
@@ -45,7 +48,7 @@ test('a failure replacing the second file restores the exact first-file bytes an
   const f = await fixture(t);
   let failureInjected = false;
   const service = createDocumentBatch({ directory: f.directory, io: { ...fs, async rename(from, to) {
-    if (to === f.topic && from.endsWith('.next') && !failureInjected) {
+    if (from === f.topic && to.endsWith('.previous') && !failureInjected) {
       failureInjected = true;
       assert.deepEqual((await f.disk())[0], iconv.encode(f.requests[0].content, 'gbk'));
       throw Object.assign(Error('locked'), { code: 'EPERM' });
@@ -68,10 +71,10 @@ test('restart rolls back incomplete batches and preserves batches committed befo
       'const fs = require("node:fs/promises"), { createDocumentBatch } = require(process.argv[1]);',
       'const { root, directory, topic, requests, phase } = JSON.parse(process.argv[2]);',
       'const io = { ...fs, async rename(from, to) {',
-      '  if (phase === "prepared" && from.endsWith(".next") && to === topic) process.exit(79);',
+      '  if (phase === "prepared" && from === topic && to.endsWith(".previous")) process.exit(79);',
       '  await fs.rename(from, to);',
       '}, async rm(file, options) {',
-      '  if (phase === "committed" && file.endsWith(".previous")) process.exit(79);',
+      '  if (phase === "committed" && file.includes(".dita-batch-") && file.endsWith(".previous")) process.exit(79);',
       '  await fs.rm(file, options);',
       '} };',
       'createDocumentBatch({ directory, io }).save(root, requests).catch(error => { console.error(error); process.exitCode = 1; });'
@@ -82,14 +85,18 @@ test('restart rolls back incomplete batches and preserves batches committed befo
     assert.deepEqual(await f.disk(), [committed[0], phase === 'committed' ? committed[1] : f.originals[1]]);
     await createDocumentBatch(f).recover(f.root);
     assert.deepEqual(await f.disk(), phase === 'committed' ? committed : f.originals);
-    await f.clean();
+    if (phase === 'prepared') {
+      const parent = path.join(f.directory, 'conflicts'), [folder] = await fs.readdir(parent);
+      assert.deepEqual(await fs.readFile(path.join(parent, folder, 'workbench')), committed[1]);
+    }
+    await f.clean({ archived: phase === 'prepared' });
   });
 });
 
 test('rollback retains the original backup when an outside edit supersedes a replacement', async t => {
   const f = await fixture(t), external = '<map><title>External</title></map>';
   const service = createDocumentBatch({ directory: f.directory, io: { ...fs, async rename(from, to) {
-    if (to === f.topic && from.endsWith('.next')) {
+    if (from === f.topic && to.endsWith('.previous')) {
       await fs.writeFile(f.map, external);
       throw Error('second write failed');
     }
@@ -128,5 +135,40 @@ test('recovery preserves a pending journal when probing its owner is denied', as
   assert.equal(await fs.readFile(journal, 'utf8'), plan);
   code = 'ESRCH';
   await service.recover(f.root);
+  await f.clean();
+});
+
+test('outside edits at the publish and rollback boundaries are never overwritten', async t => {
+  for (const phase of ['publish', 'rollback']) await t.test(phase, async sub => {
+    const f = await fixture(sub), external = Buffer.from('<map><title>Outside edit</title></map>');
+    let rollingBack = false, changed = false;
+    const batch = createDocumentBatch({ directory: f.directory, io: { ...fs, async rename(from, to) {
+      if (phase === 'rollback' && from === f.topic && to.endsWith('.previous')) {
+        rollingBack = true; throw Object.assign(Error('locked'), { code: 'EBUSY' });
+      }
+      if (from === f.map && to.endsWith('.previous') && (phase === 'publish' || rollingBack)) {
+        changed = true; await fs.writeFile(from + '.external', external); await fs.rename(from + '.external', from);
+      }
+      return fs.rename(from, to);
+    } } });
+    await assert.rejects(batch.save(f.root, f.requests), { status: 409 });
+    assert.equal(changed, true);
+    assert.deepEqual(await f.disk(), [external, f.originals[1]]);
+    const parent = path.join(f.directory, 'conflicts'), [folder] = await fs.readdir(parent);
+    assert.deepEqual(await fs.readFile(path.join(parent, folder, 'disk')), external);
+    assert.equal(await fs.readFile(path.join(parent, folder, 'target.txt'), 'utf8'), f.map);
+  });
+});
+
+test('pre-upgrade prepared journals can safely roll back a consumed staging file', async t => {
+  const f = await fixture(t), id = randomUUID(), hash = b => createHash('sha256').update(b).digest('hex');
+  const after = iconv.encode(f.requests[0].content, 'gbk');
+  await fs.writeFile(f.map, after);
+  await fs.writeFile(path.join(f.root, '.dita-batch-' + id + '-0.previous'), f.originals[0]);
+  await fs.mkdir(f.directory);
+  await fs.writeFile(path.join(f.directory, hash(f.root) + '.json'), JSON.stringify({ id, root: f.root,
+    pid: process.pid, host: os.hostname(), phase: 'prepared', entries: [{ name: 'manual.ditamap', before: hash(f.originals[0]), after: hash(after) }] }));
+  await createDocumentBatch(f).recover(f.root);
+  assert.deepEqual(await f.disk(), f.originals);
   await f.clean();
 });

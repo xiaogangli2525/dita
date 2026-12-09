@@ -65,6 +65,8 @@ test('real HTTP delivery has one note frame, readable filter labels and reviewed
    const nav = doc.getByRole('navigation', { name: '章节目录' }), main = doc.locator('main');
    const links = nav.locator('a'), link = links.nth(8), hash = await link.getAttribute('href');
    assert.equal(await links.count(), await main.locator('h2[id^="sec-"]').count());
+   assert.equal(await nav.locator('li').evaluateAll(items => items.filter(li => li.querySelector(':scope > ol')?.children.length === 10).length), 1);
+   assert.equal(await nav.locator('a').evaluateAll(anchors => new Set(anchors.map(a => a.hash)).size), await links.count());
    const side = await nav.boundingBox(), content = await main.boundingBox();
    assert.ok(side.x + side.width < content.x);
    await link.click();
