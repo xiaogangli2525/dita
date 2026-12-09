@@ -484,3 +484,30 @@ test('renaming a target during conflict rollback does not recreate its old filen
   await recoverInterruptedSaves(root, directory);
   await assert.rejects(fs.stat(file), { code: 'ENOENT' });
 });
+
+test('Windows transaction rejects a byte change after the final synchronous path check', { skip: process.platform !== 'win32' }, async t => {
+  const fs = require('node:fs/promises'), sync = require('node:fs'), path = require('node:path'), os = require('node:os');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-inside-transaction-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita');
+  await fs.writeFile(file, '<base/>');
+  const original = sync.lstatSync;
+  let checks = 0, folder;
+  // The second synchronous stat is the final result of checkExpected().
+  // Change the actual original after that result has been computed.
+  sync.lstatSync = function (name, ...options) {
+    const stat = original.call(this, name, ...options);
+    if (name === file && ++checks === 2) sync.writeFileSync(file, '<external after check/>');
+    return stat;
+  };
+  try {
+    await assert.rejects(createAtomicWriter(fs, directory)(file, Buffer.from('<rejected/>'), false, '<base/>', root), error => {
+      folder = error.message.split('：').at(-1);
+      return error.status === 409 && error.message.includes('目标版本已变化');
+    });
+  } finally { sync.lstatSync = original; }
+  assert.ok(checks >= 2);
+  assert.equal(await fs.readFile(file, 'utf8'), '<external after check/>');
+  assert.equal(await fs.readFile(path.join(folder, 'disk'), 'utf8'), '<external after check/>');
+  assert.equal(await fs.readFile(path.join(folder, 'workbench'), 'utf8'), '<rejected/>');
+});
