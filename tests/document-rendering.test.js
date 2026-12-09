@@ -149,3 +149,18 @@ test('inline code keeps internal backtick runs, edge spaces and template literal
   for (const value of values) assert.ok(html.includes('<code>' + value + '</code>'), value);
   assert.ok(html.includes('<td><code>`UART1`</code></td><td>OK</td>'));
 });
+
+test('multiline DITA examples use fences longer than every embedded backtick run', async () => {
+  buildMockDom();
+  const value = 'start\n```\n# Example only\n`````\nend';
+  for (const tag of presentation.preformatted) {
+    const source = '<topic><title>Examples</title><body><' + tag + '>' + value + '</' + tag + '></body></topic>';
+    const md = await core.exportMapToMarkdown({ map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+      files: new Map([['a.dita', { current: source }]]) });
+    assert.ok(md.includes('``````\n' + value + '\n``````'), tag);
+    const html = core.renderMarkdownToHtml(md);
+    assert.equal((html.match(/<pre\b/g) || []).length, 1, tag);
+    assert.ok(html.includes(value), tag);
+    assert.doesNotMatch(html, /<h[1-6][^>]*>Example only/);
+  }
+});

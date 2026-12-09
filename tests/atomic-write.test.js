@@ -277,6 +277,7 @@ test('ordinary replacement leaves a continuously readable complete target', asyn
   const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita'), stop = path.join(root, 'done');
   const a = '<topic>old</topic>', b = '<topic>new</topic>';
   await fs.writeFile(file, a);
+  if (process.platform === 'win32') await fs.writeFile(file + ':review-note', 'review');
   const script = `const fs = require('node:fs'), [file, stop, a, b] = process.argv.slice(1);
     let reads = 0, missing = 0, unexpected = 0, errors = {};
     process.stdout.write('ready\\n');
@@ -298,6 +299,7 @@ test('ordinary replacement leaves a continuously readable complete target', asyn
     for (let i = 0; i < 16; i++) {
       const from = i % 2 ? b : a, to = i % 2 ? a : b;
       await writer(file, Buffer.from(to), false, from);
+      if (process.platform === 'win32') assert.equal(await fs.readFile(file + ':review-note', 'utf8'), 'review');
     }
   } finally { await fs.writeFile(stop, ''); await done; }
   assert.equal(await done, 0, stderr);
@@ -307,4 +309,89 @@ test('ordinary replacement leaves a continuously readable complete target', asyn
   assert.equal(result.unexpected, 0);
   assert.equal(result.missing, 0);
   assert.deepEqual(result.errors, {});
+});
+
+test('rollback publishes the latest displaced external edit and exposes all versions', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-rollback-reconcile-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const draft = Buffer.from('<draft/>'), a = '<external A/>', b = '<external B/>', c = '<external C/>';
+  for (const third of [false, true]) {
+    const file = path.join(root, `topic-${third}.dita`), directory = path.join(root, `journal-${third}`);
+    await fs.writeFile(file, '<base/>');
+    let phase = 0, folder;
+    const io = { ...fs, async replaceWithBackup(target, staged, previous, options) {
+      phase++;
+      if (phase === 1) await fs.writeFile(target, a);
+      if (phase === 2) await fs.writeFile(target, b);
+      if (phase === 3 && third) await fs.writeFile(target, c);
+      return replaceWithBackup(target, staged, previous, options);
+    } };
+    await assert.rejects(createAtomicWriter(io, directory)(file, draft, false, '<base/>', root), error => {
+      folder = error.message.split('：').at(-1);
+      return error.status === 409 && error.message.includes('versions.json');
+    });
+    assert.equal(phase, 3);
+    assert.equal(await fs.readFile(file, 'utf8'), b);
+    assert.equal(await fs.readFile(path.join(folder, 'disk'), 'utf8'), b);
+    assert.deepEqual(await fs.readFile(path.join(folder, 'workbench')), draft);
+    assert.equal(await fs.readFile(path.join(folder, 'original'), 'utf8'), a);
+    assert.equal(await fs.readFile(path.join(folder, 'rollback-displaced'), 'utf8'), b);
+    assert.equal(await fs.readFile(path.join(folder, 'reconcile-displaced'), 'utf8'), third ? c : a);
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'versions.json'), 'utf8'));
+    for (const { snapshot, retainedPath } of manifest) {
+      // The retained original is a live inode; C can change it after the A snapshot.
+      if (third && snapshot === 'original') assert.equal(await fs.readFile(retainedPath, 'utf8'), c);
+      else assert.deepEqual(await fs.readFile(retainedPath), await fs.readFile(path.join(folder, snapshot)));
+    }
+  }
+});
+
+test('Windows saves preserve text, binary and empty named NTFS data streams', { skip: process.platform !== 'win32' }, async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-ntfs-streams-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'topic.dita'), directory = path.join(root, 'journal');
+  await fs.writeFile(file, '<base/>');
+  const streams = [
+    ['review-note', Buffer.from('外部审阅备注')],
+    ['binary', Buffer.from(Array.from({ length: 140000 }, (_, i) => i % 251))],
+    ['empty', Buffer.alloc(0)]
+  ];
+  for (const [name, bytes] of streams) await fs.writeFile(file + ':' + name, bytes);
+  const writer = createAtomicWriter(fs, directory);
+  for (const [before, after] of [['<base/>', '<draft/>'], ['<draft/>', '<updated/>']]) {
+    await writer(file, Buffer.from(after), false, before);
+    assert.equal(await fs.readFile(file, 'utf8'), after);
+    for (const [name, bytes] of streams) assert.deepEqual(await fs.readFile(file + ':' + name), bytes, name);
+  }
+});
+
+test('restart recovery exposes versions captured by an interrupted corrective exchange', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const { spawnSync } = require('node:child_process'), { recoverInterruptedSaves } = require('../lib/guarded-save');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-reconcile-restart-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'topic.dita'), directory = path.join(root, 'journal');
+  await fs.writeFile(file, '<base/>');
+  const worker = `const fs = require('node:fs/promises'), [mod, file, directory, root] = process.argv.slice(1);
+    const replace = require(require('node:path').join(require('node:path').dirname(mod), 'file-replace')).replaceWithBackup;
+    let phase = 0;
+    require(mod).createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous, options) {
+      phase++;
+      await fs.writeFile(target, '<external ' + phase + '/>');
+      replace(target, staged, previous, options);
+      if (phase === 3) process.exit(81);
+    } }, directory)(file, Buffer.from('<draft/>'), false, '<base/>', root).catch(() => process.exit(82));`;
+  const child = spawnSync(process.execPath, ['-e', worker, require.resolve('../lib/document-files'), file, directory, root]);
+  assert.equal(child.status, 81, child.stderr.toString());
+  await recoverInterruptedSaves(root, directory);
+  assert.equal(await fs.readFile(file, 'utf8'), '<external 2/>');
+  const conflicts = path.join(directory, 'conflicts'), [folder] = await fs.readdir(conflicts);
+  assert.equal(await fs.readFile(path.join(conflicts, folder, 'workbench'), 'utf8'), '<draft/>');
+  assert.equal(await fs.readFile(path.join(conflicts, folder, 'rollback-displaced'), 'utf8'), '<external 2/>');
+  assert.equal(await fs.readFile(path.join(conflicts, folder, 'reconcile-displaced'), 'utf8'), '<external 3/>');
+  const manifest = JSON.parse(await fs.readFile(path.join(conflicts, folder, 'versions.json'), 'utf8'));
+  assert.ok(manifest.some(version => version.snapshot === 'reconcile-displaced'));
+  assert.ok(!(await fs.readdir(root)).some(name => name.startsWith('.dita-save-')));
 });

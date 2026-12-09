@@ -10,6 +10,31 @@ test('remote library browser workflow from an empty workspace', async t => {
   browser = await chromium.launch({ headless: true, ...(process.env.DITA_CHROMIUM_EXECUTABLE ? { executablePath: process.env.DITA_CHROMIUM_EXECUTABLE } : {}) });
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } }); page.setDefaultTimeout(8000); const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:' + port); await page.waitForFunction(() => window.DitaApp?.state.root && !document.getElementById('remoteImportButton').disabled);
+  await t.test('pending branch discovery can be cancelled by button or Escape and retried', async () => {
+    for (const escape of [false, true]) {
+      let started, finish;
+      const ready = new Promise(resolve => { started = resolve; }), pending = new Promise(resolve => { finish = resolve; });
+      await page.route('**/api/remotes/branches', async route => {
+        started(); await pending;
+        await route.fulfill({ json: { branches: ['stale'], defaultBranch: 'stale' } }).catch(() => {});
+      });
+      try {
+        await openWorkspaceTools(page); await page.click('#remoteImportButton'); await page.fill('#remoteUrl', url);
+        await page.click('#remoteBranchesButton'); await ready;
+        assert.equal(await page.locator('#remoteImportCancel').isEnabled(), true);
+        assert.equal(await page.locator('#remoteImportForm button[type=submit]').isEnabled(), false);
+        if (escape) await page.keyboard.press('Escape'); else await page.click('#remoteImportCancel');
+        assert.equal(await page.locator('#remoteImportDialog').isVisible(), false);
+        await openWorkspaceTools(page); await page.click('#remoteImportButton');
+        finish();
+        assert.equal(await page.locator('#remoteBranch option').count(), 1);
+        assert.equal(await page.locator('#remoteBranchesButton').isEnabled(), true);
+        await page.click('#remoteImportCancel');
+      } finally {
+        finish(); await page.unroute('**/api/remotes/branches');
+      }
+    }
+  });
   await t.test('empty startup, branch discovery, real clone, map choice and writing', async () => {
     assert.equal(await page.locator('#welcomePanel').isVisible(), true);
     await openWorkspaceTools(page); await page.click('#remoteImportButton'); await page.fill('#remoteUrl', url); await page.click('#remoteBranchesButton');

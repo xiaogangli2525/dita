@@ -102,3 +102,21 @@ test('cancelling a remote check passes its signal to the fetch process and remov
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(git(f.root, 'for-each-ref', 'refs/dita-check'), '');
 });
+
+test('cancelling branch discovery passes the signal to ls-remote', async t => {
+  const f = await fixture(t);
+  const { createRemoteRepositories } = require('../lib/remote-repositories');
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const remote = createRemoteRepositories({ getRoot: () => f.root, repositoriesRoot: f.managed,
+    async runGit(args, options) {
+      assert.ok(args.includes('ls-remote'));
+      entered(options.signal);
+      await new Promise(resolve => options.signal.addEventListener('abort', resolve, { once: true }));
+      throw Object.assign(Error('cancelled'), { name: 'AbortError' });
+    } });
+  const controller = new AbortController(), pending = remote.listBranches(url, { signal: controller.signal });
+  assert.equal(await started, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
