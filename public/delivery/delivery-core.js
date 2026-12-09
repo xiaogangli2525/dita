@@ -256,7 +256,7 @@ async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', 
       throw new Error(entry.path + '：' + error.message, { cause: error });
     }
   }
-  const html = renderHtmlDocument({ title: title || map.title || map.path, model, version, sections, chapterSidebar, footnotes: ctx.htmlFootnotes });
+  const html = renderHtmlDocument({ title: title || map.title || map.path, model, version, sections, chapterSidebar, mapChildren: prepared.mapChildren, footnotes: ctx.htmlFootnotes });
   validatePublicationLinks(html, ctx);
   return html;
 }

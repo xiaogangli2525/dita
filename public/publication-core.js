@@ -115,7 +115,7 @@
     const calls = occurrences.filter(call => numbered.has(call.target)).map(call => ({ site: call.site, number: numbered.get(call.target).number, definition: Boolean(call.definition), conditions: [...call.target.conditions, ...(call.ref?.conditions || [])] }));
     // Source editors can open a resource-only definition while retaining Map scope.
     for (const item of ordered) calls.push({ site: { ...item.origin, name: 'fn' }, number: item.number, definition: Boolean(item.key), origin: true });
-    return { entries, files: prepared, report, noteDefinitions, notes: ordered, calls };
+    return { entries, mapChildren: plan.children, files: prepared, report, noteDefinitions, notes: ordered, calls };
   }
   function prepareTopic(source, path, model = '') {
     const map = { children: [{ path }] }, files = new Map([[path, { current: source }]]);
