@@ -123,7 +123,7 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
       await fs.rename(target, target + '.renamed');
       return replaceWithBackup(target, staged, previous);
     } });
-    await assert.rejects(writer(file, draft, false, original));
+    await assert.rejects(writer(file, draft, false, original), { status: 409 });
     await assert.rejects(fs.stat(file), { code: 'ENOENT' });
     assert.equal(await fs.readFile(file + '.renamed', 'utf8'), original);
   });
@@ -306,4 +306,5 @@ test('ordinary replacement leaves a continuously readable complete target', asyn
   assert.ok(result.reads >= 16);
   assert.equal(result.unexpected, 0);
   assert.equal(result.missing, 0);
+  assert.deepEqual(result.errors, {});
 });
