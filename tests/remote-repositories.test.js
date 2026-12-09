@@ -81,3 +81,24 @@ test('a remote check cannot be reused on another branch with the same local and 
   assert.equal(git(f.bare, 'rev-parse', 'refs/heads/release'), remoteHead);
   assert.equal((await f.remote.update(release)).updated, true);
 });
+
+test('cancelling a remote check passes its signal to the fetch process and removes its temporary ref', async t => {
+  const f = await fixture(t); await f.clone(); await f.advance();
+  const { createRemoteRepositories } = require('../lib/remote-repositories');
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const remote = createRemoteRepositories({ getRoot: () => f.root, repositoriesRoot: f.managed, transport: () => f.bare,
+    async runGit(args, options) {
+      if (args.includes('fetch')) {
+        entered(options.signal);
+        await new Promise(resolve => options.signal.addEventListener('abort', resolve, { once: true }));
+        throw Object.assign(Error('cancelled'), { name: 'AbortError' });
+      }
+      return f.base.runGit(['-c', 'protocol.file.allow=always', ...args], options);
+    } });
+  const controller = new AbortController(), pending = remote.check(undefined, { signal: controller.signal });
+  assert.equal(await started, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(git(f.root, 'for-each-ref', 'refs/dita-check'), '');
+});

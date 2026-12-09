@@ -212,3 +212,21 @@ test('missing documentation and references to other manuals are incomplete evide
     }
   }
 });
+
+test('baud-rate evidence requires actual rate values instead of configuration instructions', () => {
+  const query = 'UART1 支持哪些波特率';
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    for (const text of ['UART1 的波特率在初始化时设置。', 'UART1 波特率可通过接口设置。', 'UART1 的波特率通过参数配置。']) {
+      const records = [codeRecord('UART1', text, 'config')];
+      const [hit] = engine.search(records, engine.build(records), query);
+      assert.equal(hit.complete, false, text);
+      assert.equal(hit.referenceOnly, true, text);
+    }
+    for (const text of ['UART1 波特率支持 9600、115200。', 'UART1 的默认波特率为115200。', 'UART1 supports baud rates of 9600 bps and 115200 bps.']) {
+      const records = [codeRecord('UART1', text, 'value')];
+      const [hit] = engine.search(records, engine.build(records), query);
+      assert.equal(hit.complete, true, text);
+      assert.equal(hit.referenceOnly, false, text);
+    }
+  }
+});

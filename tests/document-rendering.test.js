@@ -137,3 +137,15 @@ test('HTML chapter navigation honors locked navtitle while keeping the original 
   assert.ok(html.includes('>Generic one</h2>'));
   assert.ok(html.includes('>Generic two</h2>'));
 });
+
+test('inline code keeps internal backtick runs, edge spaces and template literals in Markdown', async () => {
+  buildMockDom();
+  const values = ['`UART1`', 'const text = `UART1`;', 'a``b', '  spaced code  ', '```'];
+  const source = '<topic><title>Example</title><body>' + values.map(value => '<p>Example <codeph>' + value + '</codeph>.</p>').join('') +
+    '<simpletable><sthead><stentry>Code</stentry><stentry>Result</stentry></sthead><strow><stentry><codeph>`UART1`</codeph></stentry><stentry>OK</stentry></strow></simpletable></body></topic>';
+  const md = await core.exportMapToMarkdown({ map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: source }]]) });
+  const html = core.renderMarkdownToHtml(md);
+  for (const value of values) assert.ok(html.includes('<code>' + value + '</code>'), value);
+  assert.ok(html.includes('<td><code>`UART1`</code></td><td>OK</td>'));
+});

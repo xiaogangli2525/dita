@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
 const {createAtomicWriter} = require('../lib/document-files');
+const { replaceWithBackup } = require('../lib/file-replace');
 function mockIO(failAt, code = 'EPERM') {
   const calls = [], error = Object.assign(new Error('Original write failure'), {code});
   const op = name => async () => { calls.push(name); if (failAt === name) throw error; };
@@ -85,26 +86,25 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
     await fs.rm(root, { recursive: true, force: true });
   });
   const original = '<topic>旧</topic>', external = Buffer.from('<topic>Oxygen</topic>'), draft = Buffer.from('<topic>Workbench</topic>');
-  for (const phase of ['edit-before-move', 'replace-before-move', 'recreate-before-link', 'write-open-original', 'replace-after-link']) {
+  for (const phase of ['edit-before-replace', 'replace-before-replace', 'write-open-original', 'replace-after-replace']) {
     await t.test(phase, async () => {
       const file = path.join(root, phase + '.dita');
       await fs.writeFile(file, original);
-      const writer = createAtomicWriter({ ...fs, async rename(from, to) {
-        if (from === file) {
-          if (phase === 'edit-before-move') await fs.writeFile(file, external);
-          if (phase === 'replace-before-move') {
-            await fs.writeFile(file + '.oxygen', external);
-            await fs.rename(file + '.oxygen', file);
-          }
+      let injected = false;
+      const writer = createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous) {
+        if (injected) return replaceWithBackup(target, staged, previous);
+        injected = true;
+        if (phase === 'edit-before-replace') await fs.writeFile(file, external);
+        if (phase === 'replace-before-replace') {
+          await fs.writeFile(file + '.oxygen', external);
+          await fs.rename(file + '.oxygen', file);
         }
-        return fs.rename(from, to);
-      }, async link(from, to) {
-        if (to === file && !from.endsWith('.previous')) {
-          if (phase === 'recreate-before-link') await fs.writeFile(file, external, { flag: 'wx' });
-          if (phase === 'write-open-original') await fs.writeFile(from + '.previous', external);
-          await fs.link(from, to);
-          if (phase === 'replace-after-link') { await fs.writeFile(file + '.oxygen', external); await fs.rename(file + '.oxygen', to); }
-        } else await fs.link(from, to);
+        replaceWithBackup(target, staged, previous);
+        if (phase === 'write-open-original') await fs.writeFile(previous, external);
+        if (phase === 'replace-after-replace') {
+          await fs.writeFile(file + '.oxygen', external);
+          await fs.rename(file + '.oxygen', target);
+        }
       } });
       let folder;
       await assert.rejects(writer(file, draft, false, original), e => {
@@ -113,9 +113,20 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
       });
       assert.deepEqual(await fs.readFile(path.join(folder, 'workbench')), draft);
       assert.deepEqual(await fs.readFile(path.join(folder, 'disk')), external);
-      assert.deepEqual(await fs.readFile(file), phase === 'write-open-original' ? draft : external);
+      assert.deepEqual(await fs.readFile(file), external);
     });
   }
+  await t.test('a target removed immediately before the exchange is not recreated', async () => {
+    const file = path.join(root, 'removed.dita');
+    await fs.writeFile(file, original);
+    const writer = createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous) {
+      await fs.rename(target, target + '.renamed');
+      return replaceWithBackup(target, staged, previous);
+    } });
+    await assert.rejects(writer(file, draft, false, original), { status: 409 });
+    await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(file + '.renamed', 'utf8'), original);
+  });
   await t.test('unsupported hard links leave the original in place', async () => {
     const file = path.join(root, 'unsupported.dita'); await fs.writeFile(file, original);
     const writer = createAtomicWriter({ ...fs, link: async () => { throw Object.assign(Error('unsupported'), { code: 'ENOTSUP' }); } });
@@ -129,13 +140,15 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
     for (const restore of [true, false]) {
       const file = path.join(nested, String(restore) + '.dita'); await fs.writeFile(file, original);
       const worker = `const fs = require('node:fs/promises'); const [modulePath, file, root, old, draft] = process.argv.slice(1);
-        const writer = require(modulePath).createAtomicWriter({ ...fs, async rename(from, to) {
-          await fs.rename(from, to); if (from === file) process.exit(81);
+        const replace = require(require('node:path').join(require('node:path').dirname(modulePath), 'file-replace')).replaceWithBackup;
+        const writer = require(modulePath).createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous) {
+          replace(target, staged, previous); process.exit(81);
         } }); writer(file, Buffer.from(draft), false, old, root).catch(() => process.exit(82));`;
       const child = spawnSync(process.execPath, ['-e', worker, require.resolve('../lib/document-files'), file, root, original, draft.toString()]);
       assert.equal(child.status, 81, child.stderr.toString());
-      await assert.rejects(fs.stat(file), { code: 'ENOENT' });
-      if (!restore) await fs.writeFile(file, external);
+      assert.deepEqual(await fs.readFile(file), draft);
+      if (restore) await fs.rm(file); // Simulate a separately removed live path.
+      else await fs.writeFile(file, external);
       await createDocumentBatch({ directory: journal }).recover(root);
       assert.deepEqual(await fs.readFile(file), restore ? Buffer.from(original) : external);
       await createDocumentBatch({ directory: journal }).recover(root);
@@ -152,13 +165,13 @@ test('a finished save can be recovered in the same process while an active save 
   const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita');
   await fs.writeFile(file, '<base/>');
   let checked = false;
-  const io = { ...fs, async link(from, to) {
-    if (to !== file) return fs.link(from, to);
+  const io = { ...fs, async replaceWithBackup(target, staged, previous) {
     if (!checked) {
       checked = true;
       await recoverInterruptedSaves(root, directory);
-      await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+      assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
     }
+    await fs.rename(target, previous); // Simulate a native operation failing partway.
     throw Object.assign(Error('busy'), { code: 'EBUSY' });
   } };
   await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409, keepStaged: true });
@@ -177,8 +190,9 @@ test('a crash after publication retains independent workbench bytes after an in-
   const draft = Buffer.from('\uFEFF<topic>工作台</topic>\r\n', 'utf16le');
   await fs.writeFile(file, '<base/>');
   const worker = `const fs = require('node:fs/promises'), [mod, directory, file, draft] = process.argv.slice(1);
-    require(mod).createAtomicWriter({ ...fs, async link(src, dst) {
-      await fs.link(src, dst); if (dst === file) process.exit(81);
+    const replace = require(require('node:path').join(require('node:path').dirname(mod), 'file-replace')).replaceWithBackup;
+    require(mod).createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous) {
+      replace(target, staged, previous); process.exit(81);
     } }, directory)(file, Buffer.from(draft, 'base64'), false, '<base/>').catch(() => process.exit(82));`;
   const child = spawnSync(process.execPath, ['-e', worker, require.resolve('../lib/document-files'), directory, file, draft.toString('base64')]);
   assert.equal(child.status, 81, child.stderr.toString());
@@ -253,4 +267,44 @@ test('unavailable recovery storage refuses before moving the original filename',
   assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
   assert.deepEqual(await fs.readdir(root), ['topic.dita']);
   await require('../lib/guarded-save').recoverInterruptedSaves(root, directory);
+});
+
+test('ordinary replacement leaves a continuously readable complete target', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const { spawn } = require('node:child_process');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-visible-replace-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita'), stop = path.join(root, 'done');
+  const a = '<topic>old</topic>', b = '<topic>new</topic>';
+  await fs.writeFile(file, a);
+  const script = `const fs = require('node:fs'), [file, stop, a, b] = process.argv.slice(1);
+    let reads = 0, missing = 0, unexpected = 0, errors = {};
+    process.stdout.write('ready\\n');
+    while (!fs.existsSync(stop)) {
+      try { const text = fs.readFileSync(file, 'utf8'); reads++; if (text !== a && text !== b) unexpected++; }
+      catch (e) { if (e.code === 'ENOENT') missing++; else errors[e.code] = (errors[e.code] || 0) + 1; }
+    }
+    process.stdout.write(JSON.stringify({reads, missing, unexpected, errors}));`;
+  const child = spawn(process.execPath, ['-e', script, file, stop, a, b], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '', stderr = '';
+  const done = new Promise(resolve => child.on('close', resolve));
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.stdout.on('data', chunk => { output += chunk; if (output.includes('ready')) resolve(); });
+  });
+  try {
+    const writer = createAtomicWriter(fs, directory);
+    for (let i = 0; i < 16; i++) {
+      const from = i % 2 ? b : a, to = i % 2 ? a : b;
+      await writer(file, Buffer.from(to), false, from);
+    }
+  } finally { await fs.writeFile(stop, ''); await done; }
+  assert.equal(await done, 0, stderr);
+  const result = JSON.parse(output.slice(output.indexOf('\n') + 1));
+  console.log('Continuous read test:', result);
+  assert.ok(result.reads >= 16);
+  assert.equal(result.unexpected, 0);
+  assert.equal(result.missing, 0);
+  assert.deepEqual(result.errors, {});
 });

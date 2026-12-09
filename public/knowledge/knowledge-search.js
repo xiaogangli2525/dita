@@ -225,14 +225,17 @@
         const next = sentences[i + 1]?.trim() || '';
         const qualifier = /^(?:(?:该|此)(?:项|功能|能力|结论|规格))?(?:目前|仍然|仍|尚|还)?(?:有待|待|未|需|不确定|未知)/.test(next);
         const lead = line.split(/[，,]/)[0];
-        const confirmedLead = kind === 'baud' ? /(?:\d+\s*(?:bps|baud|bit\/s|比特\/秒)|波特率\s*(?:为|是|[:：])\s*\d+)/i.test(lead) :
+        // A baud-rate question requires at least one actual numeric rate;
+        // generic directions to configure the UART are only reference material.
+        const numericBaud = /(?:\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud)|bit\/s|比特\/秒)|(?:波特率|baud(?:\s+rate)?)\s*(?:(?:范围|选项|可选值|包括|支持|设置为|配置为|默认|最大|最小|从|为|是|有|[:：=])\s*)*\d+)/i;
+        const confirmedLead = kind === 'baud' ? numericBaud.test(lead) :
           /(?:不支持|支持|具有|具备|不具备|开启|禁用|关闭|允许|禁止|不能|可以|可用).{0,16}(?:流控|流量控制|重连|同时|并用)|(?:流控|流量控制|重连)[^，,]{0,12}(?:不支持|支持|已启用|已关闭)/.test(lead);
         const pending = missingDetails.test(line) || (referral.test(line) && !confirmedLead) || /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
           (qualifier && pendingTerms.test(next) && !deviceNames(next).length);
         const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
         const direct = !pending && (kind === 'disable' ? off && !uncertain :
           kind === 'reconnect' ? !off && !uncertain && /自动重连|开启重连|启用重连/.test(line) :
-          kind === 'flow' ? /流控|流量控制/.test(line) : true);
+          kind === 'flow' ? /流控|流量控制/.test(line) : kind === 'baud' ? numericBaud.test(line) : true);
         const hit = { score: direct ? (named.length ? 6 : 5) : 2, reason: '条件相关原文', excerpt: around(line, match.index),
           focus: line.trim().length <= 120 ? line.trim() : match[0], referenceOnly: !direct };
         if (direct && named.length) return hit;
@@ -333,7 +336,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.3' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.4' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 
