@@ -132,6 +132,49 @@
       validate(record);
       return matches[0];
     }
+    /** @param {string} number @param {string} [unit] */
+    function rateValue(number, unit = '') {
+      const value = Number(number) * (/^k/i.test(unit) ? 1000 : /^m/i.test(unit) ? 1000000 : 1);
+      return Number.isFinite(value) && value > 0 ? value : 0;
+    }
+    /** Extract only numeric values attached to a baud-rate field or list.
+     * A number with bps in a different clause may be throughput, not baud.
+     * @param {string} text */
+    function baudValues(text) {
+      const rates = new Set();
+      const label = /(?:波特率|\bbaud(?:\s+rates?)?\b)\s*(?:(?:范围|选项|可选值|可选|包括|不支持|支持|设置为|配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*/gi;
+      const number = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?(?![\d.])(?=\s*(?:$|[、，,；;。.!！~～至到/-]|(?:and|or)\b)|\s+\d)/i;
+      for (const match of text.normalize('NFKC').matchAll(label)) {
+        let rest = text.normalize('NFKC').slice(match.index + match[0].length).trimStart();
+        rest = rest.replace(/^\d+\s*(?:档|种|个|级|项|组)\s*[,，]\s*(?:分别为|分别是|分别|包括)\s*/, '');
+        while (rest) {
+          const value = number.exec(rest);
+          if (!value) break;
+          const rate = rateValue(value[1], value[2]);
+          if (rate) rates.add(rate);
+          const tail = rest.slice(value[0].length);
+          const separator = /^(?:\s*[,，、/~～至到-]\s*|\s+(?:and|or)\s+|\s+(?=\d))/i.exec(tail);
+          if (!separator) break;
+          rest = tail.slice(separator[0].length);
+        }
+      }
+      // "921600 baud" is explicit even without a preceding field label.
+      for (const match of text.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*([km]?baud)\b/gi)) {
+        const rate = rateValue(match[1], match[2]);
+        if (rate) rates.add(rate);
+      }
+      return [...rates];
+    }
+    /** @param {string} text */
+    function requestedBaud(text) {
+      const detail = text.replace(/\buart(?:[ \t]*\d+)?\b/gi, '');
+      // Only infer a bare UART rate for a direct support question, not an
+      // arbitrary numeric query about pins, buffers, or throughput.
+      const explicit = /波特率|\bbaud(?:\s+rates?)?\b/i.test(detail);
+      if (!explicit && !/^\s*(?:的)?\s*(?:是否|能否|能不能|可否)?\s*(?:支持|可以|能用|support(?:s)?)\s*\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud))?\s*(?:吗|[?？。])?\s*$/i.test(detail)) return null;
+      return [...new Set([...detail.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?/gi)]
+        .map(match => rateValue(match[1], match[2])).filter(Boolean))];
+    }
     /** @param {string} query */
     function question(query) {
       const text = peripheral(query);
@@ -161,6 +204,10 @@
       if (/硬件流控/.test(text)) return { subject, kind: 'hardwareFlow' };
       if (/软件流控/.test(text)) return { subject, kind: 'softwareFlow' };
       if (/流控|流量控制|\brts\b|\bcts\b/.test(text)) return { subject, kind: 'flow' };
+      if (subject.startsWith('uart')) {
+        const rates = requestedBaud(text);
+        if (rates) return { subject, kind: 'baud', rates };
+      }
       if (/波特率/.test(text)) return { subject, kind: 'baud' };
       return null;
     }
@@ -204,8 +251,8 @@
       }
       return declaration || reference;
     }
-    /** @param {string} text @param {string} context @param {string} subject @param {string} kind @returns {Passage|null} */
-    function conditionPassage(text, context, subject, kind) {
+    /** @param {string} text @param {string} context @param {string} subject @param {string} kind @param {number[]} [rates] @returns {Passage|null} */
+    function conditionPassage(text, context, subject, kind, rates = []) {
       let scope = deviceNames(context);
       const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
@@ -227,15 +274,19 @@
         const lead = line.split(/[，,]/)[0];
         // A baud-rate question requires at least one actual numeric rate;
         // generic directions to configure the UART are only reference material.
-        const numericBaud = /(?:(?<![a-z0-9.])\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud)|bit\/s|比特\/秒)(?![a-z])|(?:波特率|baud(?:\s+rates?)?)\s*(?:(?:范围|选项|可选值|可选|包括|支持|设置为|配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*\d+(?:\.\d+)?(?![\d.])(?=\s*(?:$|[、，,；;。!！~～至到/-])|\s+\d)|(?:波特率|baud(?:\s+rates?)?)[^。；;!?！？\n]{0,40}?(?:分别为|分别是|包括)\s*\d+(?:\.\d+)?(?![\d.])(?=\s*(?:$|[、，,；;。!！~～至到/-])|\s+\d))/i;
-        const confirmedLead = kind === 'baud' ? numericBaud.test(lead) :
+        /** @param {string} value */
+        const confirmsBaud = value => {
+          const actual = baudValues(value);
+          return actual.length > 0 && rates.every(rate => actual.includes(rate));
+        };
+        const confirmedLead = kind === 'baud' ? confirmsBaud(lead) :
           /(?:不支持|支持|具有|具备|不具备|开启|禁用|关闭|允许|禁止|不能|可以|可用).{0,16}(?:流控|流量控制|重连|同时|并用)|(?:流控|流量控制|重连)[^，,]{0,12}(?:不支持|支持|已启用|已关闭)/.test(lead);
         const pending = missingDetails.test(line) || (referral.test(line) && !confirmedLead) || /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
           (qualifier && pendingTerms.test(next) && !deviceNames(next).length);
         const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
         const direct = !pending && (kind === 'disable' ? off && !uncertain :
           kind === 'reconnect' ? !off && !uncertain && /自动重连|开启重连|启用重连/.test(line) :
-          kind === 'flow' ? /流控|流量控制/.test(line) : kind === 'baud' ? numericBaud.test(line) : true);
+          kind === 'flow' ? /流控|流量控制/.test(line) : kind === 'baud' ? confirmsBaud(line) : true);
         const hit = { score: direct ? (named.length ? 6 : 5) : 2, reason: '条件相关原文', excerpt: around(line, match.index),
           focus: line.trim().length <= 120 ? line.trim() : match[0], referenceOnly: !direct };
         if (direct && named.length) return hit;
@@ -248,8 +299,8 @@
       return { kind: unit.kind, unitId: unit.id, sourceAnchor: unit.sourceAnchor, sourcePath: record.sourcePath || '',
         section: unit.section, noteIds: unit.notes.map(note => note.id) };
     }
-    /** @param {import('./knowledge-contracts').SearchRecord} record @param {{kind:string,subject:string}} request */
-    function passage(record, { kind, subject }) {
+    /** @param {import('./knowledge-contracts').SearchRecord} record @param {{kind:string,subject:string,rates?:number[]}} request */
+    function passage(record, { kind, subject, rates }) {
       if (kind === 'compound') return null;
       const api = subject.startsWith('cm_');
       if (api && !record.text.toLowerCase().includes(subject)) return null;
@@ -258,7 +309,7 @@
         const text = unit?.text || (unit ? '' : record.text);
         const context = [record.title, ...(unit?.section || []), ...(unit?.context || [])].join(' ');
         const hit = api ? apiPassage(text, subject, kind, unit?.kind === 'code') :
-          conditionPassage(text, context, subject, kind);
+          conditionPassage(text, context, subject, kind, rates);
         if (!hit || (best && hit.score <= best.score)) continue;
         best = { ...hit, chunk: unit ? location(record, unit) : undefined,
           excerpt: [hit.excerpt, ...(unit?.notes || []).map(note => '注脚：' + note.text)].join('\n') };
@@ -336,7 +387,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.5' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.6' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 

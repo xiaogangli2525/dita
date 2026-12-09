@@ -61,14 +61,23 @@
         .replace(/~~([^~]+)~~/g, '<del>$1</del>').replace(/\*([^*]+)\*/g, '<em>$1</em>')
         .replace(/\[\^(\d+)\]/g, '<sup class="fn-ref">[$1]</sup>');
     }
+    function literalCellCode(value) {
+      // Only the exact generated wrapper is accepted; decoded content is
+      // escaped again, so arbitrary HTML in a code sample remains inert.
+      return esc(value.replace(/&#(\d+);/g, (entity, digits) => {
+        const cp = Number(digits);
+        return cp <= 0x10ffff ? String.fromCodePoint(cp) : entity;
+      }));
+    }
     function inline(text, inCell = false) {
       // Parse source tokens once. Formatting must never run over generated tags
       // or their attribute values, which could turn nested Markdown into HTML.
-      const pattern = new RegExp(codeSpan.source + /|(!?)\[([^\]]*)\]\(([^)]+)\)/.source + (inCell ? /|<code>([\s\S]*?)<\/code>/.source : ''), 'g');
+      const pattern = new RegExp(codeSpan.source + /|(!?)\[([^\]]*)\]\(([^)]+)\)/.source + (inCell ? /|<pre><code>([\s\S]*?)<\/code><\/pre>|<code>([\s\S]*?)<\/code>/.source : ''), 'g');
       let result = '', cursor = 0, match;
       while ((match = pattern.exec(text))) {
         result += textStyle(text.slice(cursor, match.index), inCell);
-        if (match[6] !== undefined) result += '<code>' + plain(match[6]) + '</code>';
+        if (match[6] !== undefined) result += '<pre><code>' + literalCellCode(match[6]) + '</code></pre>';
+        else if (match[7] !== undefined) result += '<code>' + plain(match[7]) + '</code>';
         else if (match[1] !== undefined) result += '<code>' + esc(codeContent(match[2])) + '</code>';
         else {
           const target = match[3] ? imgSrc(match[5].trim()) : assets.safeLinkHref(match[5].trim());
@@ -145,20 +154,33 @@
         }
         continue;
       }
-      if (/^[-*]\s+/.test(line)) {
-        let items = [];
-        while (i < lines.length && /^[-*]\s+/.test(lines[i])) { items.push(lines[i].replace(/^[-*]\s+/, '')); i++; }
-        html += '<ul>';
-        items.forEach(it => html += '<li>' + inline(it) + '</li>');
-        html += '</ul>\n';
-        continue;
-      }
-      if (/^\d+\.\s+/.test(line)) {
-        let items = [];
-        while (i < lines.length && /^\d+\.\s+/.test(lines[i])) { items.push(lines[i].replace(/^\d+\.\s+/, '')); i++; }
-        html += '<ol>';
-        items.forEach(it => html += '<li>' + inline(it) + '</li>');
-        html += '</ol>\n';
+      const item = /^(?:[-*]|\d+\.)( +)/.exec(line);
+      if (item) {
+        const ordered = /^\d/.test(line), tag = ordered ? 'ol' : 'ul';
+        const marker = ordered ? /^\d+\. +/ : /^[-*] +/;
+        html += '<' + tag + '>';
+        while (i < lines.length && marker.test(lines[i])) {
+          const prefix = lines[i].match(marker)[0];
+          const content = [lines[i].slice(prefix.length)];
+          i++;
+          while (i < lines.length) {
+            if (!lines[i].trim()) {
+              let next = i + 1;
+              while (next < lines.length && !lines[next].trim()) next++;
+              if (next < lines.length && lines[next].startsWith(' '.repeat(prefix.length))) {
+                content.push(...lines.slice(i, next).map(() => ''));
+                i = next;
+              } else { i = next; break; }
+            } else if (lines[i].startsWith(' '.repeat(prefix.length))) {
+              content.push(lines[i].slice(prefix.length));
+              i++;
+            } else break;
+          }
+          const first = content[0];
+          const blockStart = /^(?:`{3,}|#{1,3} |[-*] |\d+\. |>|\|)/.test(first);
+          html += '<li>' + (content.length === 1 && !blockStart ? inline(first) : renderMarkdownToHtml(content.join('\n'))) + '</li>';
+        }
+        html += '</' + tag + '>\n';
         continue;
       }
       if (line.trim() === '') { i++; continue; }

@@ -300,6 +300,13 @@ function mdCode(value) {
   return fence + (padded ? ' ' : '') + value + (padded ? ' ' : '') + fence;
 }
 
+// GFM rows must stay on one physical line. Numeric character references
+// carry code whitespace and punctuation through the table parser unchanged.
+function mdTableCode(node) {
+  const value = node.textContent.replace(/[\s\p{P}\p{S}]/gu, ch => '&#' + ch.codePointAt(0) + ';');
+  return '<pre><code>' + value + '</code></pre>';
+}
+
 const cellBlocks = new Set(['p', 'div', 'li', 'sli', ...presentation.preformatted]);
 
 function mdInline(node, ctx, inCell = false) {
@@ -312,6 +319,7 @@ function renderMdInline(node, ctx, inCell) {
   if (node.nodeType !== 1) return '';
   const tag = node.localName;
   const inner = () => Array.from(node.childNodes).map(child => mdInline(child, ctx, inCell)).join('');
+  if (inCell && presentation.preformatted.has(tag)) return mdTableCode(node);
   if (tag === 'b') return '**' + inner() + '**';
   if (tag === 'i') return '*' + inner() + '*';
   if (tag === 'u') return inner();
@@ -413,19 +421,26 @@ function renderDitaMarkdown(node, ctx) {
 function mdList(node, ordered, ctx) {
   const items = Array.from(node.childNodes).filter(n => n.localName === 'li' || n.localName === 'sli');
   if (!items.length) return '';
-  let r = '';
-  items.forEach((li, i) => {
+  const blockTags = new Set(['p', 'div', 'ul', 'ol', 'sl', 'note', 'table', 'simpletable', 'dl', 'parml', 'fig', ...presentation.preformatted]);
+  return items.map((li, i) => {
     const prefix = ordered ? (i + 1) + '. ' : '- ';
-    const text = Array.from(li.childNodes).filter(n => !['ul', 'ol'].includes(n.localName)).map(function(n) { return mdInline(n, ctx); }).join('').trim();
-    const anchor = publicationAnchor(li, ctx);
-    r += prefix + (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>' : '') + text + '\n';
-    // nested lists
-    for (const c of li.childNodes) {
-      if (c.localName === 'ul') r += ditaToMarkdown(c, ctx).split('\n').filter(Boolean).map(l => '  ' + l).join('\n') + '\n';
-      if (c.localName === 'ol') r += ditaToMarkdown(c, ctx).split('\n').filter(Boolean).map(l => '  ' + l).join('\n') + '\n';
+    const indent = ' '.repeat(prefix.length);
+    const blocks = [];
+    let inline = '';
+    const flush = () => { if (inline.trim()) blocks.push(inline.trim()); inline = ''; };
+    for (const child of li.childNodes) {
+      if (blockTags.has(child.localName)) {
+        flush();
+        const block = ditaToMarkdown(child, ctx).replace(/^\n+|\n+$/g, '');
+        if (block) blocks.push(block);
+      } else inline += mdInline(child, ctx);
     }
-  });
-  return r + '\n';
+    flush();
+    const anchor = publicationAnchor(li, ctx);
+    if (anchor) blocks.unshift('<a id="' + escapeHtmlAttr(anchor) + '"></a>');
+    const [first = '', ...rest] = blocks.join('\n\n').split('\n');
+    return prefix + first + '\n' + rest.map(line => line ? indent + line + '\n' : '\n').join('');
+  }).join('') + '\n';
 }
 
 function mdTable(node, ctx) {

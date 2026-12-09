@@ -230,3 +230,31 @@ test('baud-rate evidence requires actual rate values instead of configuration in
     }
   }
 });
+
+test('specific UART baud-rate requests require matching rates attached to the baud field', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    for (const query of ['UART1 是否支持 921600', 'UART1 是否支持 921600 波特率', 'UART1 波特率支持 921.6 kbps 吗']) {
+      for (const [text, expected] of [
+        ['UART1 默认波特率为 9600。', false],
+        ['UART1 波特率在初始化时设置，业务吞吐量为 921600 bps。', false],
+        ['UART1 波特率在初始化时设置，业务吞吐量为 8000 bps。', false],
+        ['UART1 业务吞吐量 921600 bps。', false],
+        ['UART1 波特率有 3 档。', false],
+        ['UART1 波特率支持 9600、921600。', true],
+        ['UART1 波特率为 921.6 kbps。', true],
+        ['UART1 波特率不支持 921600。', true],
+        ['UART2 波特率支持 921600。', false]
+      ]) {
+        const rows = [codeRecord('UART1', text, 'value')];
+        const [hit] = engine.search(rows, engine.build(rows), query);
+        if (!hit && !expected) continue; // unrelated passages may be omitted altogether
+        assert.ok(hit, text);
+        assert.equal(hit.complete, expected, query + ' / ' + text);
+        assert.equal(hit.referenceOnly, !expected, query + ' / ' + text);
+      }
+    }
+    const rows = [codeRecord('UART1', 'UART1 波特率在初始化时设置，业务吞吐量为 8000 bps。', 'throughput')];
+    const [hit] = engine.search(rows, engine.build(rows), 'UART1 支持哪些波特率');
+    assert.equal(hit.complete, false);
+  }
+});
