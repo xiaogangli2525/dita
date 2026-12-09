@@ -288,11 +288,14 @@ function markdownFootnote(node, ctx) {
 }
 
 // CommonMark code spans require a delimiter longer than every internal run.
-function mdCode(value) {
-  if (!value) return '';
+function backtickFence(value, min = 1) {
   let longest = 0;
   for (const run of value.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
-  const fence = '`'.repeat(longest + 1);
+  return '`'.repeat(Math.max(min, longest + 1));
+}
+function mdCode(value) {
+  if (!value) return '';
+  const fence = backtickFence(value);
   const padded = /^`|`$/.test(value) || /^ .+ $/.test(value) && /[^ ]/.test(value);
   return fence + (padded ? ' ' : '') + value + (padded ? ' ' : '') + fence;
 }
@@ -355,11 +358,12 @@ function renderDitaMarkdown(node, ctx) {
   if (tag === 'ul' || tag === 'sl') return mdList(node, false, ctx);
   if (tag === 'ol') return mdList(node, true, ctx);
 
-  if (tag === 'codeblock') {
-    const lang = (node.getAttribute('outputclass') || '').replace('language-', '');
-    return '\n```' + lang + '\n' + node.textContent.replace(/\n$/, '') + '\n```\n\n';
+  if (['codeblock', 'pre', 'lines', 'msgblock', 'screen'].includes(tag)) {
+    const lang = tag === 'codeblock' ? (node.getAttribute('outputclass') || '').replace('language-', '').replace(/[\r\n`]/g, ' ') : '';
+    const value = node.textContent;
+    const fence = backtickFence(value, 3);
+    return '\n' + fence + lang + '\n' + value.replace(/\n$/, '') + '\n' + fence + '\n\n';
   }
-  if (['pre', 'lines', 'msgblock', 'screen'].includes(tag)) return '\n```\n' + node.textContent.replace(/\n$/, '') + '\n```\n\n';
 
   if (tag === 'note') {
     const type = node.getAttribute('type') || 'note';

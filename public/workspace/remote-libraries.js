@@ -8,7 +8,7 @@
   /** @typedef {{remoteImportDialog: HTMLDialogElement, remoteUpdateDialog: HTMLDialogElement, remoteManualDialog: HTMLDialogElement,
    * remoteImportForm: HTMLFormElement, remoteManualForm: HTMLFormElement,
    * remoteBranch: HTMLSelectElement, remoteManual: HTMLSelectElement, remoteName: HTMLInputElement, remoteUrl: HTMLInputElement,
-   * remoteImportButton: HTMLButtonElement, remoteUpdateButton: HTMLButtonElement, remoteCheckButton: HTMLButtonElement, remotePullButton: HTMLButtonElement, remotePushButton: HTMLButtonElement}} RemoteElements */
+   * remoteBranchesButton: HTMLButtonElement, remoteImportButton: HTMLButtonElement, remoteUpdateButton: HTMLButtonElement, remoteCheckButton: HTMLButtonElement, remotePullButton: HTMLButtonElement, remotePushButton: HTMLButtonElement}} RemoteElements */
   /** @param {Pick<import('../data-contracts').GitCommitPorts, 'state' | 'api' | 'events' | 'setStatus'> & {state: {readonly activePath: string}}} A
    * @param {{reloadWorkspace(workspace: RemoteWorkspace): Promise<void>, loadRepositories(): Promise<void>, openManual(path: string): Promise<unknown>}} views */
   function createController(A, views) {
@@ -20,6 +20,8 @@
     let checked = null;
     /** @type {AbortController | null} */
     let checking = null;
+    /** @type {AbortController | null} */
+    let listing = null;
     const dirty = () => Array.from(A.state.filesMap.values()).some(file => file.dirty);
     const supported = () => A.state.capabilities.remoteGit === true;
     /** @param {RemoteGitTarget} target @returns {RemoteGitTarget} */
@@ -28,6 +30,10 @@
     function message(id, text = '') { get(id).textContent = text; }
     function sync() {
       for (const id of /** @type {const} */ (['remoteImportButton', 'remoteUpdateButton'])) { get(id).disabled = busy || !supported(); get(id).title = supported() ? '' : '远程 Git 需要运行本地服务；在线演示不支持远程仓库'; }
+      get('remoteBranchesButton').disabled = busy || Boolean(listing);
+      get('remoteBranch').disabled = busy || Boolean(listing);
+      const submit = get('remoteImportForm').querySelector(/** @type {'button'} */ ('button[type=submit]'));
+      if (submit) submit.disabled = busy || Boolean(listing);
       get('remoteCheckButton').disabled = busy || Boolean(checking);
       get('remotePullButton').disabled = busy || !checked || checked.dirty || dirty() || checked.ahead > 0 || checked.behind < 1;
       get('remotePushButton').disabled = busy || !A.state.capabilities.gitWrites || !checked?.ahead || checked.behind > 0;
@@ -61,15 +67,39 @@
       if (busy || !supported()) return; importWorkspace = A.api.token; get('remoteImportForm').reset(); get('remoteBranch').replaceChildren(new Option('默认分支', ''));
       message('remoteImportError'); message('remoteImportStatus'); get('remoteImportDialog').showModal();
     });
-    get('remoteUrl').addEventListener('input', () => { get('remoteBranch').replaceChildren(new Option('默认分支', '')); message('remoteImportStatus'); });
-    get('remoteBranchesButton').addEventListener('click', () => run('remoteImportError', async () => {
-      if (importWorkspace !== A.api.token) throw new Error('工作区已切换，请重新打开加载窗口');
-      message('remoteImportStatus', '正在读取远程分支…'); const result = await request('/api/remotes/branches', { url: get('remoteUrl').value.trim() });
-      get('remoteBranch').replaceChildren(new Option('默认分支', '')); for (const name of result.branches) get('remoteBranch').add(new Option(name, name));
-      if (result.defaultBranch) get('remoteBranch').value = result.defaultBranch; message('remoteImportStatus', result.branches.length + ' 个远程分支');
-    }));
+    function dismissListing() {
+      listing?.abort();
+      listing = null;
+      sync();
+    }
+    get('remoteUrl').addEventListener('input', () => {
+      dismissListing();
+      get('remoteBranch').replaceChildren(new Option('默认分支', ''));
+      message('remoteImportError'); message('remoteImportStatus');
+    });
+    get('remoteBranchesButton').addEventListener('click', async () => {
+      if (busy || listing) return;
+      const controller = new AbortController(); listing = controller;
+      message('remoteImportError'); message('remoteImportStatus', '正在读取远程分支，可取消并继续编辑…');
+      sync();
+      try {
+        if (importWorkspace !== A.api.token) throw new Error('工作区已切换，请重新打开加载窗口');
+        const result = await request('/api/remotes/branches', { url: get('remoteUrl').value.trim() }, controller.signal);
+        if (listing !== controller) return;
+        get('remoteBranch').replaceChildren(new Option('默认分支', ''));
+        for (const name of result.branches) get('remoteBranch').add(new Option(name, name));
+        if (result.defaultBranch) get('remoteBranch').value = result.defaultBranch;
+        message('remoteImportStatus', result.branches.length + ' 个远程分支');
+      } catch (error) {
+        if (listing !== controller) return;
+        const detail = error instanceof Error ? error.message : String(error);
+        message('remoteImportError', detail); message('remoteImportStatus', '读取未完成，可重试'); A.setStatus(detail, true);
+      } finally {
+        if (listing === controller) { listing = null; sync(); }
+      }
+    });
     get('remoteImportForm').addEventListener('submit', event => {
-      event.preventDefault(); run('remoteImportError', async () => {
+      event.preventDefault(); if (listing) return; run('remoteImportError', async () => {
         protect(); if (importWorkspace !== A.api.token) throw new Error('工作区已切换，请重新打开加载窗口');
         message('remoteImportStatus', '正在克隆文档库，请稍候…');
         const result = await request('/api/remotes/clone', { url: get('remoteUrl').value.trim(), name: get('remoteName').value.trim(), branch: get('remoteBranch').value });
@@ -134,13 +164,13 @@
     }));
     for (const prefix of /** @type {const} */ (['remoteImport', 'remoteUpdate'])) {
       const dialog = get(`${prefix}Dialog`);
-      get(`${prefix}Cancel`).addEventListener('click', () => { if (!busy) { if (prefix === 'remoteUpdate') dismissCheck(); dialog.close(); } });
-      dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); else if (prefix === 'remoteUpdate') dismissCheck(); });
+      get(`${prefix}Cancel`).addEventListener('click', () => { if (!busy) { if (prefix === 'remoteUpdate') dismissCheck(); else dismissListing(); dialog.close(); } });
+      dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); else if (prefix === 'remoteUpdate') dismissCheck(); else dismissListing(); });
     }
     get('remoteManualCancel').addEventListener('click', () => get('remoteManualDialog').close());
     get('remoteManualForm').addEventListener('submit', async event => { event.preventDefault(); get('remoteManualDialog').close(); try { await openManual(get('remoteManual').value); } catch (error) { A.setStatus(error instanceof Error ? error.message : String(error), true); } });
     A.events.on('document:changed', () => { if (checked) draw(checked); sync(); });
-    A.events.on('workspace:willChange', () => { dismissCheck(); for (const id of /** @type {const} */ (['remoteUpdateDialog', 'remoteImportDialog', 'remoteManualDialog'])) get(id).close(); });
+    A.events.on('workspace:willChange', () => { dismissCheck(); dismissListing(); for (const id of /** @type {const} */ (['remoteUpdateDialog', 'remoteImportDialog', 'remoteManualDialog'])) get(id).close(); });
     A.events.on('workspace:changed', sync); sync(); return {};
   }
   const api = { createController };

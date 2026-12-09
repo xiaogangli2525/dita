@@ -59,19 +59,20 @@ test('pending remote listing and update checks let local requests finish and rej
   });
 });
 
-test('closing the HTTP update check aborts the Git query', async t => {
+for (const endpoint of ['/api/remote/check', '/api/remotes/branches']) test('closing ' + endpoint + ' aborts the Git query', async t => {
   let handler, finish;
   const started = new Promise(resolve => { finish = resolve; });
   let cancelled;
   const done = new Promise(resolve => { cancelled = resolve; });
   const workspace = { root: '/sample', token: 'token' };
-  const remote = { async check(expected, { signal }) {
-    assert.equal(expected, undefined);
+  const query = async (expected, { signal }) => {
+    assert.equal(expected, endpoint.endsWith('check') ? undefined : 'https://example.com/docs.git');
     finish();
     await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
     cancelled(signal.aborted);
     throw Object.assign(Error('cancelled'), { name: 'AbortError' });
-  } };
+  };
+  const remote = { check: query, listBranches: query };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://localhost');
     handler(req, res, u.pathname, u.searchParams).catch(error => { if (!res.destroyed) res.end(error.message); });
@@ -81,7 +82,7 @@ test('closing the HTTP update check aborts the Git query', async t => {
   const port = server.address().port;
   handler = createApiHandler({ workspace, port, git: {}, maps: {}, documents: {}, remoteRepositories: remote });
   const controller = new AbortController();
-  const pending = fetch('http://127.0.0.1:' + port + '/api/remote/check', { method: 'POST', headers: { 'x-workspace-token': 'token' }, body: '{}', signal: controller.signal });
+  const pending = fetch('http://127.0.0.1:' + port + endpoint, { method: 'POST', headers: { 'x-workspace-token': 'token' }, body: JSON.stringify({ url: 'https://example.com/docs.git' }), signal: controller.signal });
   await started;
   controller.abort();
   await assert.rejects(pending, { name: 'AbortError' });
