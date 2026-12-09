@@ -258,3 +258,37 @@ test('specific UART baud-rate requests require matching rates attached to the ba
     assert.equal(hit.complete, false);
   }
 });
+
+test('baud evidence distinguishes framing conditions, explicit continuous intervals and negative-only lists', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    const cases = [
+      ['UART1', 'UART1 在 8 位数据、1 位停止位时支持 115200。', 'UART1 是否支持 115200', true],
+      ['UART1', 'UART1 波特率在 8 位数据、1 位停止位时支持 115200。', 'UART1 是否支持 115200 波特率', true],
+      ['UART1 波特率', '8 位数据、1 位停止位时支持 115200。', 'UART1 8 位数据、1 位停止位时是否支持 115200', true],
+      ['UART1', 'UART1 在 8 位数据、1 位停止位时支持 115200。', 'UART1 是否支持 921600', false],
+      ['UART1', 'UART1 波特率允许 9600 至 115200 内任意整数。', 'UART1 是否支持 57600', true],
+      ['UART1 波特率', '允许 9600 至 115200 内任意整数。', 'UART1 是否支持 57600', true],
+      ['UART1', 'UART1 波特率允许 9600 至 115200 内任意整数。', 'UART1 是否支持 115200', true],
+      ['UART1', 'UART1 波特率允许 9600 至 115200 内任意整数。', 'UART1 是否支持 57600.5', false],
+      ['UART1', 'UART1 波特率允许 9600 至 115200 内任意整数。', 'UART1 是否支持 230400', false],
+      ['UART1', 'UART1 波特率范围为 9600 至 115200。', 'UART1 是否支持 57600', false],
+      ['UART1', 'UART1 波特率支持 9600、115200 两档。', 'UART1 是否支持 57600', false],
+      ['UART1 波特率', '不支持 921600。', 'UART1 支持哪些波特率', false],
+      ['UART1', 'UART1 波特率不支持 921600。', 'UART1 支持哪些波特率', false],
+      ['UART1', 'UART1 波特率不支持 921600 baud。', 'UART1 支持哪些波特率', false],
+      ['UART1', 'UART1 波特率不支持 921600。', 'UART1 是否支持 921600', true],
+      ['UART1', 'UART1 波特率不支持 921600，支持 9600、115200。', 'UART1 支持哪些波特率', true],
+      ['UART1 波特率', '业务吞吐量支持 57600 bps。', 'UART1 是否支持 57600', false],
+      ['UART1', 'UART1 波特率在初始化时设置，业务吞吐量允许 9600 至 115200 内任意整数。', 'UART1 是否支持 57600', false]
+    ];
+    for (const [title, text, query, complete] of cases) {
+      const rows = [codeRecord(title, text, 'baud')];
+      const [hit] = engine.search(rows, engine.build(rows), query);
+      if (!hit && !complete) continue;
+      assert.ok(hit, query + ' / ' + text);
+      assert.equal(hit.complete, complete, query + ' / ' + text);
+      assert.equal(hit.referenceOnly, !complete, query + ' / ' + text);
+      if (complete && text.includes('停止位')) assert.match(hit.excerpt, /8 位数据、1 位停止位/);
+    }
+  }
+});

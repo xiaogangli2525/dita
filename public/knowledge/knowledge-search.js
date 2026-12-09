@@ -137,42 +137,84 @@
       const value = Number(number) * (/^k/i.test(unit) ? 1000 : /^m/i.test(unit) ? 1000000 : 1);
       return Number.isFinite(value) && value > 0 ? value : 0;
     }
-    /** Extract only numeric values attached to a baud-rate field or list.
+    const baudField = /波特率|\bbaud(?:\s+rates?)?\b/i;
+    const unrelatedRate = /吞吐(?:量|率)?|传输速率|数据速率|\b(?:throughput|transfer rate|data rate)\b/i;
+    const negativeRate = /不支持|不允许|不能(?:使用|设置|配置)|无法(?:使用|设置|配置)|\b(?:unsupported|not support(?:ed)?|does not support|cannot use)\b/i;
+    const rateAction = /不支持|不允许|支持|允许|可(?:设置|配置)为|可选|\b(?:does not support|not supported|supports?|allows?)\b/gi;
+    // Frame format identifies UART configuration, but its bit counts are
+    // qualifiers, not requested baud rates.
+    const frameNumber = /(?:\d+\s*(?:位\s*(?:数据(?:位)?|停止(?:位)?|校验(?:位)?)|(?:data|stop|parity)\s*bits?)|(?:数据位|停止位|校验位)\s*[:：=]?\s*\d+)/gi;
+    /** @param {string} value */
+    const hasFrame = value => /数据位|停止位|校验位|\d+\s*位\s*(?:数据|停止|校验)|\b(?:data|stop|parity)\s*bits?\b/i.test(value);
+    /** @typedef {{min:number,max:number,integer:boolean}} BaudRange */
+    /** @typedef {{positive:Set<number>,negative:Set<number>,ranges:BaudRange[]}} BaudEvidence */
+    /** Extract exact values, polarity, and explicitly continuous ranges.
      * A number with bps in a different clause may be throughput, not baud.
-     * @param {string} text */
-    function baudValues(text) {
-      const rates = new Set();
-      const label = /(?:波特率|\bbaud(?:\s+rates?)?\b)\s*(?:(?:范围|选项|可选值|可选|包括|不支持|支持|设置为|配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*/gi;
-      const number = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?(?![\d.])(?=\s*(?:$|[、，,；;。.!！~～至到/-]|(?:and|or)\b)|\s+\d)/i;
-      for (const match of text.normalize('NFKC').matchAll(label)) {
-        let rest = text.normalize('NFKC').slice(match.index + match[0].length).trimStart();
-        rest = rest.replace(/^\d+\s*(?:档|种|个|级|项|组)\s*[,，]\s*(?:分别为|分别是|分别|包括)\s*/, '');
+     * @param {string} text @param {string} [context] @returns {BaudEvidence} */
+    function baudEvidence(text, context = '') {
+      const value = text.normalize('NFKC'), positive = new Set(), negative = new Set();
+      /** @type {BaudRange[]} */
+      const ranges = [];
+      const label = /(?:波特率|\bbaud(?:\s+rates?)?\b)\s*(?:(?:范围|选项|可选值|可选|包括|不支持|不允许|支持|允许|设置为|配置为|可设置为|可配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*/gi;
+      const number = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?(?![\d.])(?=\s*(?:$|[、，,；;。.!！~～至到/–—)-]|波特率|(?:and|or)\b)|\s+\d)/i;
+      const continuous = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?\s*(?:至|到|~|～|–|—|-)\s*(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?\s*(?:范围)?(?:内|之间)?\s*(?:的)?(?:任意|任何|所有)\s*(整数|整型值|数值|值|波特率)/i;
+      /** @param {string} rest @param {boolean} denied */
+      function extract(rest, denied) {
+        rest = rest.trimStart().replace(/^\d+\s*(?:档|种|个|级|项|组)\s*[,，]\s*(?:分别为|分别是|分别|包括)\s*/, '');
+        const interval = continuous.exec(rest);
+        if (interval && !denied) {
+          const min = rateValue(interval[1], interval[2]), max = rateValue(interval[3], interval[4]);
+          if (min && max >= min) ranges.push({ min, max, integer: /整数|整型/.test(interval[5]) });
+        }
         while (rest) {
-          const value = number.exec(rest);
-          if (!value) break;
-          const rate = rateValue(value[1], value[2]);
-          if (rate) rates.add(rate);
-          const tail = rest.slice(value[0].length);
-          const separator = /^(?:\s*[,，、/~～至到-]\s*|\s+(?:and|or)\s+|\s+(?=\d))/i.exec(tail);
+          const match = number.exec(rest);
+          if (!match) break;
+          const rate = rateValue(match[1], match[2]);
+          if (rate) (denied ? negative : positive).add(rate);
+          const tail = rest.slice(match[0].length);
+          const separator = /^(?:\s*[,，、/~～至到–—-]\s*|\s+(?:and|or)\s+|\s+(?=\d))/i.exec(tail);
           if (!separator) break;
           rest = tail.slice(separator[0].length);
         }
       }
-      // "921600 baud" is explicit even without a preceding field label.
-      for (const match of text.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*([km]?baud)\b/gi)) {
-        const rate = rateValue(match[1], match[2]);
-        if (rate) rates.add(rate);
+      for (const match of value.matchAll(label)) {
+        const before = value.slice(0, match.index).split(/[,，；;]/).pop() || '';
+        const denied = negativeRate.test(match[0]) || /(?:不支持|不允许|\bdoes not support)\s*(?:的)?\s*$/i.test(before);
+        extract(value.slice(match.index + match[0].length), denied);
       }
-      return [...rates];
+      // A supported value may follow explicit serial framing or a baud-rate
+      // heading, e.g. "8 位数据、1 位停止位时支持 115200". Do not
+      // attach an unrelated throughput clause to that heading.
+      for (const match of value.matchAll(rateAction)) {
+        const before = value.slice(0, match.index);
+        const local = before.split(/[,，；;]/).pop() || '';
+        const tail = value.slice(match.index + match[0].length);
+        if (unrelatedRate.test(local) || unrelatedRate.test(tail.split(/[,，；;]/)[0])) continue;
+        if (!baudField.test(context) && !baudField.test(before) && !hasFrame(before) && !/^\s*\d+(?:\.\d+)?\s*波特率/.test(tail)) continue;
+        // A prior, unrelated measurement field breaks inherited baud scope.
+        if (unrelatedRate.test(before.slice(Math.max(0, before.search(baudField))))) continue;
+        extract(tail, negativeRate.test(match[0]));
+      }
+      // Explicit "921600 baud" is meaningful without a field label; retain
+      // a denial in the same clause instead of treating it as support.
+      for (const match of value.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*([km]?baud)\b/gi)) {
+        const rate = rateValue(match[1], match[2]);
+        const before = value.slice(0, match.index).split(/[,，；;]/).pop() || '';
+        const after = value.slice(match.index + match[0].length).split(/[,，；;]/)[0];
+        if (rate) (negativeRate.test(before) || negativeRate.test(after) ? negative : positive).add(rate);
+      }
+      return { positive, negative, ranges };
     }
     /** @param {string} text */
     function requestedBaud(text) {
       const detail = text.replace(/\buart(?:[ \t]*\d+)?\b/gi, '');
-      // Only infer a bare UART rate for a direct support question, not an
-      // arbitrary numeric query about pins, buffers, or throughput.
-      const explicit = /波特率|\bbaud(?:\s+rates?)?\b/i.test(detail);
-      if (!explicit && !/^\s*(?:的)?\s*(?:是否|能否|能不能|可否)?\s*(?:支持|可以|能用|support(?:s)?)\s*\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud))?\s*(?:吗|[?？。])?\s*$/i.test(detail)) return null;
-      return [...new Set([...detail.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?/gi)]
+      const withoutFrame = detail.replace(frameNumber, ' ');
+      // Only infer a bare UART rate for a direct support question or a
+      // serial-framing question, not an arbitrary numeric capability.
+      const explicit = baudField.test(detail);
+      const framed = hasFrame(detail) && /支持|允许|\bsupports?\b/i.test(withoutFrame);
+      if (!explicit && !framed && !/^\s*(?:的)?\s*(?:是否|能否|能不能|可否)?\s*(?:支持|可以|能用|support(?:s)?)\s*\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud))?\s*(?:吗|[?？。])?\s*$/i.test(detail)) return null;
+      return [...new Set([...withoutFrame.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?/gi)]
         .map(match => rateValue(match[1], match[2])).filter(Boolean))];
     }
     /** @param {string} query */
@@ -266,7 +308,8 @@
         const line = sentence.trim();
         const named = deviceNames(line);
         if (named.length) scope = named;
-        const match = pattern.exec(line);
+        const match = pattern.exec(line) || (kind === 'baud' && (baudField.test(context) || hasFrame(line))
+          ? /不支持|不允许|支持|允许|可(?:设置|配置)为|可选|\bsupports?\b/i.exec(line) : null);
         if (!match || scope.length !== 1 || scope[0] !== subject) continue;
         const off = /(?:不|禁用|禁止|关闭|停止|取消)(?:自动)?重连|重连(?:功能)?(?:关闭|禁用)/.test(line);
         const next = sentences[i + 1]?.trim() || '';
@@ -276,8 +319,13 @@
         // generic directions to configure the UART are only reference material.
         /** @param {string} value */
         const confirmsBaud = value => {
-          const actual = baudValues(value);
-          return actual.length > 0 && rates.every(rate => actual.includes(rate));
+          const actual = baudEvidence(value, context);
+          // A denial answers a specific yes/no request, but cannot answer
+          // which rates are supported. Interior values require an explicit
+          // continuous range (integer ranges do not include fractions).
+          if (!rates.length) return actual.positive.size > 0 || actual.ranges.length > 0;
+          return rates.every(rate => actual.positive.has(rate) || actual.negative.has(rate) ||
+            actual.ranges.some(range => rate >= range.min && rate <= range.max && (!range.integer || Number.isInteger(rate))));
         };
         const confirmedLead = kind === 'baud' ? confirmsBaud(lead) :
           /(?:不支持|支持|具有|具备|不具备|开启|禁用|关闭|允许|禁止|不能|可以|可用).{0,16}(?:流控|流量控制|重连|同时|并用)|(?:流控|流量控制|重连)[^，,]{0,12}(?:不支持|支持|已启用|已关闭)/.test(lead);
@@ -387,7 +435,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.6' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.7' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 

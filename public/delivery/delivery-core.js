@@ -360,7 +360,7 @@ function renderDitaMarkdown(node, ctx) {
   const children = () => Array.from(node.childNodes).map(function(n) { return ditaToMarkdown(n, ctx); }).join('');
 
   if (tag === 'title') return '\n## ' + mdText(node.textContent.trim()) + '\n\n';
-  if (tag === 'p') { const t = Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim(); return t ? t + '\n\n' : ''; }
+  if (tag === 'p') { const t = mdBlocks(node, ctx).join('\n\n'); return t ? t + '\n\n' : ''; }
   if (tag === 'shortdesc') { const t = Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim(); return t ? '> ' + t + '\n\n' : ''; }
 
   if (tag === 'ul' || tag === 'sl') return mdList(node, false, ctx);
@@ -376,8 +376,13 @@ function renderDitaMarkdown(node, ctx) {
   if (tag === 'note') {
     const type = node.getAttribute('type') || 'note';
     const label = type === 'other' && node.getAttribute('othertype') ? node.getAttribute('othertype') : type.charAt(0).toUpperCase() + type.slice(1);
-    const body = Array.from(node.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim();
-    return '> **' + mdText(label) + ':** ' + body + '\n\n';
+    const blocks = mdBlocks(node, ctx);
+    const heading = '**' + mdText(label) + ':**';
+    if (blocks.length && !blockStart(blocks[0])) blocks[0] = heading + ' ' + blocks[0];
+    else blocks.unshift(heading);
+    // Every line, including blank lines and code indentation, belongs to
+    // the blockquote. Never flatten a code block into inline note prose.
+    return blocks.join('\n\n').split('\n').map(line => line ? '> ' + line : '>').join('\n') + '\n\n';
   }
 
   if (tag === 'image') {
@@ -418,24 +423,37 @@ function renderDitaMarkdown(node, ctx) {
 
 
 
+// DITA containers (list items, notes, and definition descriptions) mix
+// inline prose and block children. Render each in its own Markdown context.
+const markdownBlockTags = new Set(['p', 'div', 'ul', 'ol', 'sl', 'note', 'table', 'simpletable',
+  'dl', 'parml', 'fig', 'section', 'example', ...presentation.preformatted]);
+
+function mdBlocks(node, ctx) {
+  const blocks = [];
+  let inline = '';
+  const flush = () => { if (inline.trim()) blocks.push(inline.trim()); inline = ''; };
+  for (const child of node.childNodes) {
+    if (markdownBlockTags.has(child.localName)) {
+      flush();
+      const block = ditaToMarkdown(child, ctx).replace(/^\n+|\n+$/g, '');
+      if (block) blocks.push(block);
+    } else inline += mdInline(child, ctx);
+  }
+  flush();
+  return blocks;
+}
+
+function blockStart(text) {
+  return /^(?:`{3,}|#{1,6} |[-*] |\d+\. |>|\||<a id=)/.test(text);
+}
+
 function mdList(node, ordered, ctx) {
   const items = Array.from(node.childNodes).filter(n => n.localName === 'li' || n.localName === 'sli');
   if (!items.length) return '';
-  const blockTags = new Set(['p', 'div', 'ul', 'ol', 'sl', 'note', 'table', 'simpletable', 'dl', 'parml', 'fig', ...presentation.preformatted]);
   return items.map((li, i) => {
     const prefix = ordered ? (i + 1) + '. ' : '- ';
     const indent = ' '.repeat(prefix.length);
-    const blocks = [];
-    let inline = '';
-    const flush = () => { if (inline.trim()) blocks.push(inline.trim()); inline = ''; };
-    for (const child of li.childNodes) {
-      if (blockTags.has(child.localName)) {
-        flush();
-        const block = ditaToMarkdown(child, ctx).replace(/^\n+|\n+$/g, '');
-        if (block) blocks.push(block);
-      } else inline += mdInline(child, ctx);
-    }
-    flush();
+    const blocks = mdBlocks(li, ctx);
     const anchor = publicationAnchor(li, ctx);
     if (anchor) blocks.unshift('<a id="' + escapeHtmlAttr(anchor) + '"></a>');
     const [first = '', ...rest] = blocks.join('\n\n').split('\n');
@@ -477,7 +495,15 @@ function mdDl(node, ctx) {
     const dt = Array.from(entry.childNodes).find(n => ['dt', 'pt'].includes(n.localName));
     const dd = Array.from(entry.childNodes).find(n => ['dd', 'pd'].includes(n.localName));
     if (dt) r += '**' + mdText(dt.textContent.trim()) + '**\n';
-    if (dd) r += ': ' + Array.from(dd.childNodes).map(function(n) { return mdInline(n, ctx); }).join('').trim() + '\n\n';
+    if (dd) {
+      const blocks = mdBlocks(dd, ctx);
+      if (blocks.length && !blockStart(blocks[0])) blocks[0] = ': ' + blocks[0];
+      else if (blocks.length) r += '\n';
+      // CommonMark/GFM has no native definition-list continuation syntax.
+      // Keep the term and description, then emit real separated block
+      // syntax (not an indented fence interpreted as literal backticks).
+      r += blocks.join('\n\n') + '\n\n';
+    }
   }
   return r;
 }

@@ -485,19 +485,31 @@ test('renaming a target during conflict rollback does not recreate its old filen
   await assert.rejects(fs.stat(file), { code: 'ENOENT' });
 });
 
-test('Windows transaction rejects a byte change after the final synchronous path check', { skip: process.platform !== 'win32' }, async t => {
+for (const sameBytes of [false, true]) test('Windows transaction rejects ' + (sameBytes ? 'same-byte inode replacement' : 'a byte change') + ' after the final synchronous path check', { skip: process.platform !== 'win32' }, async t => {
   const fs = require('node:fs/promises'), sync = require('node:fs'), path = require('node:path'), os = require('node:os');
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-inside-transaction-')));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita');
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita'), replacement = path.join(root, 'replacement.dita');
+  const external = sameBytes ? '<base/>' : '<external after check/>';
   await fs.writeFile(file, '<base/>');
+  const before = await fs.stat(file, { bigint: true });
+  let externalIdentity;
+  if (sameBytes) {
+    await fs.writeFile(replacement, external);
+    await fs.writeFile(replacement + ':review-note', 'Outside editor metadata');
+    externalIdentity = await fs.stat(replacement, { bigint: true });
+    assert.notEqual(before.ino, externalIdentity.ino);
+  }
   const original = sync.lstatSync;
   let checks = 0, folder;
   // The second synchronous stat is the final result of checkExpected().
   // Change the actual original after that result has been computed.
   sync.lstatSync = function (name, ...options) {
     const stat = original.call(this, name, ...options);
-    if (name === file && ++checks === 2) sync.writeFileSync(file, '<external after check/>');
+    if (name === file && ++checks === 2) {
+      if (sameBytes) sync.renameSync(replacement, file);
+      else sync.writeFileSync(file, external);
+    }
     return stat;
   };
   try {
@@ -507,7 +519,13 @@ test('Windows transaction rejects a byte change after the final synchronous path
     });
   } finally { sync.lstatSync = original; }
   assert.ok(checks >= 2);
-  assert.equal(await fs.readFile(file, 'utf8'), '<external after check/>');
-  assert.equal(await fs.readFile(path.join(folder, 'disk'), 'utf8'), '<external after check/>');
+  assert.equal(await fs.readFile(file, 'utf8'), external);
+  assert.equal(await fs.readFile(path.join(folder, 'disk'), 'utf8'), external);
   assert.equal(await fs.readFile(path.join(folder, 'workbench'), 'utf8'), '<rejected/>');
+  if (sameBytes) {
+    const after = await fs.stat(file, { bigint: true });
+    assert.equal(after.ino, externalIdentity.ino);
+    assert.equal(after.dev, externalIdentity.dev);
+    assert.equal(await fs.readFile(file + ':review-note', 'utf8'), 'Outside editor metadata');
+  }
 });

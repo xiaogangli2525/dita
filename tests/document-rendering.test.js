@@ -183,3 +183,29 @@ test('nested list and table examples retain exact Python indentation, blank line
   assert.match(html, /<ol><li>[\s\S]*<ul><li>[\s\S]*<pre>/);
   assert.match(html, /<\/pre><\/td><td>OK<\/td>/);
 });
+
+test('notes and definition descriptions render nested code blocks without flattening their prose or indentation', async () => {
+  buildMockDom();
+  const value = 'if ready:\n    print("A|B")\n\n    # `Example`\n    run()';
+  const code = '<codeblock outputclass="language-python">' + value + '</codeblock>';
+  for (const [container, count] of [
+    ['<note type="tip"><p>Example:</p>' + code + '<p>After.</p></note>', 1],
+    ['<note>' + code + '</note>', 1],
+    ['<dl><dlentry><dt>Python</dt><dd><p>Example:</p>' + code + '<p>After.</p></dd></dlentry></dl>', 1],
+    ['<dl><dlentry><dt>Python</dt><dd>' + code + '</dd></dlentry></dl>', 1],
+    ['<parml><plentry><pt>Example</pt><pd><p>Run:</p>' + code + '</pd></plentry></parml>', 1],
+    ['<ol><li><note><p>Nested:</p>' + code + '</note></li></ol>', 1],
+    ['<note><dl><dlentry><dt>Term</dt><dd><p>Example:</p>' + code + '</dd></dlentry></dl></note>', 1],
+    ['<p>Example:' + code + '</p>', 1]
+  ]) {
+    const source = '<topic><title>Examples</title><body>' + container + '</body></topic>';
+    const md = await core.exportMapToMarkdown({ map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+      files: new Map([['a.dita', { current: source }]]) });
+    assert.doesNotMatch(md, /Example:if ready/);
+    const html = core.renderMarkdownToHtml(md);
+    const blocks = [...html.matchAll(/<pre><code class="language-python">([\s\S]*?)<\/code><\/pre>/g)];
+    assert.equal(blocks.length, count, container);
+    assert.equal(blocks[0][1], value.replace(/"/g, '&quot;'), container);
+    if (container.startsWith('<note')) assert.match(html, /<blockquote>[\s\S]*<pre><code[\s\S]*<\/blockquote>/);
+  }
+});
