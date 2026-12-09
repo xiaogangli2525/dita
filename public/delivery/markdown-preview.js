@@ -133,7 +133,7 @@
       if (/^>\s?/.test(line)) {
         let bq = '';
         while (i < lines.length && /^>\s?/.test(lines[i])) { bq += lines[i].replace(/^>\s?/, '') + '\n'; i++; }
-        html += '<blockquote>' + inline(bq.trim()) + '</blockquote>\n';
+        html += '<blockquote>' + renderMarkdownToHtml(bq) + '</blockquote>\n';
         continue;
       }
       if (/^\|/.test(line)) {
