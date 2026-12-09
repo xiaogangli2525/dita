@@ -143,7 +143,26 @@
     const rateAction = /不支持|不允许|支持|允许|可(?:设置|配置)为|可选|\b(?:does not support|not supported|supports?|allows?)\b/gi;
     // Frame format identifies UART configuration, but its bit counts are
     // qualifiers, not requested baud rates.
-    const frameNumber = /(?:\d+\s*(?:位\s*(?:数据(?:位)?|停止(?:位)?|校验(?:位)?)|(?:data|stop|parity)\s*bits?)|(?:数据位|停止位|校验位)\s*[:：=]?\s*\d+)/gi;
+    const frameNumber = /(?:(\d+(?:\.\d+)?)\s*(?:位\s*(数据(?:位)?|停止(?:位)?|校验(?:位)?)|((?:data|stop|parity)\s*bits?))|((?:数据位|停止位|校验位|(?:data|stop|parity)\s*bits?))\s*[:：=]?\s*(\d+(?:\.\d+)?))/gi;
+    /** @typedef {{kind:string,value:number}} FrameSetting */
+    /** @param {string} text @returns {FrameSetting[]} */
+    function frameSettings(text) {
+      return [...text.normalize('NFKC').matchAll(frameNumber)].map(match => {
+        const name = match[2] || match[3] || match[4];
+        return { kind: /数据|data/i.test(name) ? 'data' : /停止|stop/i.test(name) ? 'stop' : 'parity',
+          value: Number(match[1] || match[5]) };
+      });
+    }
+    /** @param {string} text @param {string} context @param {FrameSetting[]} requested */
+    function matchesFrames(text, context, requested) {
+      if (!requested.length) return true;
+      const local = frameSettings(text), inherited = frameSettings(context);
+      return requested.every(setting => {
+        const named = local.filter(value => value.kind === setting.kind);
+        const actual = named.length ? named : inherited.filter(value => value.kind === setting.kind);
+        return actual.length > 0 && actual.every(value => value.value === setting.value);
+      });
+    }
     /** @param {string} value */
     const hasFrame = value => /数据位|停止位|校验位|\d+\s*位\s*(?:数据|停止|校验)|\b(?:data|stop|parity)\s*bits?\b/i.test(value);
     /** @typedef {{min:number,max:number,integer:boolean}} BaudRange */
@@ -155,9 +174,9 @@
       const value = text.normalize('NFKC'), positive = new Set(), negative = new Set();
       /** @type {BaudRange[]} */
       const ranges = [];
-      const label = /(?:波特率|\bbaud(?:\s+rates?)?\b)\s*(?:(?:范围|选项|可选值|可选|包括|不支持|不允许|支持|允许|设置为|配置为|可设置为|可配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*/gi;
+      const label = /(?:波特率|\bbaud(?:\s+rates?)?\b)\s*(?:(?:范围|选项|可选值|可选|包括|不支持|不允许|支持|允许|设置为|配置为|可设置(?:为)?|可配置(?:为)?|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*/gi;
       const number = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?(?![\d.])(?=\s*(?:$|[、，,；;。.!！~～至到/–—)-]|波特率|(?:and|or)\b)|\s+\d)/i;
-      const continuous = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?\s*(?:至|到|~|～|–|—|-)\s*(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?\s*(?:范围)?(?:内|之间)?\s*(?:的)?(?:任意|任何|所有)\s*(整数|整型值|数值|值|波特率)/i;
+      const continuous = /^(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?\s*(?:至|到|~|～|–|—|-)\s*(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?\s*(?:范围)?(?:内|之间|间)?\s*(?:的)?\s*(?:可以|可)?\s*(?:配置|设置|使用)?\s*[（(]?\s*(?:任意|任何|所有)\s*(整数|整型值|数值|值|波特率)/i;
       /** @param {string} rest @param {boolean} denied */
       function extract(rest, denied) {
         rest = rest.trimStart().replace(/^\d+\s*(?:档|种|个|级|项|组)\s*[,，]\s*(?:分别为|分别是|分别|包括)\s*/, '');
@@ -190,7 +209,7 @@
         const local = before.split(/[,，；;]/).pop() || '';
         const tail = value.slice(match.index + match[0].length);
         if (unrelatedRate.test(local) || unrelatedRate.test(tail.split(/[,，；;]/)[0])) continue;
-        if (!baudField.test(context) && !baudField.test(before) && !hasFrame(before) && !/^\s*\d+(?:\.\d+)?\s*波特率/.test(tail)) continue;
+        if (!baudField.test(context) && !baudField.test(before) && !hasFrame(before) && !baudField.test(tail.split(/[,，；;]/)[0])) continue;
         // A prior, unrelated measurement field breaks inherited baud scope.
         if (unrelatedRate.test(before.slice(Math.max(0, before.search(baudField))))) continue;
         extract(tail, negativeRate.test(match[0]));
@@ -214,8 +233,9 @@
       const explicit = baudField.test(detail);
       const framed = hasFrame(detail) && /支持|允许|\bsupports?\b/i.test(withoutFrame);
       if (!explicit && !framed && !/^\s*(?:的)?\s*(?:是否|能否|能不能|可否)?\s*(?:支持|可以|能用|support(?:s)?)\s*\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud))?\s*(?:吗|[?？。])?\s*$/i.test(detail)) return null;
-      return [...new Set([...withoutFrame.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?/gi)]
+      const rates = [...new Set([...withoutFrame.matchAll(/(?<![a-z0-9.])(\d+(?:\.\d+)?)(?:\s*([km]?(?:bps|baud)|bit\/s|比特\/秒))?/gi)]
         .map(match => rateValue(match[1], match[2])).filter(Boolean))];
+      return explicit || rates.length ? rates : null;
     }
     /** @param {string} query */
     function question(query) {
@@ -248,7 +268,7 @@
       if (/流控|流量控制|\brts\b|\bcts\b/.test(text)) return { subject, kind: 'flow' };
       if (subject.startsWith('uart')) {
         const rates = requestedBaud(text);
-        if (rates) return { subject, kind: 'baud', rates };
+        if (rates) return { subject, kind: 'baud', rates, frames: frameSettings(text) };
       }
       if (/波特率/.test(text)) return { subject, kind: 'baud' };
       return null;
@@ -293,8 +313,8 @@
       }
       return declaration || reference;
     }
-    /** @param {string} text @param {string} context @param {string} subject @param {string} kind @param {number[]} [rates] @returns {Passage|null} */
-    function conditionPassage(text, context, subject, kind, rates = []) {
+    /** @param {string} text @param {string} context @param {string} subject @param {string} kind @param {number[]} [rates] @param {FrameSetting[]} [frames] @returns {Passage|null} */
+    function conditionPassage(text, context, subject, kind, rates = [], frames = []) {
       let scope = deviceNames(context);
       const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
@@ -319,6 +339,7 @@
         // generic directions to configure the UART are only reference material.
         /** @param {string} value */
         const confirmsBaud = value => {
+          if (!matchesFrames(value, context, frames)) return false;
           const actual = baudEvidence(value, context);
           // A denial answers a specific yes/no request, but cannot answer
           // which rates are supported. Interior values require an explicit
@@ -347,8 +368,8 @@
       return { kind: unit.kind, unitId: unit.id, sourceAnchor: unit.sourceAnchor, sourcePath: record.sourcePath || '',
         section: unit.section, noteIds: unit.notes.map(note => note.id) };
     }
-    /** @param {import('./knowledge-contracts').SearchRecord} record @param {{kind:string,subject:string,rates?:number[]}} request */
-    function passage(record, { kind, subject, rates }) {
+    /** @param {import('./knowledge-contracts').SearchRecord} record @param {{kind:string,subject:string,rates?:number[],frames?:FrameSetting[]}} request */
+    function passage(record, { kind, subject, rates, frames }) {
       if (kind === 'compound') return null;
       const api = subject.startsWith('cm_');
       if (api && !record.text.toLowerCase().includes(subject)) return null;
@@ -357,7 +378,7 @@
         const text = unit?.text || (unit ? '' : record.text);
         const context = [record.title, ...(unit?.section || []), ...(unit?.context || [])].join(' ');
         const hit = api ? apiPassage(text, subject, kind, unit?.kind === 'code') :
-          conditionPassage(text, context, subject, kind, rates);
+          conditionPassage(text, context, subject, kind, rates, frames);
         if (!hit || (best && hit.score <= best.score)) continue;
         best = { ...hit, chunk: unit ? location(record, unit) : undefined,
           excerpt: [hit.excerpt, ...(unit?.notes || []).map(note => '注脚：' + note.text)].join('\n') };
