@@ -210,6 +210,9 @@
       const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
       const pendingTerms = /(?:尚未|还未|未经|仍未|未|等待|有待|待|需要|需)(?:进一步)?(?:核实|验证|实测|测试|确认|确定|明确)|不确定|不明确|尚不清楚|未知|待定|待测|待查|\b(?:tbd|unconfirmed|unverified)\b/i;
+      // Missing documentation and referrals do not establish the device's capability.
+      const missingDetails = /(?:未(?:曾)?|没有|暂无|无|不)(?:提供|包含|给出|列出|介绍|涉及|涵盖|公布|记录)[^。；;!?？\n]{0,80}(?:说明|描述|资料|信息|数据|参数|文档)|(?:未|没有|并未|没有明确)(?:说明|记载|描述|介绍)|(?:缺少|缺乏|暂无|没有|无|未见)[^。；;!?？\n]{0,80}(?:说明|描述|资料|信息|数据|参数)|(?:说明|描述|资料|信息|数据|参数)(?:尚|暂|仍)?(?:未提供|缺失|不详|暂无)|\b(?:not (?:documented|specified|provided|described)|no (?:details|information|documentation))\b/i;
+      const referral = /(?:请(?:查阅|参见|参考|参阅|参照|查看)|详见|另见|以.{1,50}为准|\b(?:refer to|consult|see)\b.{0,80}\b(?:manual|datasheet|documentation|guide)\b)/i;
       const sentences = text.replace(/\.(?=\s|$)/g, '。').match(/[^。\n；;！？!?]+[？?]?/g) || [];
       let nearby = null;
       for (const [i, sentence] of sentences.entries()) {
@@ -221,7 +224,10 @@
         const off = /(?:不|禁用|禁止|关闭|停止|取消)(?:自动)?重连|重连(?:功能)?(?:关闭|禁用)/.test(line);
         const next = sentences[i + 1]?.trim() || '';
         const qualifier = /^(?:(?:该|此)(?:项|功能|能力|结论|规格))?(?:目前|仍然|仍|尚|还)?(?:有待|待|未|需|不确定|未知)/.test(next);
-        const pending = /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
+        const lead = line.split(/[，,]/)[0];
+        const confirmedLead = kind === 'baud' ? /(?:\d+\s*(?:bps|baud|bit\/s|比特\/秒)|波特率\s*(?:为|是|[:：])\s*\d+)/i.test(lead) :
+          /(?:不支持|支持|具有|具备|不具备|开启|禁用|关闭|允许|禁止|不能|可以|可用).{0,16}(?:流控|流量控制|重连|同时|并用)|(?:流控|流量控制|重连)[^，,]{0,12}(?:不支持|支持|已启用|已关闭)/.test(lead);
+        const pending = missingDetails.test(line) || (referral.test(line) && !confirmedLead) || /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
           (qualifier && pendingTerms.test(next) && !deviceNames(next).length);
         const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
         const direct = !pending && (kind === 'disable' ? off && !uncertain :
@@ -327,7 +333,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.2' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.3' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 

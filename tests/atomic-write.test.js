@@ -191,3 +191,66 @@ test('a crash after publication retains independent workbench bytes after an in-
   assert.equal(await fs.readFile(path.join(parent, folder, 'disk'), 'utf8'), '<outside/>');
   assert.equal(await fs.readFile(path.join(parent, folder, 'previous'), 'utf8'), '<base/>');
 });
+
+test('an open external writer can still recover its edits during old-file cleanup and after save acknowledgement', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-retired-inode-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'recovery'), file = path.join(root, 'topic.dita');
+  await fs.writeFile(file, '<base/>');
+  const outside = await fs.open(file, 'r+');
+  const replace = async text => {
+    await outside.truncate(0); await outside.write(Buffer.from(text), 0, Buffer.byteLength(text), 0); await outside.sync();
+  };
+  try {
+    const io = { ...fs, async rm(target, options) {
+      if (target.endsWith('.previous')) await replace('<late-external/>');
+      return fs.rm(target, options);
+    } };
+    await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409, published: true });
+    const parent = path.join(directory, 'retired'), [id] = await fs.readdir(parent);
+    const archived = path.join(parent, id, 'disk');
+    assert.equal(await fs.readFile(file, 'utf8'), '<draft/>');
+    assert.equal(await fs.readFile(archived, 'utf8'), '<late-external/>');
+    const [conflict] = await fs.readdir(path.join(directory, 'conflicts'));
+    assert.equal(await fs.readFile(path.join(directory, 'conflicts', conflict, 'disk'), 'utf8'), '<late-external/>');
+    await replace('<later-external/>');
+    assert.equal(await fs.readFile(archived, 'utf8'), '<later-external/>');
+    assert.equal(await fs.readFile(path.join(parent, id, 'target.txt'), 'utf8'), file);
+  } finally { await outside.close(); }
+});
+
+test('successful saves retain the inode for modifications after acknowledgement', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-retired-success-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'recovery'), file = path.join(root, 'topic.dita');
+  await fs.writeFile(file, '<base/>');
+  const outside = await fs.open(file, 'r+');
+  try {
+    await createAtomicWriter(fs, directory)(file, Buffer.from('<draft/>'), false, '<base/>');
+    const external = Buffer.from('<external after success/>');
+    await outside.truncate(0); await outside.write(external, 0, external.length, 0); await outside.sync();
+    const [id] = await fs.readdir(path.join(directory, 'retired'));
+    assert.equal(await fs.readFile(path.join(directory, 'retired', id, 'disk'), 'utf8'), '<external after success/>');
+    assert.equal(await fs.readFile(file, 'utf8'), '<draft/>');
+  } finally { await outside.close(); }
+});
+
+test('unavailable recovery storage refuses before moving the original filename', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const { createHash } = require('node:crypto');
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-archive-unavailable-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const directory = path.join(base, 'journal'), root = path.join(base, 'docs');
+  await fs.mkdir(directory); await fs.mkdir(root);
+  const localArchive = path.join(base, '.dita-save-recovery-' + createHash('sha256').update(root).digest('hex').slice(0, 16));
+  await fs.writeFile(path.join(directory, 'retired'), 'not a directory');
+  await fs.writeFile(localArchive, 'not a directory');
+  const file = path.join(root, 'topic.dita');
+  await fs.writeFile(file, '<base/>');
+  await assert.rejects(createAtomicWriter(fs, directory)(file, Buffer.from('<draft/>'), false, '<base/>', root), { status: 409, message: /同一卷/ });
+  assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
+  assert.deepEqual(await fs.readdir(root), ['topic.dita']);
+  await require('../lib/guarded-save').recoverInterruptedSaves(root, directory);
+});

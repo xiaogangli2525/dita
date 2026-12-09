@@ -40,7 +40,8 @@
     const esc = value => escapeHtmlAttr(String(value));
     // Decode exported text entities once, then escape for the HTML output.
     const entities = { amp: '&', lt: '<', gt: '>' };
-    const plain = value => esc(value.replace(/&(amp|lt|gt);/g, (_, name) => entities[name]));
+    const plain = value => esc(value.replace(/&(amp|lt|gt|#(?:42|91|92|93|95|96|124|126));/g,
+      (_, name) => name[0] === '#' ? String.fromCharCode(Number(name.slice(1))) : entities[name]));
     function imgSrc(src) {
       if (/^data:image\/(?:png|jpe?g|gif|bmp|webp|svg\+xml);base64,[a-z\d+/=]+$/i.test(src)) return src;
       if (!assets.safeLinkHref(src) || /^[a-z][a-z\d+.-]*:/i.test(src) && !/^https?:/i.test(src)) return '';
@@ -48,7 +49,7 @@
       return '/api/asset?path=' + encodeURIComponent(src);
     }
     function textStyle(text, inCell) {
-      const escaped = inCell ? text.split(/<br\s*\/?>/i).map(plain).join('<br>') : plain(text);
+      const escaped = inCell ? text.replace(/\\\\/g, '\\').split(/<br\s*\/?>/i).map(plain).join('<br>') : plain(text);
       return escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
         .replace(/~~([^~]+)~~/g, '<del>$1</del>').replace(/\*([^*]+)\*/g, '<em>$1</em>')
         .replace(/\[\^(\d+)\]/g, '<sup class="fn-ref">[$1]</sup>');
@@ -56,11 +57,13 @@
     function inline(text, inCell = false) {
       // Parse source tokens once. Formatting must never run over generated tags
       // or their attribute values, which could turn nested Markdown into HTML.
-      const pattern = /`([^`]+)`|(!?)\[([^\]]*)\]\(([^)]+)\)/g;
+      const pattern = inCell ? /`([^`]+)`|(!?)\[([^\]]*)\]\(([^)]+)\)|<code>([\s\S]*?)<\/code>/g :
+        /`([^`]+)`|(!?)\[([^\]]*)\]\(([^)]+)\)/g;
       let result = '', cursor = 0, match;
       while ((match = pattern.exec(text))) {
         result += textStyle(text.slice(cursor, match.index), inCell);
-        if (match[1] !== undefined) result += '<code>' + esc(match[1]) + '</code>';
+        if (match[5] !== undefined) result += '<code>' + plain(match[5]) + '</code>';
+        else if (match[1] !== undefined) result += '<code>' + esc(match[1]) + '</code>';
         else {
           const target = match[2] ? imgSrc(match[4].trim()) : assets.safeLinkHref(match[4].trim());
           result += !target ? plain(match[3]) : match[2]

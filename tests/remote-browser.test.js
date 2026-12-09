@@ -18,6 +18,25 @@ test('remote library browser workflow from an empty workspace', async t => {
     assert.match(await page.locator('#remoteManual').innerText(), /MQTT 功能手册/); await page.click('#remoteManualForm button[type=submit]'); await page.waitForSelector('.map-topic-surface');
     assert.match(await page.locator('#documentTitle').innerText(), /MQTT 功能手册/); assert.match(await page.locator('#visualEditor').innerText(), /原始内容/); assert.equal(git(path.join(f.managed, 'mqtt-manual'), 'branch', '--show-current'), 'main');
   });
+  await t.test('remote check dialog can be dismissed while the network is pending', async () => {
+    let started, finish;
+    const ready = new Promise(resolve => { started = resolve; }), pending = new Promise(resolve => { finish = resolve; });
+    const original = await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current);
+    await page.route('**/api/remote/check', async route => {
+      started(); await pending;
+      await route.abort().catch(() => {});
+    });
+    try {
+      await openWorkspaceTools(page); await page.click('#remoteUpdateButton'); await page.click('#remoteCheckButton'); await ready;
+      await page.click('#remoteUpdateCancel');
+      assert.equal(await page.locator('#remoteUpdateDialog').isVisible(), false);
+      const local = await page.evaluate(async () => (await window.DitaApp.api.request('/api/file?path=a.dita')).text());
+      assert.equal(local, original);
+      assert.equal(await page.locator('#remoteUpdateButton').isEnabled(), true);
+    } finally {
+      finish(); await page.unroute('**/api/remote/check');
+    }
+  });
   await t.test('check leaves content intact; dirty buffers disable pulling; clean update reloads the Map', async () => {
     const before = await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current); await f.advance('新版远程正文');
     await openWorkspaceTools(page); await page.click('#remoteUpdateButton'); await page.click('#remoteCheckButton'); await page.waitForFunction(() => !document.getElementById('remotePullButton').disabled);

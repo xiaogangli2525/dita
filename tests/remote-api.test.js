@@ -18,40 +18,43 @@ test('remote routes enforce origin/identity and rotate workspace identity after 
   const latest = await (await request('/api/remote/check', {})).json(); assert.equal((await (await request('/api/remote/update', latest)).json()).updated, false);
 });
 
-test('a pending remote listing lets local requests finish and rejects a stale result', async t => {
-  const { workspaceAccess } = require('../lib/api-operations');
-  const { createWorkspaceLock } = require('../lib/workspace-lock');
-  const lock = createWorkspaceLock();
-  let started, finish, token = 'first';
-  const ready = new Promise(resolve => { started = resolve; });
-  const listing = new Promise(resolve => { finish = resolve; });
-  const workspace = { root: '/sample', get token() { return token; } };
-  const remote = { listBranches: async () => { started(); await listing; return { branches: ['main'], defaultBranch: 'main' }; } };
-  let handle;
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://localhost'), access = workspaceAccess(req.method, url.pathname);
-    const run = () => handle(req, res, url.pathname, url.searchParams);
-    (access === 'none' ? run() : lock(access === 'write', run)).catch(error => {
-      res.writeHead(error.status || 500); res.end(error.message);
+test('pending remote listing and update checks let local requests finish and reject stale results', async t => {
+  for (const route of ['/api/remotes/branches', '/api/remote/check']) await t.test(route, async t => {
+    const { workspaceAccess } = require('../lib/api-operations');
+    const { createWorkspaceLock } = require('../lib/workspace-lock');
+    const lock = createWorkspaceLock();
+    let started, finish, token = 'first';
+    const ready = new Promise(resolve => { started = resolve; });
+    const listing = new Promise(resolve => { finish = resolve; });
+    const workspace = { root: '/sample', get token() { return token; } };
+    const delayed = async () => { started(); await listing; return { branches: ['main'], defaultBranch: 'main' }; };
+    const remote = { listBranches: delayed, check: delayed };
+    let handle;
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://localhost'), access = workspaceAccess(req.method, url.pathname);
+      const run = () => handle(req, res, url.pathname, url.searchParams);
+      (access === 'none' ? run() : lock(access === 'write', run)).catch(error => {
+        res.writeHead(error.status || 500); res.end(error.message);
+      });
     });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => { finish(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+    const port = server.address().port, base = 'http://127.0.0.1:' + port;
+    handle = createApiHandler({ workspace, port, git: {}, maps: {}, remoteRepositories: remote, documents: {
+      checkedResolve: async () => __filename, isDitaLike: () => true, readXmlFile: async () => '<topic/>'
+    } });
+    const headers = { 'x-workspace-token': token };
+    const pending = fetch(base + route, { method: 'POST', headers, body: JSON.stringify({url}) });
+    await ready;
+    try {
+      const response = await fetch(base + '/api/file?path=topic.dita', { headers, signal: AbortSignal.timeout(5000) });
+      assert.equal(response.status, 200); assert.equal(await response.text(), '<topic/>');
+      token = 'second';
+    } finally { finish(); }
+    const stale = await pending;
+    assert.equal(stale.status, 409); assert.equal(stale.headers.get('x-workspace-stale'), '1');
+    for (const path of ['/api/remote/update', '/api/remotes/clone', '/api/remote/push']) {
+      assert.equal(workspaceAccess('POST', path), 'write');
+    }
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { finish(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
-  const port = server.address().port, base = 'http://127.0.0.1:' + port;
-  handle = createApiHandler({ workspace, port, git: {}, maps: {}, remoteRepositories: remote, documents: {
-    checkedResolve: async () => __filename, isDitaLike: () => true, readXmlFile: async () => '<topic/>'
-  } });
-  const headers = { 'x-workspace-token': token };
-  const pending = fetch(base + '/api/remotes/branches', { method: 'POST', headers, body: JSON.stringify({url}) });
-  await ready;
-  try {
-    const response = await fetch(base + '/api/file?path=topic.dita', { headers, signal: AbortSignal.timeout(5000) });
-    assert.equal(response.status, 200); assert.equal(await response.text(), '<topic/>');
-    token = 'second';
-  } finally { finish(); }
-  const stale = await pending;
-  assert.equal(stale.status, 409); assert.equal(stale.headers.get('x-workspace-stale'), '1');
-  for (const path of ['/api/remote/check', '/api/remote/update', '/api/remotes/clone', '/api/remote/push']) {
-    assert.equal(workspaceAccess('POST', path), 'write');
-  }
 });

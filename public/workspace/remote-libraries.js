@@ -8,7 +8,7 @@
   /** @typedef {{remoteImportDialog: HTMLDialogElement, remoteUpdateDialog: HTMLDialogElement, remoteManualDialog: HTMLDialogElement,
    * remoteImportForm: HTMLFormElement, remoteManualForm: HTMLFormElement,
    * remoteBranch: HTMLSelectElement, remoteManual: HTMLSelectElement, remoteName: HTMLInputElement, remoteUrl: HTMLInputElement,
-   * remoteImportButton: HTMLButtonElement, remoteUpdateButton: HTMLButtonElement, remotePullButton: HTMLButtonElement, remotePushButton: HTMLButtonElement}} RemoteElements */
+   * remoteImportButton: HTMLButtonElement, remoteUpdateButton: HTMLButtonElement, remoteCheckButton: HTMLButtonElement, remotePullButton: HTMLButtonElement, remotePushButton: HTMLButtonElement}} RemoteElements */
   /** @param {Pick<import('../data-contracts').GitCommitPorts, 'state' | 'api' | 'events' | 'setStatus'> & {state: {readonly activePath: string}}} A
    * @param {{reloadWorkspace(workspace: RemoteWorkspace): Promise<void>, loadRepositories(): Promise<void>, openManual(path: string): Promise<unknown>}} views */
   function createController(A, views) {
@@ -18,6 +18,8 @@
     let busy = false, importWorkspace = '';
     /** @type {CheckedRemote | null} */
     let checked = null;
+    /** @type {AbortController | null} */
+    let checking = null;
     const dirty = () => Array.from(A.state.filesMap.values()).some(file => file.dirty);
     const supported = () => A.state.capabilities.remoteGit === true;
     /** @param {RemoteGitTarget} target @returns {RemoteGitTarget} */
@@ -26,12 +28,13 @@
     function message(id, text = '') { get(id).textContent = text; }
     function sync() {
       for (const id of /** @type {const} */ (['remoteImportButton', 'remoteUpdateButton'])) { get(id).disabled = busy || !supported(); get(id).title = supported() ? '' : '远程 Git 需要运行本地服务；在线演示不支持远程仓库'; }
+      get('remoteCheckButton').disabled = busy || Boolean(checking);
       get('remotePullButton').disabled = busy || !checked || checked.dirty || dirty() || checked.ahead > 0 || checked.behind < 1;
       get('remotePushButton').disabled = busy || !A.state.capabilities.gitWrites || !checked?.ahead || checked.behind > 0;
     }
-    /** @param {string} url @param {object} [body] */
-    async function request(url, body) {
-      const response = await A.api.request(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    /** @param {string} url @param {object} [body] @param {AbortSignal} [signal] */
+    async function request(url, body, signal) {
+      const response = await A.api.request(url, body === undefined ? { signal } : { signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!response.ok) throw new Error(await A.api.error(response)); return response.json();
     }
     function protect() { if (dirty()) throw new Error('当前有未保存的编辑内容，请先保存，再加载仓库或拉取更新'); }
@@ -86,16 +89,35 @@
     get('remoteUpdateButton').addEventListener('click', () => {
       if (busy || !supported()) return; checked = null; message('remoteUpdateError'); message('remoteUpdateStatus', '正在读取仓库信息…'); get('remoteUpdateDialog').showModal(); run('remoteUpdateError', async () => draw(await request('/api/remote')));
     });
-    get('remoteCheckButton').addEventListener('click', () => run('remoteUpdateError', async () => {
-      checked = null; message('remoteUpdateStatus', '正在检查远程更新…');
-      /** @type {CheckedRemote} */
-      const result = await request('/api/remote/check', {});
-      if (result?.available !== true || typeof result.dirty !== 'boolean' ||
-          ![result.cwd, result.url, result.branch, result.upstreamBranch, result.head, result.remoteHead].every(value => typeof value === 'string' && value.length) ||
-          ![result.ahead, result.behind].every(value => Number.isSafeInteger(value) && value >= 0)) throw Error('远程核对结果不完整，请刷新后重试');
-      checked = result;
-      draw(result);
-    }));
+    function dismissCheck() {
+      checking?.abort();
+      checking = null;
+      checked = null;
+      sync();
+    }
+    get('remoteCheckButton').addEventListener('click', async () => {
+      if (busy || checking) return;
+      checked = null;
+      const controller = new AbortController(); checking = controller;
+      message('remoteUpdateError'); message('remoteUpdateStatus', '正在检查远程更新，可关闭窗口继续编辑…');
+      sync();
+      try {
+        /** @type {CheckedRemote} */
+        const result = await request('/api/remote/check', {}, controller.signal);
+        if (checking !== controller) return;
+        if (result?.available !== true || typeof result.dirty !== 'boolean' ||
+            ![result.cwd, result.url, result.branch, result.upstreamBranch, result.head, result.remoteHead].every(value => typeof value === 'string' && value.length) ||
+            ![result.ahead, result.behind].every(value => Number.isSafeInteger(value) && value >= 0)) throw Error('远程核对结果不完整，请刷新后重试');
+        checked = result;
+        draw(result);
+      } catch (error) {
+        if (checking !== controller) return;
+        const detail = error instanceof Error ? error.message : String(error);
+        message('remoteUpdateError', detail); message('remoteUpdateStatus', '检查未完成，可重试'); A.setStatus(detail, true);
+      } finally {
+        if (checking === controller) { checking = null; sync(); }
+      }
+    });
     get('remotePullButton').addEventListener('click', () => run('remoteUpdateError', async () => {
       protect(); if (!checked) throw new Error('请先检查远程更新'); const previous = A.state.activePath, expected = checked; checked = null;
       message('remoteUpdateStatus', '正在重新核对并拉取更新…'); const result = await request('/api/remote/update', checkedTarget(expected));
@@ -112,13 +134,13 @@
     }));
     for (const prefix of /** @type {const} */ (['remoteImport', 'remoteUpdate'])) {
       const dialog = get(`${prefix}Dialog`);
-      get(`${prefix}Cancel`).addEventListener('click', () => { if (!busy) dialog.close(); });
-      dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+      get(`${prefix}Cancel`).addEventListener('click', () => { if (!busy) { if (prefix === 'remoteUpdate') dismissCheck(); dialog.close(); } });
+      dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); else if (prefix === 'remoteUpdate') dismissCheck(); });
     }
     get('remoteManualCancel').addEventListener('click', () => get('remoteManualDialog').close());
     get('remoteManualForm').addEventListener('submit', async event => { event.preventDefault(); get('remoteManualDialog').close(); try { await openManual(get('remoteManual').value); } catch (error) { A.setStatus(error instanceof Error ? error.message : String(error), true); } });
     A.events.on('document:changed', () => { if (checked) draw(checked); sync(); });
-    A.events.on('workspace:willChange', () => { checked = null; for (const id of /** @type {const} */ (['remoteUpdateDialog', 'remoteImportDialog', 'remoteManualDialog'])) get(id).close(); });
+    A.events.on('workspace:willChange', () => { dismissCheck(); for (const id of /** @type {const} */ (['remoteUpdateDialog', 'remoteImportDialog', 'remoteManualDialog'])) get(id).close(); });
     A.events.on('workspace:changed', sync); sync(); return {};
   }
   const api = { createController };

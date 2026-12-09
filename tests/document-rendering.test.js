@@ -100,3 +100,40 @@ test('the manual sidebar uses the filtered Map hierarchy and keeps reused chapte
   assert.doesNotMatch(nav, /Only B|topicgroup/);
   assert.equal((nav.match(/href="#sec-1"/g) || []).length, 1);
 });
+
+test('Markdown tables preserve backslash-pipe sequences in text and inline code without losing subsequent cells', async () => {
+  buildMockDom();
+  const values = ['', '\\', '\\\\', '\\\\\\'].map(prefix => 'A' + prefix + '|B');
+  const rows = values.flatMap(value => [
+    '<strow><stentry>' + value + '</stentry><stentry>Expected result</stentry></strow>',
+    '<strow><stentry><codeph>' + value + '</codeph></stentry><stentry>Expected result</stentry></strow>'
+  ]);
+  const body = '<simpletable><sthead><stentry>Input</stentry><stentry>Output</stentry></sthead>' + rows.join('') + '</simpletable>';
+  const md = await core.exportMapToMarkdown({ map: { title: 'T', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: '<topic><title>Test</title><body>' + body + '</body></topic>' }]]) });
+  const html = core.renderMarkdownToHtml(md);
+  for (const value of values) {
+    assert.ok(html.includes('<tr><td>' + value + '</td><td>Expected result</td></tr>'), value);
+    assert.ok(html.includes('<tr><td><code>' + value + '</code></td><td>Expected result</td></tr>'), value);
+  }
+  assert.equal((html.match(/<td>Expected result<\/td>/g) || []).length, rows.length);
+  const gfm = '| A | B |\n|---|---|\n| A' + '\\'.repeat(3) + '|B | Expected result |';
+  assert.ok(core.renderMarkdownToHtml(gfm).includes('<td>A\\|B</td><td>Expected result</td>'));
+});
+
+test('HTML chapter navigation honors locked navtitle while keeping the original body headings', async () => {
+  buildMockDom();
+  const { parseXml } = require('../lib/xml-tree'), { createMapReader } = require('../lib/map-reader');
+  const source = '<map><title>Guide</title><topicref href="one.dita" locktitle="yes" navtitle="Field repair"/>'
+    + '<topicref href="two.dita" locktitle="yes"><topicmeta><navtitle>Configure &amp; check</navtitle></topicmeta></topicref>'
+    + '<topicref href="three.dita" locktitle="no" navtitle="Ignored label"/><topicref href="four.dita" locktitle="yes"/></map>';
+  const map = { ...createMapReader().describe(parseXml(source).root, 'guide.ditamap'), source };
+  const files = new Map(['one', 'two', 'three', 'four'].map(name => [name + '.dita', { current: '<topic><title>Generic ' + name + '</title><body/></topic>' }]));
+  const html = await core.exportMapToHtml({ map, files, chapterSidebar: true });
+  const nav = html.match(/<nav\b[\s\S]*?<\/nav>/)[0];
+  for (const [i, title] of ['Field repair', 'Configure &amp; check', 'Generic three', 'Generic four'].entries()) {
+    assert.ok(nav.includes('href="#sec-' + i + '">' + title + '</a>'), title);
+  }
+  assert.ok(html.includes('>Generic one</h2>'));
+  assert.ok(html.includes('>Generic two</h2>'));
+});
