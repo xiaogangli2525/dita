@@ -24,7 +24,7 @@ async function fixture(t) {
     assert.deepEqual(await fs.readdir(path.dirname(topic)), ['a.dita']);
     const entries = await fs.readdir(directory, { recursive: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     const expected = name => name === 'single' || /^single[/\\][a-f0-9]{64}$/.test(name) ||
-      (archived && name.split(path.sep)[0] === 'conflicts');
+      name.split(path.sep)[0] === 'retired' || (archived && name.split(path.sep)[0] === 'conflicts');
     assert.deepEqual(entries.filter(name => !expected(name)), []);
   };
   return { root, directory, map, topic, originals, requests, disk, clean };

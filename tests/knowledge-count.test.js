@@ -184,3 +184,31 @@ test('unverified conditions and questions never outrank a confirmed affirmative 
     }
   }
 });
+
+test('missing documentation and references to other manuals are incomplete evidence', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    for (const [query, text] of [
+      ['UART1 是否支持硬件流控', '本手册未提供 UART1 的硬件流控说明。'],
+      ['UART1 是否支持硬件流控', 'UART1 的硬件流控没有说明。'],
+      ['UART1 波特率是多少', 'UART1 的波特率请参见芯片手册。'],
+      ['UART1 波特率是多少', 'UART1 的波特率详见芯片规格书。'],
+      ['UART1 波特率是多少', 'UART1 baud rate is not specified.']
+    ]) {
+      const rows = [codeRecord('UART1', text, 'reference')];
+      const [hit] = engine.search(rows, engine.build(rows), query);
+      assert.ok(hit, text);
+      assert.equal(hit.referenceOnly, true, text);
+      assert.equal(hit.complete, false, text);
+    }
+    for (const [query, text] of [
+      ['UART1 是否支持硬件流控', 'UART1 不支持硬件流控。'],
+      ['UART1 是否支持硬件流控', 'UART1 支持硬件流控，配置步骤请参见芯片手册。'],
+      ['UART1 波特率是多少', 'UART1 波特率为 115200 bps，详细配置请参见芯片手册。']
+    ]) {
+      const rows = [codeRecord('UART1', text, 'confirmed')];
+      const [hit] = engine.search(rows, engine.build(rows), query);
+      assert.equal(hit.referenceOnly, false, text);
+      assert.equal(hit.complete, true, text);
+    }
+  }
+});

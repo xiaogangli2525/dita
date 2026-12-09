@@ -7,13 +7,13 @@
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  /** @typedef {{type: string, path?: string, title?: string, processingRole?: string, children?: ChapterNode[]}} ChapterNode */
+  /** @typedef {{type: string, path?: string, title?: string, lockedTitle?: string, processingRole?: string, children?: ChapterNode[]}} ChapterNode */
   /** @typedef {{path?: string, title: string, body: string}} Section */
   /** @param {readonly Section[]} sections @param {readonly ChapterNode[]} nodes */
   function chapterItems(sections, nodes) {
     const remaining = new Map(sections.map((section, index) => [section.path, index]));
-    /** @param {number} index */
-    const link = index => '<a href="#sec-' + index + '">' + escapeHtmlAttr(sections[index].title) + '</a>';
+    /** @param {number} index @param {string} [title] */
+    const link = (index, title = sections[index].title) => '<a href="#sec-' + index + '">' + escapeHtmlAttr(title) + '</a>';
     /** @param {readonly ChapterNode[]} branch @returns {string} */
     function items(branch) {
       let html = '';
@@ -21,7 +21,7 @@
         let label = '';
         const index = node.type === 'file' && node.processingRole !== 'resource-only' ? remaining.get(node.path) : undefined;
         if (index !== undefined) {
-          label = link(index);
+          label = link(index, node.lockedTitle || sections[index].title);
           remaining.delete(node.path);
         }
         const children = items(node.children || []);

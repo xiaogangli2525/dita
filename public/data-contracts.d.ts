@@ -44,7 +44,7 @@ export type OxygenChange = OxygenChangeRange & (
 );
 export interface OxygenTrackingAuthor { author: string; timestamp: string; id: string }
 export interface MapEntry { readonly path: string; readonly type?: string; readonly title?: string; readonly name?: string;
-  readonly source?: string; readonly sourcePath?: string; readonly href?: string; readonly processingRole?: string; readonly children?: readonly MapEntry[] }
+  readonly source?: string; readonly sourcePath?: string; readonly lockedTitle?: string; readonly href?: string; readonly processingRole?: string; readonly children?: readonly MapEntry[] }
 export interface ProjectConfig { readonly schema: 1; readonly models: readonly string[] }
 export interface NoteDecision { readonly scope: 'common' | 'models'; readonly models: readonly string[] }
 export interface NoteRule { readonly path: string; readonly xmlPath: string; readonly expectedNote: string;

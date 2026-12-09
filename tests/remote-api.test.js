@@ -18,7 +18,8 @@ test('remote routes enforce origin/identity and rotate workspace identity after 
   const latest = await (await request('/api/remote/check', {})).json(); assert.equal((await (await request('/api/remote/update', latest)).json()).updated, false);
 });
 
-test('a pending remote listing lets local requests finish and rejects a stale result', async t => {
+test('pending remote listing and update checks let local requests finish and reject stale results', async t => {
+  for (const route of ['/api/remotes/branches', '/api/remote/check']) await t.test(route, async t => {
   const { workspaceAccess } = require('../lib/api-operations');
   const { createWorkspaceLock } = require('../lib/workspace-lock');
   const lock = createWorkspaceLock();
@@ -26,7 +27,8 @@ test('a pending remote listing lets local requests finish and rejects a stale re
   const ready = new Promise(resolve => { started = resolve; });
   const listing = new Promise(resolve => { finish = resolve; });
   const workspace = { root: '/sample', get token() { return token; } };
-  const remote = { listBranches: async () => { started(); await listing; return { branches: ['main'], defaultBranch: 'main' }; } };
+  const delayed = async () => { started(); await listing; return { branches: ['main'], defaultBranch: 'main' }; };
+  const remote = { listBranches: delayed, check: delayed };
   let handle;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost'), access = workspaceAccess(req.method, url.pathname);
@@ -42,7 +44,7 @@ test('a pending remote listing lets local requests finish and rejects a stale re
     checkedResolve: async () => __filename, isDitaLike: () => true, readXmlFile: async () => '<topic/>'
   } });
   const headers = { 'x-workspace-token': token };
-  const pending = fetch(base + '/api/remotes/branches', { method: 'POST', headers, body: JSON.stringify({url}) });
+  const pending = fetch(base + route, { method: 'POST', headers, body: JSON.stringify({url}) });
   await ready;
   try {
     const response = await fetch(base + '/api/file?path=topic.dita', { headers, signal: AbortSignal.timeout(5000) });
@@ -51,7 +53,8 @@ test('a pending remote listing lets local requests finish and rejects a stale re
   } finally { finish(); }
   const stale = await pending;
   assert.equal(stale.status, 409); assert.equal(stale.headers.get('x-workspace-stale'), '1');
-  for (const path of ['/api/remote/check', '/api/remote/update', '/api/remotes/clone', '/api/remote/push']) {
+  for (const path of ['/api/remote/update', '/api/remotes/clone', '/api/remote/push']) {
     assert.equal(workspaceAccess('POST', path), 'write');
   }
+  });
 });

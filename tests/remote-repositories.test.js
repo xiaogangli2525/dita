@@ -17,7 +17,13 @@ test('real branch discovery, selected-branch clone, collision refusal and failed
   assert.match(await fs.readFile(path.join(f.source, 'a.dita'), 'utf8'), /原始内容/);
 });
 test('checks do not modify documents and updates fast-forward exactly the checked commit', async t => {
-  const f = await fixture(t); await f.clone(); const before = await fs.readFile(path.join(f.root, 'a.dita'), 'utf8'), remoteHead = await f.advance(), checked = await f.remote.check();
+  const f = await fixture(t); await f.clone();
+  const before = await fs.readFile(path.join(f.root, 'a.dita'), 'utf8'), originalRef = git(f.root, 'rev-parse', 'refs/remotes/origin/main');
+  const fetchHead = path.join(f.root, '.git', 'FETCH_HEAD'), priorFetch = await fs.readFile(fetchHead).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  const remoteHead = await f.advance(), checked = await f.remote.check();
+  assert.equal(git(f.root, 'rev-parse', 'refs/remotes/origin/main'), originalRef);
+  assert.equal(git(f.root, 'for-each-ref', 'refs/dita-check'), '');
+  assert.deepEqual(await fs.readFile(fetchHead).catch(error => { if (error.code !== 'ENOENT') throw error; }), priorFetch);
   assert.equal(checked.behind, 1); assert.equal(checked.ahead, 0); assert.equal(await fs.readFile(path.join(f.root, 'a.dita'), 'utf8'), before);
   const result = await f.remote.update(checked); assert.equal(result.updated, true); assert.equal(result.info.head, remoteHead); assert.match(await fs.readFile(path.join(f.root, 'a.dita'), 'utf8'), /远程更新/);
   const current = await f.remote.check(); assert.equal((await f.remote.update(current)).updated, false);

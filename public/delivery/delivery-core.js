@@ -262,8 +262,9 @@ async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', 
 }
 
 // Escape literal XML text before inserting it into Markdown prose.
-function mdText(text) {
-  return text.replace(/&(?=(?:[a-z][a-z0-9]*|#\d+|#x[\da-f]+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function mdText(text, inCell = false) {
+  const escaped = text.replace(/&(?=(?:[a-z][a-z0-9]*|#\d+|#x[\da-f]+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return inCell ? escaped.replace(/\\/g, '&#92;') : escaped;
 }
 
 function mdEscape(text) {
@@ -294,7 +295,7 @@ function mdInline(node, ctx, inCell = false) {
   return inCell && cellBlocks.has(node.localName) ? '\n' + content + '\n' : content;
 }
 function renderMdInline(node, ctx, inCell) {
-  if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data);
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data, inCell);
   if (node.nodeType !== 1) return '';
   const tag = node.localName;
   const inner = () => Array.from(node.childNodes).map(child => mdInline(child, ctx, inCell)).join('');
@@ -303,13 +304,21 @@ function renderMdInline(node, ctx, inCell) {
   if (tag === 'u') return inner();
   if (tag === 'sup') return '<sup>' + inner() + '</sup>';
   if (tag === 'sub') return '<sub>' + inner() + '</sub>';
-  if (['codeph', 'filepath', 'varname', 'parmname', 'msgph'].includes(tag)) return '`' + node.textContent + '`';
+  if (['codeph', 'filepath', 'varname', 'parmname', 'msgph'].includes(tag)) {
+    const value = node.textContent;
+    // GFM removes one escape before pipes even inside code spans. An HTML
+    // code element with entities preserves literal backslashes and pipes.
+    if (inCell && /\\+\|/.test(value)) {
+      return '<code>' + mdText(value).replace(/[\\|`*_[\]~]/g, ch => '&#' + ch.charCodeAt(0) + ';') + '</code>';
+    }
+    return '`' + value + '`';
+  }
   if (tag === 'xref' && node.getAttribute('type') === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'xref') { const h = publicationLink(node, ctx); return '[' + inner() + '](' + h + ')'; }
-  if (tag === 'image') { const resolved = resolveAssetPath(node.getAttribute('href') || '', ctx); const a = assets.imagePresentation(node).alt; const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved; return '![' + mdText(a) + '](' + src + ')'; }
+  if (tag === 'image') { const resolved = resolveAssetPath(node.getAttribute('href') || '', ctx); const a = assets.imagePresentation(node).alt; const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved; return '![' + mdText(a, inCell) + '](' + src + ')'; }
   if (tag === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'ins' && (node.getAttribute('class') || '').includes('oxy-insert')) return '**' + inner() + '**';
-  if (tag === 'del' && (node.getAttribute('class') || '').includes('oxy-delete')) return '~~' + mdText(node.textContent) + '~~';
+  if (tag === 'del' && (node.getAttribute('class') || '').includes('oxy-delete')) return '~~' + mdText(node.textContent, inCell) + '~~';
   if (tag === 'span' && (node.getAttribute('class') || '').includes('oxy-comment')) { const c = node.getAttribute('data-comment') || ''; return '<!-- ' + c + ' -->'; }
   if (tag === 'oxy_options') return '';
   return inner();
@@ -417,7 +426,7 @@ function mdTable(node, ctx) {
   function cellText(cell) {
     const text = Array.from(cell.childNodes).map(child => mdInline(child, ctx, true)).join('');
     // Each GFM row must occupy one physical line, even for several DITA blocks.
-    return text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/\|/g, '\\|');
+    return text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/(\\*)\|/g, (_, slashes) => '&#92;'.repeat(slashes.length) + '\\|');
   }
   const matrix = allRows.map(row => Array.from(row.childNodes)
     .filter(cell => cell.localName === 'entry' || cell.localName === 'stentry').map(cellText));
