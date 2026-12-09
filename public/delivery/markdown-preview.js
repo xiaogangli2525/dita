@@ -6,19 +6,26 @@
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  const codeSpan = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g;
+  function codeContent(value) {
+    const text = value.replace(/[\r\n]+/g, ' ');
+    return text.startsWith(' ') && text.endsWith(' ') && /[^ ]/.test(text) ? text.slice(1, -1) : text;
+  }
+
   function highlightMarkdown(md) {
     function esc(t) { return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
     const lines = esc(md).split(/\n/);
     let out = [];
-    let inCode = false;
+    let fenceLength = 0;
     for (let i = 0; i < lines.length; i++) {
       let line = lines[i];
-      if (line.match(/^```/)) {
-        inCode = !inCode;
+      const fence = /^(`{3,})([^`]*)$/.exec(line);
+      if (fence && (!fenceLength || fence[1].length >= fenceLength && !fence[2].trim())) {
+        fenceLength = fenceLength ? 0 : fence[1].length;
         out.push('<span class="md-code-fence">' + line + '</span>');
         continue;
       }
-      if (inCode) { out.push('<span class="md-code-line">' + line + '</span>'); continue; }
+      if (fenceLength) { out.push('<span class="md-code-line">' + line + '</span>'); continue; }
       let h = line;
       h = h.replace(/^(#{1,3})\s/, '<span class="md-heading">$1 </span>');
       h = h.replace(/^(&gt;\s?)/, '<span class="md-quote">$1</span>');
@@ -26,7 +33,7 @@
       h = h.replace(/^(\d+\.\s)/, '<span class="md-list">$1</span>');
       h = h.replace(/^(---\s*)$/, '<span class="md-hr">$1</span>');
       h = h.replace(/^(\|)/, '<span class="md-table">$1</span>');
-      h = h.replace(/(`[^`]+`)/g, '<span class="md-inline-code">$1</span>');
+      h = h.replace(codeSpan, '<span class="md-inline-code">$&</span>');
       h = h.replace(/(\*\*[^*]+\*\*)/g, '<span class="md-bold">$1</span>');
       h = h.replace(/(~~[^~]+~~)/g, '<span class="md-strike">$1</span>');
       h = h.replace(/(!\[[^\]]*\]\([^)]+\))/g, '<span class="md-image">$1</span>');
@@ -57,18 +64,17 @@
     function inline(text, inCell = false) {
       // Parse source tokens once. Formatting must never run over generated tags
       // or their attribute values, which could turn nested Markdown into HTML.
-      const pattern = inCell ? /`([^`]+)`|(!?)\[([^\]]*)\]\(([^)]+)\)|<code>([\s\S]*?)<\/code>/g :
-        /`([^`]+)`|(!?)\[([^\]]*)\]\(([^)]+)\)/g;
+      const pattern = new RegExp(codeSpan.source + /|(!?)\[([^\]]*)\]\(([^)]+)\)/.source + (inCell ? /|<code>([\s\S]*?)<\/code>/.source : ''), 'g');
       let result = '', cursor = 0, match;
       while ((match = pattern.exec(text))) {
         result += textStyle(text.slice(cursor, match.index), inCell);
-        if (match[5] !== undefined) result += '<code>' + plain(match[5]) + '</code>';
-        else if (match[1] !== undefined) result += '<code>' + esc(match[1]) + '</code>';
+        if (match[6] !== undefined) result += '<code>' + plain(match[6]) + '</code>';
+        else if (match[1] !== undefined) result += '<code>' + esc(codeContent(match[2])) + '</code>';
         else {
-          const target = match[2] ? imgSrc(match[4].trim()) : assets.safeLinkHref(match[4].trim());
-          result += !target ? plain(match[3]) : match[2]
-            ? '<img src="' + esc(target) + '" alt="' + plain(match[3]) + '"/>'
-            : '<a href="' + esc(target) + '">' + plain(match[3]) + '</a>';
+          const target = match[3] ? imgSrc(match[5].trim()) : assets.safeLinkHref(match[5].trim());
+          result += !target ? plain(match[4]) : match[3]
+            ? '<img src="' + esc(target) + '" alt="' + plain(match[4]) + '"/>'
+            : '<a href="' + esc(target) + '">' + plain(match[4]) + '</a>';
         }
         cursor = pattern.lastIndex;
       }
@@ -97,11 +103,13 @@
     let i = 0;
     while (i < lines.length) {
       let line = lines[i];
-      if (/^```/.test(line)) {
-        const lang = line.replace(/^```/, '').trim();
+      const fence = /^(`{3,})([^`]*)$/.exec(line);
+      if (fence) {
+        const lang = fence[2].trim();
         let code = '';
         i++;
-        while (i < lines.length && !/^```/.test(lines[i])) { code += lines[i] + '\n'; i++; }
+        const closing = new RegExp('^`{' + fence[1].length + ',}\\s*$');
+        while (i < lines.length && !closing.test(lines[i])) { code += lines[i] + '\n'; i++; }
         i++;
         html += '<pre><code' + (lang ? ' class="language-' + esc(lang) + '"' : '') + '>' + esc(code.replace(/\n$/,'')) + '</code></pre>\n';
         continue;

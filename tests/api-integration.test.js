@@ -209,6 +209,23 @@ test('HTTP workflow protects edits, Git baselines, repository boundaries and wor
     assert.equal(map.title, 'Unsaved title');
     assert.match(await fs.readFile(path.join(repo, 'main.ditamap'), 'utf8'), /Guide/);
   });
+  await t.test('Save As overwrite never recreates a renamed target', async () => {
+    const destination = 'overwrite-target.dita', renamed = 'renamed-target.dita';
+    const original = '<topic><title>Original</title></topic>';
+    const target = path.join(repo, destination), moved = path.join(repo, renamed);
+    try {
+      await fs.writeFile(target, original);
+      await fs.rename(target, moved);
+      const response = await request('/api/file', 'POST', { path: destination, content: '<topic><title>Draft</title></topic>', overwrite: true, expectedContent: original });
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /移动或删除/);
+      await assert.rejects(fs.stat(target), { code: 'ENOENT' });
+      assert.equal(await fs.readFile(moved, 'utf8'), original);
+      const create = await request('/api/file', 'POST', { path: destination, content: original });
+      assert.equal(create.status, 201);
+      assert.equal((await create.json()).created, true);
+    } finally { await fs.rm(target, { force: true }); await fs.rm(moved, { force: true }); }
+  });
   await t.test('Save As validates Map metadata before creating or replacing a file', async () => {
     const target = 'copy.ditamap', original = Buffer.from("<map title='Keep original'><topicref href='topics/a.dita'/></map>\r\n");
     const destination = path.join(repo, target), newFile = path.join(repo, 'invalid-copy.ditamap');

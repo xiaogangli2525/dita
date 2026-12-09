@@ -58,3 +58,32 @@ test('pending remote listing and update checks let local requests finish and rej
     }
   });
 });
+
+test('closing the HTTP update check aborts the Git query', async t => {
+  let handler, finish;
+  const started = new Promise(resolve => { finish = resolve; });
+  let cancelled;
+  const done = new Promise(resolve => { cancelled = resolve; });
+  const workspace = { root: '/sample', token: 'token' };
+  const remote = { async check(expected, { signal }) {
+    assert.equal(expected, undefined);
+    finish();
+    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    cancelled(signal.aborted);
+    throw Object.assign(Error('cancelled'), { name: 'AbortError' });
+  } };
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://localhost');
+    handler(req, res, u.pathname, u.searchParams).catch(error => { if (!res.destroyed) res.end(error.message); });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const port = server.address().port;
+  handler = createApiHandler({ workspace, port, git: {}, maps: {}, documents: {}, remoteRepositories: remote });
+  const controller = new AbortController();
+  const pending = fetch('http://127.0.0.1:' + port + '/api/remote/check', { method: 'POST', headers: { 'x-workspace-token': 'token' }, body: '{}', signal: controller.signal });
+  await started;
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(await Promise.race([done, new Promise(resolve => setTimeout(() => resolve(false), 2000))]), true);
+});

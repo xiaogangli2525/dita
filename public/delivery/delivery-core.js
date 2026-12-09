@@ -287,6 +287,16 @@ function markdownFootnote(node, ctx) {
   return '[^' + index + ']';
 }
 
+// CommonMark code spans require a delimiter longer than every internal run.
+function mdCode(value) {
+  if (!value) return '';
+  let longest = 0;
+  for (const run of value.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
+  const fence = '`'.repeat(longest + 1);
+  const padded = /^`|`$/.test(value) || /^ .+ $/.test(value) && /[^ ]/.test(value);
+  return fence + (padded ? ' ' : '') + value + (padded ? ' ' : '') + fence;
+}
+
 const cellBlocks = new Set(['p', 'div', 'li', 'sli', ...presentation.preformatted]);
 
 function mdInline(node, ctx, inCell = false) {
@@ -311,7 +321,7 @@ function renderMdInline(node, ctx, inCell) {
     if (inCell && /\\+\|/.test(value)) {
       return '<code>' + mdText(value).replace(/[\\|`*_[\]~]/g, ch => '&#' + ch.charCodeAt(0) + ';') + '</code>';
     }
-    return '`' + value + '`';
+    return mdCode(value);
   }
   if (tag === 'xref' && node.getAttribute('type') === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'xref') { const h = publicationLink(node, ctx); return '[' + inner() + '](' + h + ')'; }
