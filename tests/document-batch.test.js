@@ -48,13 +48,13 @@ test('batch preflight refuses a stale buffer, lossy encoding or duplicate resolv
 test('a failure replacing the second file restores the exact first-file bytes and permits retry', async t => {
   const f = await fixture(t);
   let failureInjected = false;
-  const service = createDocumentBatch({ directory: f.directory, io: { ...fs, async replaceWithBackup(from, staged, to) {
+  const service = createDocumentBatch({ directory: f.directory, io: { ...fs, async replaceWithBackup(from, staged, to, options) {
     if (from === f.topic && to.endsWith('.previous') && !failureInjected) {
       failureInjected = true;
       assert.deepEqual((await f.disk())[0], iconv.encode(f.requests[0].content, 'gbk'));
       throw Object.assign(Error('locked'), { code: 'EPERM' });
     }
-    replaceWithBackup(from, staged, to);
+    replaceWithBackup(from, staged, to, options);
   } } });
   await assert.rejects(service.save(f.root, f.requests), /a\.dita.*EPERM/);
   assert.ok(failureInjected);
@@ -72,9 +72,9 @@ test('restart rolls back incomplete batches and preserves batches committed befo
       'const fs = require("node:fs/promises"), { createDocumentBatch } = require(process.argv[1]);',
       'const { replaceWithBackup } = require(require("node:path").join(require("node:path").dirname(process.argv[1]), "file-replace"));',
       'const { root, directory, topic, requests, phase } = JSON.parse(process.argv[2]);',
-      'const io = { ...fs, async replaceWithBackup(from, staged, to) {',
+      'const io = { ...fs, async replaceWithBackup(from, staged, to, options) {',
       '  if (phase === "prepared" && from === topic && to.endsWith(".previous")) process.exit(79);',
-      '  replaceWithBackup(from, staged, to);',
+      '  replaceWithBackup(from, staged, to, options);',
       '}, async rm(file, options) {',
       '  if (phase === "committed" && file.includes(".dita-batch-") && file.endsWith(".previous")) process.exit(79);',
       '  await fs.rm(file, options);',
@@ -97,12 +97,12 @@ test('restart rolls back incomplete batches and preserves batches committed befo
 
 test('rollback retains the original backup when an outside edit supersedes a replacement', async t => {
   const f = await fixture(t), external = '<map><title>External</title></map>';
-  const service = createDocumentBatch({ directory: f.directory, io: { ...fs, async replaceWithBackup(from, staged, to) {
+  const service = createDocumentBatch({ directory: f.directory, io: { ...fs, async replaceWithBackup(from, staged, to, options) {
     if (from === f.topic && to.endsWith('.previous')) {
       await fs.writeFile(f.map, external);
       throw Error('second write failed');
     }
-    replaceWithBackup(from, staged, to);
+    replaceWithBackup(from, staged, to, options);
   } } });
   await assert.rejects(service.save(f.root, f.requests), /恢复未完成.*manual\.ditamap/);
   await assert.rejects(service.recover(f.root), /恢复未完成.*manual\.ditamap/);
@@ -144,14 +144,14 @@ test('outside edits at the publish and rollback boundaries are never overwritten
   for (const phase of ['publish', 'rollback']) await t.test(phase, async sub => {
     const f = await fixture(sub), external = Buffer.from('<map><title>Outside edit</title></map>');
     let rollingBack = false, changed = false;
-    const batch = createDocumentBatch({ directory: f.directory, io: { ...fs, async replaceWithBackup(from, staged, to) {
+    const batch = createDocumentBatch({ directory: f.directory, io: { ...fs, async replaceWithBackup(from, staged, to, options) {
       if (phase === 'rollback' && from === f.topic && to.endsWith('.previous')) {
         rollingBack = true; throw Object.assign(Error('locked'), { code: 'EBUSY' });
       }
       if (from === f.map && to.endsWith('.previous') && (phase === 'publish' || rollingBack)) {
         changed = true; await fs.writeFile(from + '.external', external); await fs.rename(from + '.external', from);
       }
-      return replaceWithBackup(from, staged, to);
+      return replaceWithBackup(from, staged, to, options);
     } } });
     await assert.rejects(batch.save(f.root, f.requests), { status: 409 });
     assert.equal(changed, true);

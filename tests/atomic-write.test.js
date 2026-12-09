@@ -91,15 +91,15 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
       const file = path.join(root, phase + '.dita');
       await fs.writeFile(file, original);
       let injected = false;
-      const writer = createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous) {
-        if (injected) return replaceWithBackup(target, staged, previous);
+      const writer = createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous, options) {
+        if (injected) return replaceWithBackup(target, staged, previous, options);
         injected = true;
         if (phase === 'edit-before-replace') await fs.writeFile(file, external);
         if (phase === 'replace-before-replace') {
           await fs.writeFile(file + '.oxygen', external);
           await fs.rename(file + '.oxygen', file);
         }
-        replaceWithBackup(target, staged, previous);
+        replaceWithBackup(target, staged, previous, options);
         if (phase === 'write-open-original') await fs.writeFile(previous, external);
         if (phase === 'replace-after-replace') {
           await fs.writeFile(file + '.oxygen', external);
@@ -133,7 +133,7 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
     await assert.rejects(writer(file, draft, false, original), { code: 'ENOTSUP' });
     assert.equal(await fs.readFile(file, 'utf8'), original);
   });
-  await t.test('a terminated process can recover the missing path, or preserve a later external file', async () => {
+  await t.test('a terminated process archives the missing path without recreating it, or preserves a later external file', async () => {
     const { spawnSync } = require('node:child_process');
     const { createDocumentBatch } = require('../lib/document-batch');
     const nested = path.join(root, 'topics'); await fs.mkdir(nested);
@@ -150,7 +150,10 @@ test('guarded saves recover edits at the actual publish boundary', async t => {
       if (restore) await fs.rm(file); // Simulate a separately removed live path.
       else await fs.writeFile(file, external);
       await createDocumentBatch({ directory: journal }).recover(root);
-      assert.deepEqual(await fs.readFile(file), restore ? Buffer.from(original) : external);
+      if (restore) await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+      else assert.deepEqual(await fs.readFile(file), external);
+      const recovered = await fs.readdir(path.join(journal, 'conflicts'));
+      assert.ok((await Promise.all(recovered.map(folder => fs.readFile(path.join(journal, 'conflicts', folder, 'original')).catch(() => null)))).some(value => value?.equals(Buffer.from(original))));
       await createDocumentBatch({ directory: journal }).recover(root);
       assert.ok(!(await fs.readdir(nested)).some(name => name.startsWith('.dita-save-')));
     }
@@ -176,8 +179,9 @@ test('a finished save can be recovered in the same process while an active save 
   } };
   await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409, keepStaged: true });
   await recoverInterruptedSaves(root, directory);
-  assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
   const [folder] = await fs.readdir(path.join(directory, 'conflicts'));
+  assert.equal(await fs.readFile(path.join(directory, 'conflicts', folder, 'original'), 'utf8'), '<base/>');
   assert.equal(await fs.readFile(path.join(directory, 'conflicts', folder, 'workbench'), 'utf8'), '<draft/>');
 });
 
@@ -221,6 +225,11 @@ test('an open external writer can still recover its edits during old-file cleanu
       if (target.endsWith('.previous')) await replace('<late-external/>');
       return fs.rm(target, options);
     } };
+    if (process.platform === 'win32') {
+      await assert.rejects(createAtomicWriter(fs, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409 });
+      assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
+      return;
+    }
     await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409, published: true });
     const parent = path.join(directory, 'retired'), [id] = await fs.readdir(parent);
     const archived = path.join(parent, id, 'disk');
@@ -242,6 +251,13 @@ test('successful saves retain the inode for modifications after acknowledgement'
   await fs.writeFile(file, '<base/>');
   const outside = await fs.open(file, 'r+');
   try {
+    if (process.platform === 'win32') {
+      await assert.rejects(createAtomicWriter(fs, directory)(file, Buffer.from('<draft/>'), false, '<base/>'), { status: 409, message: /安全保存事务/ });
+      assert.equal(await fs.readFile(file, 'utf8'), '<base/>');
+      const [folder] = await fs.readdir(path.join(directory, 'conflicts'));
+      assert.equal(await fs.readFile(path.join(directory, 'conflicts', folder, 'workbench'), 'utf8'), '<draft/>');
+      return;
+    }
     await createAtomicWriter(fs, directory)(file, Buffer.from('<draft/>'), false, '<base/>');
     const external = Buffer.from('<external after success/>');
     await outside.truncate(0); await outside.write(external, 0, external.length, 0); await outside.sync();
@@ -325,7 +341,8 @@ test('rollback publishes the latest displaced external edit and exposes all vers
       if (phase === 1) await fs.writeFile(target, a);
       if (phase === 2) await fs.writeFile(target, b);
       if (phase === 3 && third) await fs.writeFile(target, c);
-      return replaceWithBackup(target, staged, previous, options);
+      // Force a simulated race AFTER the last comparison; recovery must remain safe.
+      return replaceWithBackup(target, staged, previous, { preserveStreams: options.preserveStreams });
     } };
     await assert.rejects(createAtomicWriter(io, directory)(file, draft, false, '<base/>', root), error => {
       folder = error.message.split('：').at(-1);
@@ -380,7 +397,8 @@ test('restart recovery exposes versions captured by an interrupted corrective ex
     require(mod).createAtomicWriter({ ...fs, async replaceWithBackup(target, staged, previous, options) {
       phase++;
       await fs.writeFile(target, '<external ' + phase + '/>');
-      replace(target, staged, previous, options);
+      // Simulate a post-comparison race on a platform without conditional exchange.
+      replace(target, staged, previous, { preserveStreams: options.preserveStreams });
       if (phase === 3) process.exit(81);
     } }, directory)(file, Buffer.from('<draft/>'), false, '<base/>', root).catch(() => process.exit(82));`;
   const child = spawnSync(process.execPath, ['-e', worker, require.resolve('../lib/document-files'), file, directory, root]);
@@ -394,4 +412,75 @@ test('restart recovery exposes versions captured by an interrupted corrective ex
   const manifest = JSON.parse(await fs.readFile(path.join(conflicts, folder, 'versions.json'), 'utf8'));
   assert.ok(manifest.some(version => version.snapshot === 'reconcile-displaced'));
   assert.ok(!(await fs.readdir(root)).some(name => name.startsWith('.dita-save-')));
+});
+
+test('publish-boundary conflicts never expose rejected drafts to an independent reader', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const { spawn } = require('node:child_process');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-private-rejection-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita'), stop = path.join(root, 'stop');
+  await fs.writeFile(file, '<base/>');
+  const child = spawn(process.execPath, ['-e', `const fs = require('node:fs'), [file, stop] = process.argv.slice(1);
+    let reads = 0, drafts = 0;
+    process.stdout.write('ready\\n');
+    while (!fs.existsSync(stop)) {
+      try { const value = fs.readFileSync(file, 'utf8'); reads++; if (value === '<rejected/>') drafts++; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    process.stdout.write(JSON.stringify({ reads, drafts }));`, file, stop], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '', stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const done = new Promise(resolve => child.on('close', resolve));
+  await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.stdout.on('data', chunk => { output += chunk; if (output.includes('ready')) resolve(); });
+  });
+  try {
+    for (const mode of ['in-place', 'replace', 'same-bytes']) {
+      await fs.writeFile(file, '<base/>');
+      const external = mode === 'same-bytes' ? '<base/>' : '<external/>';
+      const io = { ...fs, async replaceWithBackup(target, staged, previous, options) {
+        if (mode === 'in-place') await fs.writeFile(target, external);
+        else { await fs.writeFile(target + '.other', external); await fs.rename(target + '.other', target); }
+        return replaceWithBackup(target, staged, previous, options);
+      } };
+      await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<rejected/>'), false, '<base/>'), { status: 409 });
+      assert.equal(await fs.readFile(file, 'utf8'), external);
+    }
+  } finally { await fs.writeFile(stop, ''); await done; }
+  assert.equal(await done, 0, stderr);
+  const result = JSON.parse(output.slice(output.indexOf('\n') + 1));
+  console.log('Rejected draft visibility:', result);
+  assert.ok(result.reads > 0);
+  assert.equal(result.drafts, 0);
+});
+
+test('renaming a target during conflict rollback does not recreate its old filename, including after restart', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const { recoverInterruptedSaves } = require('../lib/guarded-save');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dita-rollback-rename-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'journal'), file = path.join(root, 'topic.dita'), renamed = path.join(root, 'renamed.dita');
+  await fs.writeFile(file, '<base/>');
+  const io = { ...fs, async replaceWithBackup(target, staged, previous, options) {
+    if (previous.endsWith('.previous')) {
+      // Emulate a conflict discovered only after publication.
+      await fs.writeFile(target, '<external/>');
+      return replaceWithBackup(target, staged, previous);
+    }
+    await fs.rename(target, renamed);
+    return replaceWithBackup(target, staged, previous, options);
+  } };
+  let folder;
+  await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<draft/>'), false, '<base/>', root), error => {
+    folder = error.message.split('：').at(-1);
+    return error.status === 409 && error.message.includes('未重建');
+  });
+  assert.equal(await fs.readFile(renamed, 'utf8'), '<draft/>');
+  assert.equal(await fs.readFile(path.join(folder, 'original'), 'utf8'), '<external/>');
+  assert.equal(await fs.readFile(path.join(folder, 'workbench'), 'utf8'), '<draft/>');
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  await recoverInterruptedSaves(root, directory);
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
 });

@@ -164,3 +164,22 @@ test('multiline DITA examples use fences longer than every embedded backtick run
     assert.doesNotMatch(html, /<h[1-6][^>]*>Example only/);
   }
 });
+
+test('nested list and table examples retain exact Python indentation, blank lines and punctuation', async () => {
+  buildMockDom();
+  const value = 'def run():\n    print("a|b")\n\n    # `Example`\n    return 1';
+  const code = '<codeblock outputclass="language-python">' + value + '</codeblock>';
+  const source = '<topic><title>Examples</title><body><ol><li><p>Run this:</p>' + code +
+    '<ul><li><p>Nested:</p>' + code + '</li></ul><p>After code.</p></li><li><p>Next step</p></li></ol>' +
+    '<simpletable><sthead><stentry>Code</stentry><stentry>Result</stentry></sthead><strow><stentry><p>Example:</p>' +
+    code + '</stentry><stentry>OK</stentry></strow></simpletable></body></topic>';
+  const md = await core.exportMapToMarkdown({ map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: source }]]) });
+  assert.match(md, /1\. Run this:\n\n {3}```python\n {3}def run\(\):\n {7}print/);
+  const html = core.renderMarkdownToHtml(md);
+  assert.equal((html.match(/<pre><code(?: class="language-python")?>/g) || []).length, 3);
+  const exact = value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  for (const match of html.matchAll(/<pre><code(?: class="language-python")?>([\s\S]*?)<\/code><\/pre>/g)) assert.equal(match[1], exact);
+  assert.match(html, /<ol><li>[\s\S]*<ul><li>[\s\S]*<pre>/);
+  assert.match(html, /<\/pre><\/td><td>OK<\/td>/);
+});
