@@ -227,7 +227,7 @@
         const lead = line.split(/[，,]/)[0];
         // A baud-rate question requires at least one actual numeric rate;
         // generic directions to configure the UART are only reference material.
-        const numericBaud = /(?:(?<![a-z0-9.])\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud)|bit\/s|比特\/秒)(?![a-z])|(?:波特率|baud(?:\s+rates?)?)\s*(?:(?:范围|选项|可选值|可选|包括|支持|设置为|配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*\d+(?:\.\d+)?(?![\d.])(?=\s*(?:$|[、，,；;。!！~～至到/\-])|\s+\d)|(?:波特率|baud(?:\s+rates?)?)[^。；;!?！？\n]{0,40}?(?:分别为|分别是|包括)\s*\d+(?:\.\d+)?(?![\d.])(?=\s*(?:$|[、，,；;。!！~～至到/\-])|\s+\d))/i;
+        const numericBaud = /(?:(?<![a-z0-9.])\d+(?:\.\d+)?\s*(?:[km]?(?:bps|baud)|bit\/s|比特\/秒)(?![a-z])|(?:波特率|baud(?:\s+rates?)?)\s*(?:(?:范围|选项|可选值|可选|包括|支持|设置为|配置为|默认|最大|最小|从|分别为|分别是|分别|为|是|有|are\b|is\b|of\b|[:：=])\s*)*\d+(?:\.\d+)?(?![\d.])(?=\s*(?:$|[、，,；;。!！~～至到/-])|\s+\d)|(?:波特率|baud(?:\s+rates?)?)[^。；;!?！？\n]{0,40}?(?:分别为|分别是|包括)\s*\d+(?:\.\d+)?(?![\d.])(?=\s*(?:$|[、，,；;。!！~～至到/-])|\s+\d))/i;
         const confirmedLead = kind === 'baud' ? numericBaud.test(lead) :
           /(?:不支持|支持|具有|具备|不具备|开启|禁用|关闭|允许|禁止|不能|可以|可用).{0,16}(?:流控|流量控制|重连|同时|并用)|(?:流控|流量控制|重连)[^，,]{0,12}(?:不支持|支持|已启用|已关闭)/.test(lead);
         const pending = missingDetails.test(line) || (referral.test(line) && !confirmedLead) || /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
