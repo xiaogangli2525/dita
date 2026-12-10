@@ -436,16 +436,36 @@ test('publish-boundary conflicts never expose rejected drafts to an independent 
     child.on('error', reject);
     child.stdout.on('data', chunk => { output += chunk; if (output.includes('ready')) resolve(); });
   });
+  // The independent reader may briefly share-lock the synthetic external
+  // writer on Windows. Retry only fixture operations, never the save under
+  // test, and still require the external mutation and precise 409 outcome.
+  async function externalWrite(operation) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await operation(); }
+      catch (error) {
+        if (process.platform !== 'win32' || attempt >= 30 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) {
+          throw Object.assign(Error('外部编辑器测试操作失败：' + error.message), { cause: error });
+        }
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+    }
+  }
   try {
     for (const mode of ['in-place', 'replace', 'same-bytes']) {
-      await fs.writeFile(file, '<base/>');
+      await externalWrite(() => fs.writeFile(file, '<base/>'));
       const external = mode === 'same-bytes' ? '<base/>' : '<external/>';
       const io = { ...fs, async replaceWithBackup(target, staged, previous, options) {
-        if (mode === 'in-place') await fs.writeFile(target, external);
-        else { await fs.writeFile(target + '.other', external); await fs.rename(target + '.other', target); }
+        if (mode === 'in-place') await externalWrite(() => fs.writeFile(target, external));
+        else {
+          await fs.writeFile(target + '.other', external);
+          await externalWrite(() => fs.rename(target + '.other', target));
+        }
         return replaceWithBackup(target, staged, previous, options);
       } };
-      await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<rejected/>'), false, '<base/>'), { status: 409 });
+      await assert.rejects(createAtomicWriter(io, directory)(file, Buffer.from('<rejected/>'), false, '<base/>'), error => {
+        assert.equal(error.status, 409, mode + ': ' + error.message + ' / ' + (error.cause?.message || ''));
+        return true;
+      });
       assert.equal(await fs.readFile(file, 'utf8'), external);
     }
   } finally { await fs.writeFile(stop, ''); await done; }
