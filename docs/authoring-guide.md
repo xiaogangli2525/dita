@@ -196,7 +196,7 @@ Git 差异的待审阅标记保留至接受或拒绝，保存与审阅决定分�
 | PDF | 本地服务生成可搜索 PDF；预览与下载使用相同字节 | 需要本机 Chromium 和覆盖实际汉字的字体；静态演示使用打印另存 |
 | Word | 下载可编辑 `.docx`，保留常用表格、图片和注脚链接 | 网页预览是内容预览，最终分页取决于 Word 和字体 |
 
-本地 PDF 首次运行 `npx playwright-core install chromium`，或设置 `DITA_CHROMIUM_EXECUTABLE`；Linux 安装 fontconfig 和中文字体，用 `npm run check:pdf` 检查。PDF 和 Word 均可在“交付版式”使用内置的 1.2.0 企业模板，支持 A4/Letter、封面、页眉页脚和水印。旧版 PDF 模板可继续用于 PDF；要启用 Word，请先升级排版并另存新版本，然后勾选 Word。点击“新建 / 导入模板”可配置版式、上传图片或导入同事分享的 JSON 模板包。标题等交付字段与模板分开，日期不自动填写。模板包保存在服务端用户目录，选择与字段保存在当前浏览器。完整设置见 [PDF 与 Word 企业模板](enterprise-template-plan.md)。
+本地 PDF 首次运行 `npx playwright-core install chromium`，或设置 `DITA_CHROMIUM_EXECUTABLE`；Linux 安装 fontconfig 和中文字体，用 `npm run check:pdf` 检查。若首次导出较慢，可执行 `npm run check:pdf -- --repeat 3` 查看三次独立启动和生成的分阶段耗时。默认启动/渲染超时分别为 60 秒/120 秒，启动服务前可设置 DITA_PDF_LAUNCH_TIMEOUT_MS 和 DITA_PDF_RENDER_TIMEOUT_MS（1000–300000 毫秒）。日志仅记录阶段及耗时，不记录正文。PDF 和 Word 均可在“交付版式”使用内置的 1.2.0 企业模板，支持 A4/Letter、封面、页眉页脚和水印。旧版 PDF 模板可继续用于 PDF；要启用 Word，请先升级排版并另存新版本，然后勾选 Word。点击“新建 / 导入模板”可配置版式、上传图片或导入同事分享的 JSON 模板包。标题等交付字段与模板分开，日期不自动填写。模板包保存在服务端用户目录，选择与字段保存在当前浏览器。完整设置见 [PDF 与 Word 企业模板](enterprise-template-plan.md)。
 
 未选企业模板的 PDF 及 Word 沿用 Letter。请在 Word/WPS 中检查最终分页和字体，并更新整个目录。静态演示打印另存 PDF 无法确认实际保存，不建立真实文件交付记录。
 

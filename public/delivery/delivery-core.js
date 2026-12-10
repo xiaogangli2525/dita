@@ -494,10 +494,17 @@ function mdDl(node, ctx) {
   for (const entry of entries) {
     // A definition entry may contain several terms and descriptions.
     // Walk its authored child order rather than taking only the first match.
+    const entryAnchor = publicationAnchor(entry, ctx);
+    if (entryAnchor) r += '<a id="' + escapeHtmlAttr(entryAnchor) + '"></a>\n\n';
     for (const child of entry.childNodes) {
+      if (!['dt', 'pt', 'dd', 'pd'].includes(child.localName)) continue;
+      const anchor = publicationAnchor(child, ctx);
+      if (anchor) r += '\n<a id="' + escapeHtmlAttr(anchor) + '"></a>\n\n';
       if (['dt', 'pt'].includes(child.localName)) {
-        r += '**' + mdText(child.textContent.trim()) + '**\n';
-      } else if (['dd', 'pd'].includes(child.localName)) {
+        // Terms are rich inline DITA too: preserve references and code spans.
+        const term = Array.from(child.childNodes).map(node => mdInline(node, ctx)).join('').trim();
+        r += '**' + term + '**\n';
+      } else {
         const blocks = mdBlocks(child, ctx);
         if (blocks.length && !blockStart(blocks[0])) blocks[0] = ': ' + blocks[0];
         else if (blocks.length) r += '\n';

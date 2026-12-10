@@ -46,6 +46,7 @@ require('./remote-api.test');
 require('./note-reuse.test');
 require('./profiling.test');
 require('./pdf-fonts.test');
+require('./pdf-export.test.js');
 require('./document-rendering.test');
 
 require('./demo-workspace.test');
