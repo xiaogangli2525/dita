@@ -492,17 +492,19 @@ function mdDl(node, ctx) {
   if (!entries.length) return '';
   let r = '\n';
   for (const entry of entries) {
-    const dt = Array.from(entry.childNodes).find(n => ['dt', 'pt'].includes(n.localName));
-    const dd = Array.from(entry.childNodes).find(n => ['dd', 'pd'].includes(n.localName));
-    if (dt) r += '**' + mdText(dt.textContent.trim()) + '**\n';
-    if (dd) {
-      const blocks = mdBlocks(dd, ctx);
-      if (blocks.length && !blockStart(blocks[0])) blocks[0] = ': ' + blocks[0];
-      else if (blocks.length) r += '\n';
-      // CommonMark/GFM has no native definition-list continuation syntax.
-      // Keep the term and description, then emit real separated block
-      // syntax (not an indented fence interpreted as literal backticks).
-      r += blocks.join('\n\n') + '\n\n';
+    // A definition entry may contain several terms and descriptions.
+    // Walk its authored child order rather than taking only the first match.
+    for (const child of entry.childNodes) {
+      if (['dt', 'pt'].includes(child.localName)) {
+        r += '**' + mdText(child.textContent.trim()) + '**\n';
+      } else if (['dd', 'pd'].includes(child.localName)) {
+        const blocks = mdBlocks(child, ctx);
+        if (blocks.length && !blockStart(blocks[0])) blocks[0] = ': ' + blocks[0];
+        else if (blocks.length) r += '\n';
+        // CommonMark/GFM has no native definition-list continuation syntax.
+        // Keep each description and emit separate block syntax.
+        r += blocks.join('\n\n') + '\n\n';
+      }
     }
   }
   return r;

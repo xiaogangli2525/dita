@@ -209,3 +209,30 @@ test('notes and definition descriptions render nested code blocks without flatte
     if (container.startsWith('<note')) assert.match(html, /<blockquote>[\s\S]*<pre><code[\s\S]*<\/blockquote>/);
   }
 });
+
+test('Markdown retains every definition and term in an entry, including subsequent code blocks', async () => {
+  buildMockDom();
+  const first = 'if ready:\n    start()';
+  const second = 'if failed:\n    retry()\n\n    report()';
+  const third = 'if done:\n    print("OK")';
+  const code = text => '<codeblock outputclass="language-python">' + text + '</codeblock>';
+  const source = '<topic><title>Definitions</title><body><dl><dlentry><dt>Term one</dt><dt>Alias one</dt>' +
+    '<dd><p>Definition one:</p>' + code(first) + '</dd><dd><p>Definition two:</p>' + code(second) + '</dd></dlentry>' +
+    '<dlentry><dt>Term two</dt><dd>' + code(third) + '</dd></dlentry></dl></body></topic>';
+  const input = { map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: source }]]) };
+  const md = await core.exportMapToMarkdown(input);
+  const html = core.renderMarkdownToHtml(md);
+  const exportedHtml = await core.exportMapToHtml(input);
+  const terms = ['Term one', 'Alias one', 'Definition one:', 'Definition two:', 'Term two'];
+  for (const content of [md, html, exportedHtml]) {
+    let previous = -1;
+    for (const term of terms) {
+      const index = content.indexOf(term);
+      assert.ok(index > previous, 'Missing or reordered: ' + term);
+      previous = index;
+    }
+  }
+  const blocks = [...html.matchAll(/<pre><code class="language-python">([\s\S]*?)<\/code><\/pre>/g)].map(match => match[1]);
+  assert.deepEqual(blocks, [first, second, third.replace(/"/g, '&quot;')]);
+});

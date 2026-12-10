@@ -76,9 +76,9 @@ test('model is a scope constraint and multi-interface counts retain separate row
   }
 });
 
-function codeRecord(title, text, id) {
+function codeRecord(title, text, id, kind = 'code') {
   const blocks = require('../public/knowledge/knowledge-structure');
-  const data = { kind: 'code', section: [], context: [], text, notes: [] };
+  const data = { kind, section: [], context: [], text, notes: [] };
   const unit = { ...data, id, sourceAnchor: id, fingerprint: blocks.fingerprint(data) };
   return { title, text, anchor: id + '-chapter', manualId: id, structure: blocks.seal(title, text, [unit]) };
 }
@@ -294,6 +294,45 @@ test('baud evidence distinguishes framing conditions, explicit continuous interv
       assert.equal(hit.complete, complete, query + ' / ' + text);
       assert.equal(hit.referenceOnly, !complete, query + ' / ' + text);
       if (complete && text.includes('停止位')) assert.match(hit.excerpt, /8 位数据、1 位停止位/);
+    }
+  }
+});
+
+test('paragraph baud evidence stays within its parameter clause and accepts explicit comma-linked ranges', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    const cases = [
+      ['UART1', 'UART1 波特率为 9600，DMA 缓冲区支持 4096、8192 字节。', 'UART1 是否支持波特率 4096', false],
+      ['UART1 波特率', '波特率为 9600，DMA 缓冲区支持 4096、8192 字节。', 'UART1 是否支持 8192', false],
+      ['UART1', 'UART1 波特率为 9600，DMA 缓冲区支持 4096、8192 字节。', 'UART1 是否支持 9600', true],
+      ['UART1', 'UART1 波特率为 9600，FIFO 长度支持 128、256。', 'UART1 是否支持 128', false],
+      ['UART1 波特率', 'DMA 缓冲区支持 4096、8192。', 'UART1 是否支持 4096', false],
+      ['UART1', 'UART1 波特率为 9600，FIFO 深度支持 128，支持 256。', 'UART1 是否支持 256', false],
+      ['UART1', 'UART1 波特率为 9600，支持 4096、8192 字节。', 'UART1 是否支持 4096', false],
+      ['UART1', 'UART1 波特率支持 9600，4096、8192 字节。', 'UART1 是否支持 4096', false],
+      ['UART1', 'UART1 波特率支持 9600 至 115200，范围内任意整数均可设置。', 'UART1 是否支持 57600', true],
+      ['UART1 波特率', '9600 至 115200，范围内任意整数均可设置。', 'UART1 是否支持 57600', true],
+      ['UART1', 'UART1 波特率为 9600 至 115200，此区间内任意整数均可设置。', 'UART1 是否支持 57600.5', false],
+      ['UART1', 'UART1 波特率范围为 9600 至 115200，DMA 缓冲区范围内任意整数均可设置。', 'UART1 是否支持 57600', false],
+      ['UART1 波特率', 'DMA 缓冲区允许 9600 至 115200，范围内任意整数均可设置。', 'UART1 是否支持 57600', false],
+      ['UART1', 'UART1 波特率支持 9600、115200 两档。', 'UART1 是否支持 115200', true],
+      ['UART1', 'UART1 波特率不支持 921600，115200。', 'UART1 支持哪些波特率', false],
+      ['UART1', 'UART1 波特率不支持 921600, 115200 baud。', 'UART1 支持哪些波特率', false],
+      ['UART1', 'UART1 波特率不支持 921600, 115200 baud。', 'UART1 是否支持 115200', true],
+      ['UART1', 'UART1 波特率不支持 921600，支持 9600、115200。', 'UART1 支持哪些波特率', true],
+      ['UART1', 'UART1 在 8 位数据，1 位停止位时支持 115200。', 'UART1 是否支持 115200', true]
+    ];
+    for (const [title, text, query, complete] of cases) {
+      const rows = [codeRecord(title, text, 'paragraph-baud', 'paragraph')];
+      const hits = engine.search(rows, engine.build(rows), query);
+      const hit = hits[0];
+      if (complete) assert.ok(hit, query + ' / ' + text);
+      if (hit) {
+        assert.equal(hit.complete, complete, query + ' / ' + text);
+        assert.equal(hit.referenceOnly, !complete, query + ' / ' + text);
+      }
+      // Hybrid retrieval must not promote a high-scoring unrelated paragraph.
+      const chunks = [{ position: 0, unitId: 'paragraph-baud', text }];
+      if (!complete) assert.ok(rank(rows, chunks, () => 0.99, query, hits).every(item => item.referenceOnly), query + ' / ' + text);
     }
   }
 });
