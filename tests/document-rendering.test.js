@@ -236,3 +236,28 @@ test('Markdown retains every definition and term in an entry, including subseque
   const blocks = [...html.matchAll(/<pre><code class="language-python">([\s\S]*?)<\/code><\/pre>/g)].map(match => match[1]);
   assert.deepEqual(blocks, [first, second, third.replace(/"/g, '&quot;')]);
 });
+
+test('definition entries, terms and every description keep their anchors and inline cross-references in Markdown', async () => {
+  buildMockDom();
+  const source = '<topic id="t"><title>Definitions</title><body>' +
+    '<p>See <xref href="#t/definition-two">second definition</xref>, <xref href="#t/term">term</xref> and <xref href="#t/entry">entry</xref>.</p>' +
+    '<dl><dlentry id="entry"><dt id="term"><xref href="#t/target">Details</xref> <codeph>UART1</codeph></dt>' +
+    '<dd id="definition-one"><p>first description</p></dd><dd id="definition-two"><p>second description</p>' +
+    '<codeblock outputclass="language-python">if ready:\n    run()</codeblock></dd></dlentry></dl>' +
+    '<section id="target"><title>Target section</title><p>Destination</p></section></body></topic>';
+  const input = { map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: source }]]) };
+  const md = await core.exportMapToMarkdown(input);
+  const html = core.renderMarkdownToHtml(md), exportedHtml = await core.exportMapToHtml(input);
+  assert.match(md, /\[Details\]\(#sec-0-node-t%2Ftarget\)/);
+  assert.ok(md.includes('`UART1`'));
+  for (const name of ['entry', 'term', 'definition-two', 'target']) {
+    const anchor = 'sec-0-node-t%2F' + name;
+    for (const output of [html, exportedHtml]) {
+      assert.ok(output.includes('id="' + anchor + '"'), name);
+      assert.ok(output.includes('href="#' + anchor + '"'), name);
+    }
+  }
+  assert.match(html, /<pre><code class="language-python">if ready:\n {4}run\(\)<\/code><\/pre>/);
+  assert.doesNotMatch(core.renderMarkdownToHtml('<a id="sec-0" onclick="evil()"></a>'), /<a\b/);
+});

@@ -72,12 +72,16 @@
     function inline(text, inCell = false) {
       // Parse source tokens once. Formatting must never run over generated tags
       // or their attribute values, which could turn nested Markdown into HTML.
-      const pattern = new RegExp(codeSpan.source + /|(!?)\[([^\]]*)\]\(([^)]+)\)/.source + (inCell ? /|<pre><code>([\s\S]*?)<\/code><\/pre>|<code>([\s\S]*?)<\/code>/.source : ''), 'g');
+      const pattern = new RegExp(codeSpan.source + /|(!?)\[([^\]]*)\]\(([^)]+)\)/.source + (inCell ? /|<pre><code>([\s\S]*?)<\/code><\/pre>|<code>([\s\S]*?)<\/code>/.source : '') +
+        /|<a id="(?<anchor>sec-\d+(?:-node-[A-Za-z0-9%_.!~*'()-]+)?)"><\/a>/.source, 'g');
       let result = '', cursor = 0, match;
       while ((match = pattern.exec(text))) {
         result += textStyle(text.slice(cursor, match.index), inCell);
-        if (match[6] !== undefined) result += '<pre><code>' + literalCellCode(match[6]) + '</code></pre>';
-        else if (match[7] !== undefined) result += '<code>' + plain(match[7]) + '</code>';
+        // Recognise only publication-generated empty anchors, never arbitrary
+        // authored HTML or event attributes.
+        if (match.groups.anchor !== undefined) result += '<a id="' + esc(match.groups.anchor) + '"></a>';
+        else if (inCell && match[6] !== undefined) result += '<pre><code>' + literalCellCode(match[6]) + '</code></pre>';
+        else if (inCell && match[7] !== undefined) result += '<code>' + plain(match[7]) + '</code>';
         else if (match[1] !== undefined) result += '<code>' + esc(codeContent(match[2])) + '</code>';
         else {
           const target = match[3] ? imgSrc(match[5].trim()) : assets.safeLinkHref(match[5].trim());

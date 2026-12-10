@@ -336,3 +336,37 @@ test('paragraph baud evidence stays within its parameter clause and accepts expl
     }
   }
 });
+
+test('baud lists resolve shared units and bind separate frame configurations to their own supported rates', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    const cases = [
+      ['UART1 波特率支持 9.6、115.2 kbps。', 'UART1 是否支持 9.6 bps', false],
+      ['UART1 波特率支持 9.6、115.2 kbps。', 'UART1 是否支持 9600 bps', true],
+      ['UART1 波特率支持 9.6、115.2 kbps。', 'UART1 是否支持 115200 bps', true],
+      ['UART1 波特率支持 9.6 kbps、115.2。', 'UART1 是否支持 115200 bps', true],
+      ['UART1 波特率支持 9600 bps、115.2 kbps。', 'UART1 是否支持 9600 bps', true],
+      ['UART1 波特率支持 9600 bps、115.2 kbps。', 'UART1 是否支持 9600000 bps', false],
+      ['UART1 波特率不支持 9.6、115.2 kbps。', 'UART1 支持哪些波特率', false],
+      ['UART1 波特率不支持 9.6、115.2 kbps。', 'UART1 是否支持 9600 bps', true],
+      ['UART1 波特率支持 9.6 至 115.2 kbps，范围内任意数值均可设置。', 'UART1 是否支持 57600', true],
+      ['UART1 7 位数据、1 位停止位时支持 9600，8 位数据、1 位停止位时支持 115200。', 'UART1 是否支持 115200', true],
+      ['UART1 7 位数据、1 位停止位时支持 9600、8 位数据、1 位停止位时支持 115200。', 'UART1 8 位数据、1 位停止位时是否支持 115200', true],
+      ['UART1 7 位数据、1 位停止位时支持 9600，8 位数据、1 位停止位时支持 115200。', 'UART1 是否支持 9600', true],
+      ['UART1 7 位数据、1 位停止位时支持 9600，8 位数据、1 位停止位时支持 115200。', 'UART1 8 位数据、1 位停止位时是否支持 115200', true],
+      ['UART1 7 位数据、1 位停止位时支持 9600，8 位数据、1 位停止位时支持 115200。', 'UART1 7 位数据、1 位停止位时是否支持 115200', false],
+      ['UART1 7 位数据、1 位停止位时支持 9.6 kbps，8 位数据、2 位停止位时支持 57.6、115.2 kbps。', 'UART1 8 位数据、2 位停止位时是否支持 57600', true],
+      ['UART1 7 位数据、1 位停止位时支持 9.6 kbps，8 位数据、2 位停止位时支持 57.6、115.2 kbps。', 'UART1 8 位数据、1 位停止位时是否支持 115200', false],
+      ['UART1 波特率为 9600，DMA 缓冲区支持 4096、8192 字节。', 'UART1 是否支持 4096', false]
+    ];
+    for (const [text, query, complete] of cases) {
+      const rows = [codeRecord('UART1', text, 'rates', 'paragraph')];
+      const hits = engine.search(rows, engine.build(rows), query);
+      const hit = hits[0];
+      if (complete) assert.ok(hit, query + ' / ' + text);
+      if (hit) {
+        assert.equal(hit.complete, complete, query + ' / ' + text);
+        assert.equal(hit.referenceOnly, !complete, query + ' / ' + text);
+      }
+    }
+  }
+});
