@@ -174,6 +174,7 @@
       if (!requested.length) return true;
       const preceding = [...text.matchAll(frameNumber)].filter(match => match.index + match[0].length <= offset);
       let right = offset;
+      /** @type {FrameSetting[]} */
       const local = [];
       // A preceding numeric rate ends that configuration's scope. A new
       // data/stop-bit group starts a fresh statement after the separator.
