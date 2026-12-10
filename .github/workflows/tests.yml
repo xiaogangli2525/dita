@@ -22,7 +22,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   browser:
-    runs-on: ubuntu-latest
+    # Pin the distribution supported by the locked Playwright build.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

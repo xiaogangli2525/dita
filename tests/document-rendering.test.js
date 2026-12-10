@@ -258,6 +258,6 @@ test('definition entries, terms and every description keep their anchors and inl
       assert.ok(output.includes('href="#' + anchor + '"'), name);
     }
   }
-  assert.match(html, /<pre><code class="language-python">if ready:\n    run\(\)<\/code><\/pre>/);
+  assert.match(html, /<pre><code class="language-python">if ready:\n {4}run\(\)<\/code><\/pre>/);
   assert.doesNotMatch(core.renderMarkdownToHtml('<a id="sec-0" onclick="evil()"></a>'), /<a\b/);
 });
