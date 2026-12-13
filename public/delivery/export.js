@@ -265,6 +265,7 @@
         loadImageBytes: path => (loadImageBytes || browserLoadImageBytes)(path, abortController?.signal, images) });
       let previewHtml;
       if (format === 'pdf' || format === 'docx') {
+        if (publication) await root.DitaFeatureLoader.load('pdf');
         previewHtml = root.DitaOfficeExport.printable(output);
         if (abortController?.signal.aborted) throw new Error('已取消');
         if (format === 'docx') {

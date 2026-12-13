@@ -33,8 +33,11 @@
     "public/author-source.js",
     "public/appearance/theme-preference.js",
     "public/save.js",
+    "public/feature-loader.js",
     "public/search-core.js",
     "public/snapshot-data.js",
+    "public/manual-core.js",
+    "public/document-presentation.js",
     "public/manual-service.js",
     "types/knowledge-boundaries.test.ts"
   ],

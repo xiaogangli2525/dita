@@ -20,11 +20,11 @@ const reviewMutations = [
 ];
 const renderingBoundaries = [
   { names: ['knowledge/knowledge-retrieval', 'knowledge/knowledge-plan', 'knowledge/knowledge-structure',
-    'knowledge/knowledge-limits', 'knowledge/knowledge-search-profile'], imports: [] },
+    'knowledge/knowledge-limits', 'knowledge/knowledge-search-profile', 'knowledge/knowledge-baud', 'knowledge/knowledge-evidence'], imports: [] },
   { names: ['knowledge/knowledge-zip'], imports: ['knowledge-limits', '../vendor/fflate'] },
   { names: ['knowledge/knowledge-metadata'], imports: ['knowledge-plan'] },
   { names: ['knowledge/knowledge-source-data'], imports: ['../snapshot-data'] },
-  { names: ['knowledge/knowledge-search'], imports: ['knowledge-retrieval', 'knowledge-search-profile', 'knowledge-structure'] },
+  { names: ['knowledge/knowledge-search'], imports: ['knowledge-retrieval', 'knowledge-search-profile', 'knowledge-baud', 'knowledge-evidence', 'knowledge-structure'] },
   { names: ['knowledge/knowledge-package'], imports: ['knowledge-reader', 'knowledge-search', 'knowledge-zip', 'knowledge-semantic', 'knowledge-limits'] },
   { names: ['knowledge/knowledge-semantic', 'knowledge/knowledge-document'], imports: ['knowledge-structure'] },
   { names: ['delivery/template-core', 'delivery/document-structure', 'delivery/delivery-document', 'delivery/release-store'], imports: [] },

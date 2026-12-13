@@ -454,8 +454,7 @@
       }
       return generate(true);
     }
-    get('aiButton').addEventListener('mousedown', event => event.preventDefault());
-    get('aiButton').addEventListener('click', show); get('aiClose').addEventListener('click', () => close());
+    get('aiClose').addEventListener('click', () => close());
     get('aiPin').addEventListener('click', toggleDock);
     get('aiUseCurrent').addEventListener('click', async () => {
       if (!docked || busy || connection.saving) return;

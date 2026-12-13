@@ -42,7 +42,10 @@
   }
   /** @param {Element} group */
   function groupLayout(group) {
-    const names = new Map(), spans = new Map();
+    /** @type {Map<string,number>} */
+    const names = new Map();
+    /** @type {Map<string,Element>} */
+    const spans = new Map();
     /** @type {(Element|null)[]} */
     const specs = [];
     for (const spec of children(group, 'colspec')) {
@@ -54,7 +57,11 @@
       if (name) names.set(name, index);
       specs.push(spec);
     }
-    for (const spec of children(group, 'spanspec')) spans.set(spec.getAttribute('spanname'), spec);
+    for (const spec of children(group, 'spanspec')) {
+      const name = spec.getAttribute('spanname');
+      if (!name || spans.has(name)) throw Error('表格列跨度名称缺失或重复');
+      spans.set(name, spec);
+    }
     const declared = Number(group.getAttribute('cols') || 0);
     if (!Number.isInteger(declared) || declared < 0 || declared > 1024) throw Error('表格列数无效');
     let columns = Math.max(declared, specs.length);
