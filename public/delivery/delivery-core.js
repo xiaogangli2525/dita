@@ -175,7 +175,7 @@ function ditaToHtml(node, ctx) {
     }).join('') + '</colgroup>' : '';
     return columns + Array.from(node.childNodes).map(child => ditaToHtml(child, ctx)).join('');
   }
-  const htmlTag = DITA_HTML_MAP[tag] || 'div';
+  const htmlTag = tag === 'stentry' && node.parentNode?.localName === 'sthead' ? 'th' : DITA_HTML_MAP[tag] || 'div';
   const attrs = [];
   const anchor = publicationAnchor(node, ctx);
   if (anchor) attrs.push('id="' + escapeHtmlAttr(anchor) + '"');

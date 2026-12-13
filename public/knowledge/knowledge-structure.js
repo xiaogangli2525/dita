@@ -64,7 +64,7 @@
       }
       collect(node);
       let spans = [], headers = [], headerNodes = [], labelNodes = [], caption = '', captionNodes = [], parameter = null, labels = [...inherited];
-      const headerWord = /^(?:参数(?:名)?|名称|类型|说明|描述|取值|范围|默认值|单位|语法|响应|错误码|含义|值|结果|parameter|description|syntax|response|value|default|type|code|meaning|name|range|unit)$/i;
+      const headerWord = /^(?:参数(?:名)?|名称|类型|最大组数|组数|数量|说明|描述|取值|范围|默认值|单位|语法|响应|错误码|含义|值|结果|parameter|description|syntax|response|value|default|type|code|meaning|name|range|unit)$/i;
       for (const row of rows) {
         const grid = [], next = [];
         for (const [column, span] of spans.entries()) if (span?.left > 0) { grid[column] = span.cell; if (span.left > 1) next[column] = { cell: span.cell, left: span.left - 1 }; }
@@ -121,7 +121,9 @@
           if (blocks.length) { walk(cell, context, 'table-row', attached); continue; }
         }
         const lines = [], seen = new Set();
-        for (const [i, cell] of grid.entries()) if (cell && !seen.has(cell)) { seen.add(cell); const value = clean(cell); if (value) lines.push((headers[i] ? headers[i] + '：' : '') + value); }
+        // Older HTML may have dropped an empty cell. Its position cannot be inferred.
+        const aligned = grid.length === headers.length && !grid.includes(undefined);
+        for (const [i, cell] of grid.entries()) if (cell && !seen.has(cell)) { seen.add(cell); const value = clean(cell); if (value) lines.push((aligned && headers[i] ? headers[i] + '：' : '') + value); }
         const notes = cells.flatMap(notesFor), synthetic = { ...row.node, children: cells };
         // Inherited rowspan content contributes both its label and any referenced note.
         const key = cells[0] && prose(clean(cells[0]));
@@ -136,8 +138,17 @@
       if (node.name === 'table') { table(node, context, noteNodes); return; }
       if (node.name === 'pre') { add(node, 'code', text(node, true).replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, ''), context, noteNodes); return; }
       if (node.name === 'dl') {
-        let term;
-        for (const child of descendants(node, current => current.name === 'dt' || current.name === 'dd', current => current !== node && current.name === 'dl')) { if (child.name === 'dt') term = child; else if (child.name === 'dd') add({ ...child, children: [term, child].filter(Boolean) }, inheritedKind || 'definition', [term && clean(term), clean(child)].filter(Boolean).join('\n'), context, noteNodes); }
+        let terms = [], described = false;
+        for (const child of descendants(node, current => current.name === 'dt' || current.name === 'dd', current => current !== node && current.name === 'dl')) {
+          if (child.name === 'dt') {
+            if (described) terms = [];
+            terms.push(child); described = false;
+          } else {
+            const group = [...terms, child];
+            add({ ...child, children: group }, inheritedKind || 'definition', group.map(clean).filter(Boolean).join('\n'), context, noteNodes);
+            described = true;
+          }
+        }
         return;
       }
       if (node.name === 'ol' || node.name === 'ul') {
