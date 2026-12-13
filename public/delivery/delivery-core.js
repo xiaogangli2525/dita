@@ -464,24 +464,34 @@ function mdList(node, ordered, ctx) {
   }).join('') + '\n';
 }
 
+function mdAnchor(node, ctx) {
+  const id = publicationAnchor(node, ctx);
+  return id ? '<a id="' + escapeHtmlAttr(id) + '"></a>' : '';
+}
+
 function mdTable(node, ctx) {
+  const title = Array.from(node.childNodes).find(n => n.localName === 'title');
+  const caption = title ? mdInline(title, ctx).trim() + '\n\n' : '';
   const tgroup = Array.from(node.childNodes).find(n => n.localName === 'tgroup') || node;
   const thead = Array.from(tgroup.childNodes).find(n => n.localName === 'thead');
   const tbody = Array.from(tgroup.childNodes).find(n => n.localName === 'tbody') || tgroup;
   const headRows = node.localName === 'simpletable' ? Array.from(node.childNodes).filter(n => n.localName === 'sthead') : thead ? Array.from(thead.childNodes).filter(n => n.localName === 'row') : [];
   const bodyRows = Array.from(tbody.childNodes).filter(n => n.localName === 'row' || n.localName === 'strow');
   const allRows = [...headRows, ...bodyRows];
-  if (!allRows.length) return '';
+  if (!allRows.length) return caption;
   if (allRows.some(row => Array.from(row.childNodes).some(cell => Number(cell.getAttribute?.('morerows')) > 0 || cell.getAttribute?.('namest') || cell.getAttribute?.('nameend')))) throw new Error('Markdown 表格不支持合并单元格，请选择 HTML 导出');
   function cellText(cell) {
     const text = Array.from(cell.childNodes).map(child => mdInline(child, ctx, true)).join('');
     // Each GFM row must occupy one physical line, even for several DITA blocks.
-    return text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/(\\*)\|/g, (_, slashes) => '&#92;'.repeat(slashes.length) + '\\|');
+    return mdAnchor(cell, ctx) + text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/(\\*)\|/g, (_, slashes) => '&#92;'.repeat(slashes.length) + '\\|');
   }
-  const matrix = allRows.map(row => Array.from(row.childNodes)
-    .filter(cell => cell.localName === 'entry' || cell.localName === 'stentry').map(cellText));
+  const matrix = allRows.map(row => {
+    const cells = Array.from(row.childNodes).filter(cell => cell.localName === 'entry' || cell.localName === 'stentry').map(cellText);
+    cells[0] = mdAnchor(row, ctx) + (cells[0] || '');
+    return cells;
+  });
   const cols = Math.max(...matrix.map(r => r.length));
-  let r = '\n';
+  let r = '\n' + caption;
   matrix.forEach((row, i) => {
     while (row.length < cols) row.push('');
     r += '| ' + row.join(' | ') + ' |\n';

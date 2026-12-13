@@ -295,3 +295,18 @@ test('simpletable publishes explicit header cells even for project-specific labe
     files: new Map([['a.dita', { current: xml }]]) });
   assert.match(html, /<tr><th>外设代号<\/th><th>最大组数<\/th><\/tr>/);
 });
+
+test('Markdown preserves rich table titles and row and cell targets in preview and download', async () => {
+  buildMockDom();
+  const xml = '<topic id="t"><title>资源</title><body><p><xref href="#t/r">行</xref><xref href="#t/c">列</xref><xref href="#t/empty">空</xref></p>' +
+    '<table><title>串口规格表 <codeph>UART</codeph></title><tgroup cols="2"><tbody><row id="r"><entry id="c">4</entry><entry id="empty"/></row></tbody></tgroup></table></body></topic>';
+  const md = await core.exportMapToMarkdown({ map: { title: '资源', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: xml }]]) });
+  assert.match(md, /串口规格表 .UART./);
+  const preview = core.renderMarkdownToHtml(md);
+  for (const id of ['r', 'c', 'empty']) {
+    const anchor = 'sec-0-node-t%2F' + id;
+    for (const output of [md, preview]) assert.equal(output.split('id="' + anchor + '"').length, 2, output);
+    assert.ok(preview.includes('href="#' + anchor + '"'));
+  }
+});
