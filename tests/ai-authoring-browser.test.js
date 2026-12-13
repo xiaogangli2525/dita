@@ -199,7 +199,20 @@ test('AI authoring runs through the local provider, review and shared document h
   await t.test('visual selection maps exactly to source and preserves the rest of its paragraph', async st => {
     const page = await fresh(st);
     await page.locator('#visualEditor p').first().evaluate(node => { const text = node.firstChild, range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4); node.closest('[contenteditable]').focus(); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); });
-    await page.click('#aiButton'); assert.equal(await page.locator('#aiScope').inputValue(), 'selection'); assert.equal(await page.locator('#aiOriginal').textContent(), '发送请求');
+    // A fresh browser may still be fetching the controller after the toolbar
+    // click. Hold that response to exercise the actual first-open boundary.
+    let resume;
+    const gate = new Promise(resolve => { resume = resolve; });
+    const script = '**/ai/ai-authoring.js';
+    await page.route(script, async route => { await gate; await route.continue(); });
+    try {
+      await Promise.all([page.waitForRequest(script), page.click('#aiButton')]);
+      assert.equal(await page.locator('#aiDialog').evaluate(dialog => dialog.open), false);
+      assert.equal(await page.evaluate(() => window.getSelection().toString()), '发送请求');
+    } finally { resume(); }
+    await page.locator('#aiDialog[open]').waitFor();
+    assert.equal(await page.locator('#aiScope').inputValue(), 'selection');
+    assert.equal(await page.locator('#aiOriginal').textContent(), '发送请求');
   });
   for (const mode of ['visual', 'preview', 'review']) await t.test('AI child edits refresh the manual in ' + mode + ' mode', async st => {
     const page = await fresh(st);
