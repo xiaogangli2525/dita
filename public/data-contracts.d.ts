@@ -74,7 +74,7 @@ export interface CaptureContext { workspace: string; root: string; branch: strin
 export interface CapturePorts {
   state: Pick<WorkspaceState, 'root' | 'currentBranch' | 'activePath' | 'selectedMap' | 'filesMap'> & { readonly maps?: readonly MapEntry[] };
   api: { readonly token: string; request(url: string, options?: RequestInit): Promise<Response>; error(response: Response): Promise<string> };
-  project?: { readonly value: ProjectConfig; readonly error?: string; readonly expectedContent: string | null; ready?(): Promise<void> };
+  project?: { readonly value: ProjectConfig; readonly error?: string; readonly expectedContent: string | null; ready?(): Promise<void>; load?(): Promise<boolean | undefined> };
   noteRuleStore?: { current(rules: NoteRulesSnapshot | null): boolean; read(): Promise<NoteRulesSnapshot>; verify(rules: NoteRulesSnapshot | null): Promise<void> };
 }
 export type DeliveryFormat = 'html' | 'md' | 'pdf' | 'docx';
@@ -113,11 +113,14 @@ export interface DeliveryRecord { schema: 1; createdAt: string; state: 'download
   filterPath: string; modelNotePrefixPolicy: 'explicit-prefix-v1' | 'confirmed-rules-only'; unsavedPaths: readonly string[];
   report: DeliveryReport; documents: { path: string; sha256: string }[];
   projectSha256: string; noteRulesSha256: string | null; outputSha256: string; template: DeliveryTemplateRecord | null }
+export interface SaveScope {
+  readonly workspace: string; readonly title: string; readonly warning: string;
+  readonly candidates: readonly DocumentSnapshot[]; current(): boolean;
+}
 export interface SavePorts {
   state: CapturePorts['state'] & { readonly capabilities: { readonly persistence: string; readonly git: boolean } };
   api: CapturePorts['api'];
-  manual: { capture(path: string): Promise<ManualSnapshot>; current(snapshot: ManualSnapshot): boolean;
-    saveCandidates(snapshot: ManualSnapshot): readonly DocumentSnapshot[] };
+  manual: { captureSaveScope(path: string): Promise<SaveScope> };
   events: { emit(name: string, payload?: unknown): void }; saving: boolean;
   validateXml(xml: string): unknown; refreshChrome(): void; refreshFiles(): void;
   setStatus(message: string, error?: boolean): void; toast(message: string, level?: string): void;

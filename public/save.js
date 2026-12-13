@@ -7,7 +7,7 @@
      * @param {K} id */
     const get = id => /** @type {import('./data-contracts').SaveElements[K]} */ (document.getElementById(id));
     const store = root.DitaDocumentStore;
-    /** @type {{snapshot:import('./data-contracts').ManualSnapshot,candidates:readonly import('./data-contracts').DocumentSnapshot[]}|null} */
+    /** @type {import('./data-contracts').SaveScope|null} */
     let configuration = null;
     let preparing = false;
     const persist = root.DitaDocumentStore.createSaveCoordinator(async snapshot => {
@@ -97,31 +97,32 @@
       if (!/\.ditamap$/i.test(file.path)) return write([root.DitaDocumentStore.snapshotDocument(file)], A.api.token);
       preparing = true;
       try {
-        const snapshot = await A.manual.capture(file.path), candidates = A.manual.saveCandidates(snapshot);
-        if (!candidates.length) { const pending = Array.from(A.state.filesMap.values()).filter(file => file.dirty).length; A.setStatus('当前可解析手册范围没有待保存修改' + (pending ? '；工作区仍有 ' + pending + ' 个文件待保存' : '')); return true; }
-        configuration = { snapshot, candidates };
-        get('saveScopeTitle').textContent = snapshot.map.title + ' · 保存范围';
+        const scope = await A.manual.captureSaveScope(file.path), { candidates } = scope;
+        if (!candidates.length) { const pending = Array.from(A.state.filesMap.values()).filter(file => file.dirty).length; A.setStatus((scope.warning || '当前可解析手册范围没有待保存修改') + (pending ? '；工作区仍有 ' + pending + ' 个文件待保存' : '')); return true; }
+        configuration = scope;
+        get('saveScopeTitle').textContent = scope.title + ' · 保存范围';
         get('saveScopeList').replaceChildren();
         for (const file of candidates) {
           const label = document.createElement('label'), check = document.createElement('input');
           check.type = 'checkbox'; check.checked = true; check.value = file.path;
           label.append(check, document.createTextNode(file.path)); get('saveScopeList').append(label);
         }
-        get('saveScopeError').textContent = ''; get('saveScopeDialog').showModal();
+        get('saveScopeError').textContent = scope.warning; get('saveScopeDialog').showModal();
       } catch (cause) { const message = cause instanceof Error ? cause.message : String(cause); A.setStatus(message, true); A.toast(message, 'error'); }
       finally { preparing = false; }
     }
     get('saveScopeCancel').addEventListener('click', () => get('saveScopeDialog').close());
+    get('saveScopeDialog').addEventListener('close', () => { configuration = null; });
     get('saveScopeForm').addEventListener('submit', async event => {
       event.preventDefault();
       if (A.saving) return;
-      if (!configuration || !A.manual.current(configuration.snapshot)) { get('saveScopeError').textContent = '内容或工作区已变化，请重新打开保存范围'; return; }
+      if (!configuration || !configuration.current()) { get('saveScopeError').textContent = '内容或工作区已变化，请重新打开保存范围'; return; }
       const selected = new Set(Array.from(get('saveScopeList').querySelectorAll('input:checked'), node => /** @type {HTMLInputElement} */ (node).value));
       if (!selected.size) { get('saveScopeError').textContent = '请至少选择一个文档'; return; }
       const files = configuration.candidates.filter(file => selected.has(file.path));
       const confirm = get('saveScopeConfirm');
       confirm.disabled = true; get('saveScopeError').textContent = '';
-      const saved = await write(files, configuration.snapshot.workspace);
+      const saved = await write(files, configuration.workspace);
       confirm.disabled = false;
       if (saved && get('saveScopeDialog').open) get('saveScopeDialog').close();
     });

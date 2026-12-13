@@ -133,6 +133,7 @@
       const snapshot = Object.freeze({ ...(submitted || { path: file.path, content: file.current, expectedContent: file.disk }) });
       if (snapshot.path !== file.path || typeof snapshot.content !== 'string' || typeof snapshot.expectedContent !== 'string') return Promise.reject(new TypeError('保存请求与文档不匹配'));
       const operation = Promise.resolve().then(() => send(snapshot)).then(result => {
+        if (result?.content !== snapshot.content) throw TypeError('保存响应与提交内容不匹配，请核对磁盘状态');
         acknowledgeSave(file, result, file.current === snapshot.content);
         return { ...result, clean: !file.dirty };
       }).finally(() => pending.delete(file));
