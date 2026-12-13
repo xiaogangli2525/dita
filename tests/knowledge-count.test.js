@@ -370,3 +370,24 @@ test('baud lists resolve shared units and bind separate frame configurations to 
     }
   }
 });
+
+test('flow control headings, partial constraints and arbitrary rates stay reference-only', () => {
+  const flow = 'UART1 是否支持硬件流控', both = flow + '和波特率 115200';
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    for (const [query, text, complete] of [
+      [flow, 'UART1 硬件流控配置章节。', false],
+      [flow, 'UART1 支持波特率 115200，硬件流控配置章节。', false],
+      [both, 'UART1 支持硬件流控，波特率支持 9600。', false],
+      [both, 'UART1 支持硬件流控。UART2 的波特率支持 115200。', false],
+      [both, 'UART1 支持硬件流控，波特率支持 115200。', true],
+      ['UART1 是否支持任意波特率', 'UART1 波特率支持 115200。', false],
+      ['UART1 是否支持硬件和软件流控', 'UART1 支持软件流控。', false],
+      [flow, 'UART1 硬件流控：不支持。', true]
+    ]) {
+      const rows = [codeRecord('UART1', text, 'spec')];
+      const [hit] = engine.search(rows, engine.build(rows), query);
+      assert.equal(hit?.complete, complete, text);
+      assert.equal(hit?.referenceOnly, !complete, text);
+    }
+  }
+});

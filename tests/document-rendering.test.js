@@ -286,3 +286,12 @@ test('empty cells retain column positions from DITA through publication and quan
   const engine = createSearchEngine();
   assert.ok(engine.search(records, engine.build(records), '支持多少串口').every(item => !item.complete));
 });
+
+test('simpletable publishes explicit header cells even for project-specific labels', async () => {
+  buildMockDom();
+  const xml = '<topic id="a"><title>资源</title><body><simpletable><sthead><stentry>外设代号</stentry><stentry>最大组数</stentry></sthead>' +
+    '<strow><stentry>UART</stentry><stentry>4</stentry></strow></simpletable></body></topic>';
+  const html = await core.exportMapToHtml({ map: { title: '资源', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: xml }]]) });
+  assert.match(html, /<tr><th>外设代号<\/th><th>最大组数<\/th><\/tr>/);
+});

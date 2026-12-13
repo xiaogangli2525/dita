@@ -108,3 +108,15 @@ test('named parameter anchors remain valid and unmarked legacy fragments fall ba
   assert.equal(result.units[0].sourceAnchor, 'original-parameter');
   assert.equal(extract('<p>普通说明</p>').units[0].sourceAnchor, 'topic');
 });
+
+test('definition aliases bind to every description and reset for the next term', () => {
+  const { units } = extract('<dl><dt>UART</dt><dt>串口</dt><dd>支持4组</dd><dd>含日志口</dd><dt>SPI</dt><dd>支持1组</dd></dl>');
+  assert.deepEqual(units.map(unit => unit.text), ['UART\n串口\n支持4组', 'UART\n串口\n含日志口', 'SPI\n支持1组']);
+});
+
+test('legacy quantity headers label only rows with known column positions', () => {
+  const { units } = extract('<table><tr><td>类型</td><td>最大组数</td><td>说明</td></tr>' +
+    '<tr><td>UART</td><td>4</td><td>含日志口</td></tr><tr><td>SPI</td><td>9600</td></tr></table>');
+  assert.equal(units[0].text, '类型：UART\n最大组数：4\n说明：含日志口');
+  assert.equal(units[1].text, 'SPI\n9600');
+});

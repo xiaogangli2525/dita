@@ -351,9 +351,19 @@
       }
       if (/同时|并用|并行使用/.test(text) && /流控|流量控制|波特率/.test(text)) return { subject, kind: 'compound' };
       if (/同时|并用|并行使用/.test(text)) return { subject, kind: 'simultaneous' };
-      if (/硬件流控/.test(text)) return { subject, kind: 'hardwareFlow' };
-      if (/软件流控/.test(text)) return { subject, kind: 'softwareFlow' };
-      if (/流控|流量控制|\brts\b|\bcts\b/.test(text)) return { subject, kind: 'flow' };
+      const flow = /硬件流控/.test(text) ? 'hardwareFlow' : /软件流控/.test(text) ? 'softwareFlow' :
+        /流控|流量控制|\brts\b|\bcts\b/.test(text) ? 'flow' : '';
+      if (baudField.test(text) && /任意|任一|任何|所有|随意|自定义|自由设置|\bany\b/.test(text)) return { subject, kind: 'compound' };
+      if (flow) {
+        if (/硬件/.test(text) && /软件/.test(text)) return { subject, kind: 'compound' };
+        if (baudField.test(text) || hasFrame(text) || /\d\s*[km]?bps\b/.test(text)) {
+          const rates = requestedBaud(text);
+          // Never infer a joint capability from separate matches, or infer
+          // support for every possible rate from a short enumerated list.
+          return rates?.length ? { subject, kind: flow, rates, frames: frameSettings(text) } : { subject, kind: 'compound' };
+        }
+        return { subject, kind: flow };
+      }
       if (subject.startsWith('uart')) {
         const rates = requestedBaud(text);
         if (rates) return { subject, kind: 'baud', rates, frames: frameSettings(text) };
@@ -404,7 +414,7 @@
     /** @param {string} text @param {string} context @param {string} subject @param {string} kind @param {number[]} [rates] @param {FrameSetting[]} [frames] @returns {Passage|null} */
     function conditionPassage(text, context, subject, kind, rates = [], frames = []) {
       let scope = deviceNames(context);
-      const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /流控|流量控制|\brts\b|\bcts\b/i :
+      const pattern = kind === 'hardwareFlow' ? /硬件流控/ : kind === 'softwareFlow' ? /软件流控/ : kind === 'flow' ? /(?:硬件|软件)?流控|流量控制|\brts\b|\bcts\b/i :
         kind === 'simultaneous' ? /同时|并用|并行使用/ : kind === 'baud' ? /波特率|baud/i : /重连|reconnect/i;
       const pendingTerms = /(?:尚未|还未|未经|仍未|未|等待|有待|待|需要|需)(?:进一步)?(?:核实|验证|实测|测试|确认|确定|明确)|不确定|不明确|尚不清楚|未知|待定|待测|待查|\b(?:tbd|unconfirmed|unverified)\b/i;
       // Missing documentation and referrals do not establish the device's capability.
@@ -441,9 +451,14 @@
         const pending = missingDetails.test(line) || (referral.test(line) && !confirmedLead) || /[？?]$|是否|能否|可否|能不能|支不支持|支持吗/.test(line) || pendingTerms.test(line) ||
           (qualifier && pendingTerms.test(next) && !deviceNames(next).length);
         const uncertain = /不支持|不能|无法|没有|失败|是否/.test(line);
+        // Bind the actual flow-control term to its own predicate. A nearby
+        // supported baud rate does not turn a section title into a capability.
+        const flowAssertion = /(?:不支持|支持|具有|具备|允许|禁止|提供|启用|可开启|可配置|可以使用)\s*(?:使用|开启|启用|配置)?\s*$/.test(line.slice(0, match.index)) ||
+          /^\s*(?:功能)?\s*[:：]?\s*(?:不支持|支持|可用|不可用|已启用|已关闭|可开启|可配置)/.test(line.slice(match.index + match[0].length));
         const direct = !pending && (kind === 'disable' ? off && !uncertain :
           kind === 'reconnect' ? !off && !uncertain && /自动重连|开启重连|启用重连/.test(line) :
-          kind === 'flow' ? /流控|流量控制/.test(line) : kind === 'baud' ? confirmsBaud(line) : true);
+          kind === 'baud' ? confirmsBaud(line) : kind === 'simultaneous' ? confirmedLead :
+          flowAssertion && (!rates.length || confirmsBaud(line)));
         const hit = { score: direct ? (named.length ? 6 : 5) : 2, reason: '条件相关原文', excerpt: around(line, match.index),
           focus: line.trim().length <= 120 ? line.trim() : match[0], referenceOnly: !direct };
         if (direct && named.length) return hit;
@@ -544,7 +559,7 @@
     return '(' + createSearchEngine.toString() + ')((' + retrieval.createSdkSearch.toString() + ')(),' + JSON.stringify(defaultProfile) + ',' + validator + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.9' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.10' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 
