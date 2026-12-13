@@ -59,7 +59,7 @@
     throw new Error('Word 无法完整保留当前内容：' + [...new Set(warnings.map(w => labels[w.code] || '存在不支持的结构'))].join('、') + '。请使用 HTML 交付并检查原文。');
   }
   async function word(html, signal, publication = null) {
-    await loadWord(); cancelled(signal);
+    await Promise.all([loadWord(), publication && root.DitaFeatureLoader.load('word')]); cancelled(signal);
     const doc = new DOMParser().parseFromString(printable(html), 'text/html');
     // The Word converter imports table rows only. Preserve native captions
     // as separate paragraphs, including inline links and bookmarks.

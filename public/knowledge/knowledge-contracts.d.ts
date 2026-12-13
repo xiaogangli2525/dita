@@ -1,3 +1,4 @@
+export interface FrameSetting { readonly kind:string; readonly value:number }
 import type { DeliveryReport } from '../data-contracts';
 export interface FrontCandidate { scopeSummary?:string; title:string; anchor:string; html:string; signature:string; display:string; ids:string[]; positions:number[] }
 export interface CommonChapter { title:string; body:string; sources:{ manualId:string; ids:string[]; positions:number[] }[] }

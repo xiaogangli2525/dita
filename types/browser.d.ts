@@ -4,6 +4,8 @@ declare global {
   var DitaKnowledgeSourceData: typeof import('../public/knowledge/knowledge-source-data');
   var DitaKnowledgeRetrieval: typeof import('../public/knowledge/knowledge-retrieval');
   var DitaKnowledgePlan: typeof import('../public/knowledge/knowledge-plan');
+  var DitaKnowledgeBaud: typeof import('../public/knowledge/knowledge-baud');
+  var DitaKnowledgeEvidence: typeof import('../public/knowledge/knowledge-evidence');
   var DitaKnowledgeSearch: typeof import('../public/knowledge/knowledge-search');
   var DitaKnowledgeSemantic: typeof import('../public/knowledge/knowledge-semantic');
   var DitaKnowledgePackage: typeof import('../public/knowledge/knowledge-package');
@@ -47,6 +49,7 @@ declare global {
   var DitaConditionGroups: typeof import('../public/condition-groups');
   var DitaThemePreference: typeof import('../public/appearance/theme-preference');
   var sax: typeof import('../public/vendor/sax');
+  var DitaFeatureLoader: typeof import('../public/feature-loader');
   var DitaXmlSource: typeof import('../public/xml-source');
   var DitaXmlDom: typeof import('../public/xml-dom');
   var DitaAuthorRenderer: typeof import('../public/author-renderer');

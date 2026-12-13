@@ -401,7 +401,7 @@
     get('knowledgeBatchCheck').addEventListener('click', () => batch());
     get('knowledgeBatchRetry').addEventListener('click', () => batch([...recipes.keys()].filter(key => !parts.has(key))));
     get('knowledgeBatchCancel').addEventListener('click', () => { const vectors = operations.phase === 'vectors', wasPublishing = operations.phase === 'publishing'; cancel(); renderCollection(); if (vectors) get('knowledgeVectorStatus').textContent = '向量生成已取消，可重新导出。'; status(vectors ? '已取消向量生成，手册来源仍可用于重新导出。' : wasPublishing ? '已取消发布，手册来源仍可用于重新导出。' : '已取消核对，未完成来源需重新核对后发布。'); });
-    get('knowledgeButton').addEventListener('click', show); get('knowledgeAdd').addEventListener('click', add);
+    get('knowledgeAdd').addEventListener('click', add);
     get('knowledgeClose').addEventListener('click', () => { cancel(); get('knowledgeDialog').close(); }); get('knowledgeDialog').addEventListener('cancel', cancel);
     get('knowledgeChunkPreview').addEventListener('click', () => chunkPreview.show());
     get('knowledgePreview').addEventListener('click', preview); get('knowledgeDownload').addEventListener('click', download);

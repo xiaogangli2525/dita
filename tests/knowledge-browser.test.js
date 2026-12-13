@@ -188,6 +188,13 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
   page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:' + port); await page.waitForFunction(() => window.DitaApp?.state.root);
   await page.evaluate(mapPath => window.DitaApp.openFile(mapPath), mapPath);
+  await t.test('the workbench defers optional controllers until the first feature is opened', async () => {
+    assert.deepEqual(await page.evaluate(() => [window.DitaKnowledge, window.DitaAiAuthoring, window.DitaTemplatePdf, window.DitaTemplateWord].map(Boolean)), [false, false, false, false]);
+    await page.click('#knowledgeButton');
+    await page.locator('#knowledgeAdd:not([disabled])').waitFor();
+    await page.click('#knowledgeClose');
+    assert.deepEqual(await page.evaluate(() => [window.DitaKnowledge, window.DitaAiAuthoring, window.DitaTemplatePdf, window.DitaTemplateWord].map(Boolean)), [true, false, false, false]);
+  });
   await t.test('indexed chapter text and blocks omit deleted revision values while the reader keeps the marks', async () => {
     const manual = await page.evaluate(() => window.DitaKnowledgeDocument.extractManual(
       '<h2 id="sec-1">外设资源</h2>\n<p>UART*<del class="oxy-delete">2</del><ins class="oxy-insert">4</ins></p>',

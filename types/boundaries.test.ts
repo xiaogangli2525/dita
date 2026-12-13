@@ -41,3 +41,19 @@ declare const workspace: WorkspaceState;
 workspace.root = '/other';
 // @ts-expect-error The document registry is a read-only view.
 workspace.filesMap.clear();
+
+import { load } from '../public/feature-loader';
+import { table } from '../public/delivery/document-structure';
+import type { SaveScope } from '../public/data-contracts';
+declare const scope: SaveScope;
+declare const tableSource: Element;
+load('knowledge');
+// @ts-expect-error Feature names must come from the packaged manifest.
+load('remote-script');
+// @ts-expect-error Save membership stays pinned until a new scope is captured.
+scope.candidates.push(snapshot);
+const projected = table(tableSource).groups[0].rows[0].cells[0];
+// @ts-expect-error An implicit gap has no authored XML element.
+projected.node.getAttribute('id');
+// @ts-expect-error Column coordinates must be numeric.
+projected.column = 'c1';

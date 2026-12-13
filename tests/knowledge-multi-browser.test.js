@@ -224,6 +224,7 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     await page.selectOption('#knowledgePlan', originalId); await page.click('#knowledgePlanLoad');
     assert.equal(await page.inputValue('#knowledgeTitle'), originalTitle);
     await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton');
+    await page.locator('#knowledgeDialog[open]').waitFor();
     assert.equal(await page.inputValue('#knowledgePlan'), originalId);
     assert.equal(await page.inputValue('#knowledgeTitle'), originalTitle);
     await page.uncheck('#knowledgeSemantic');
@@ -374,6 +375,7 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     const copy = path.join(temporary, 'renamed-tcp');
     git(temporary, 'clone', '--quiet', tcp, copy);
     await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton');
+    await page.locator('#knowledgeDialog[open]').waitFor();
     async function publish(root) {
       await page.click('#knowledgeClear'); await page.uncheck('#knowledgeSemantic');
       await page.fill('#knowledgeModel', 'ML307G'); await configure(root, 'tcp.ditamap', 'g.ditaval', 'TCP');

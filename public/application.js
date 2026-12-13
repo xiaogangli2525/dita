@@ -40,12 +40,42 @@
       create: typeof catalog[module]?.[method] === 'function' ? context => catalog[module][method](context, extra.views) : undefined,
       ...extra
     });
+    // Keep the existing menu and toolbar ports synchronous to construct.
+    // Create heavy controllers only after their scripts load in this workspace.
+    const deferred = (group, buttonId, module) => context => {
+      const button = document.getElementById(buttonId);
+      let controller, pending = 0;
+      async function open(method) {
+        const token = context.api.token, path = context.state.activePath;
+        const request = ++pending;
+        try {
+          if (!controller) {
+            button.setAttribute('aria-busy', 'true');
+            await catalog.DitaFeatureLoader.load(group);
+            if (request !== pending || token !== context.api.token || path !== context.state.activePath) return;
+            controller = catalog[module].createController(context);
+          }
+          return await controller[method]();
+        } catch (error) {
+          if (request === pending && token === context.api.token) context.setStatus(error.message, true);
+        } finally {
+          if (request === pending) button.removeAttribute('aria-busy');
+        }
+      }
+      const show = () => open('show');
+      if (group === 'ai') button.addEventListener('mousedown', event => event.preventDefault());
+      button.addEventListener('click', show);
+      return group === 'ai' ? { show, configure: () => open('configure') } :
+        { show, get lastManifest() { return controller?.lastManifest ?? null; } };
+    };
     return compose(host, [
       feature('manual', 'DitaManualService', 'createManualService', 'state api project noteRuleStore'),
       feature('noteRuleStore', 'DitaNoteRuleStore', 'createController', 'state api events'),
       feature('noteRules', 'DitaNoteRules', 'createController', 'state api events manual noteRuleStore setStatus', ['manual', 'noteRuleStore']),
       feature('project', 'DitaProject', 'createProjectController', 'state api events manual setStatus', ['manual']),
-      feature('knowledgeBase', 'DitaKnowledge', 'createController', 'state api events manual ditaCore project downloadText setStatus workspace noteRules', ['manual', 'project', 'noteRules']),
+      feature('knowledgeBase', 'DitaKnowledge', 'createController', 'state api events manual ditaCore project downloadText setStatus workspace noteRules', ['manual', 'project', 'noteRules'], {
+        create: deferred('knowledge', 'knowledgeButton', 'DitaKnowledge')
+      }),
       feature('notePresentation', 'DitaFootnotePresentation', 'createController', 'state dom events manual', ['manual']),
       feature('delivery', 'DitaExport', 'createExportController', 'state dom api manual noteRules ditaCore setStatus toast bodyNavigation navigateToSource downloadText showLoading hideLoading', ['manual'], {
         expose: ['openModelExport', 'releaseExportPreview', 'previewMapHtml', 'previewMapMd', 'exportMapToHtmlFile', 'exportMapToMarkdownFile', 'lastDeliveryRecord', 'lastExportReport']
@@ -60,7 +90,9 @@
       feature('authorSelection', 'DitaAuthorSelection', 'createController', 'state dom api events ditaCore tracking applyAuthorEdit validateXml', ['tracking']),
       feature('appearance', 'DitaAppearance', 'createController', 'theme authorSelection', ['authorSelection']),
       feature('bodyNavigation', 'DitaBodyNavigation', 'createController', 'state dom api events authorSelection openFile setMode setStatus', ['authorSelection']),
-      feature('aiAuthoring', 'DitaAiAuthoring', 'createController', 'state dom api events manual authorSelection bodyNavigation navigateToSource openFile setFileContent validateXml setStatus shell', ['manual', 'authorSelection', 'bodyNavigation']),
+      feature('aiAuthoring', 'DitaAiAuthoring', 'createController', 'state dom api events manual authorSelection bodyNavigation navigateToSource openFile setFileContent validateXml setStatus shell', ['manual', 'authorSelection', 'bodyNavigation'], {
+        create: deferred('ai', 'aiButton', 'DitaAiAuthoring')
+      }),
       feature('search', 'DitaSearch', 'createSearchController', 'state api events manual bodyNavigation navigateToSource', ['manual', 'bodyNavigation']),
       feature('authorCommands', 'DitaAuthorCommands', 'createController', 'state dom ditaCore authorSelection applyAuthorEdit validateXml', ['authorSelection'], {
         create: typeof catalog.DitaAuthorCommands?.createController === 'function' ? c => catalog.DitaAuthorCommands.createController({ state: c.state, dom: c.dom, core: c.ditaCore, selection: c.authorSelection, apply: c.applyAuthorEdit, validate: c.validateXml }) : undefined

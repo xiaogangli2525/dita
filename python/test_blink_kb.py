@@ -17,6 +17,22 @@ from blink_kb.book import parse_html, read_book
 
 
 class AcceptanceText(unittest.TestCase):
+    def test_compound_uart_evidence_uses_both_offline_rule_modules(self):
+        from blink_kb.search import Rules
+
+        query = "UART1 是否支持硬件流控和波特率 115200"
+        rows = [
+            {"manualId": "guide", "title": "UART1", "anchor": str(i), "text": text}
+            for i, text in enumerate((
+                "UART1 支持硬件流控，波特率支持 9600。",
+                "UART1 硬件流控配置章节。",
+                "UART1 支持硬件流控，波特率支持 115200。",
+            ))
+        ]
+        hits = Rules(rows).call("lexical", query, {})
+        self.assertEqual([hit["position"] for hit in hits if hit["complete"]], [2])
+        self.assertTrue(all(hit["referenceOnly"] for hit in hits if hit["position"] != 2))
+
     def test_numeric_boundaries(self):
         from check_blink_sdk import contains_expected
 

@@ -71,3 +71,41 @@ test('domain modules stay independent of application, UI and filesystem controll
     assert.doesNotMatch(source, /(?:window|root)\.DitaApp|require\(['"](?:\.\.?\/)+(?:editor\/|delivery\/)?(?:app|app-core|delivery-core|manual-service|application|editor-controller|export|workspace-shell|save|documents)(?:\.js)?['"]\)/, name);
   }
 });
+
+test('optional script manifest stays disjoint from startup and matches the worker and CLI rules', () => {
+  const { manifest } = require('../public/feature-loader');
+  const directory = path.resolve(__dirname, '..', 'public');
+  const html = fs.readFileSync(path.join(directory, 'index.html'), 'utf8');
+  const paths = Object.values(manifest).flat();
+  assert.equal(paths.length, new Set(paths).size);
+  for (const src of paths) {
+    assert.equal(html.includes('src="' + src + '"'), false, src);
+    assert.ok(fs.statSync(path.join(directory, src)).isFile(), src);
+  }
+  const worker = fs.readFileSync(path.join(directory, 'knowledge/knowledge-publish-worker.js'), 'utf8');
+  const python = fs.readFileSync(path.join(directory, '../python/blink_kb/search.py'), 'utf8');
+  const portable = fs.readFileSync(path.join(directory, '../scripts/build-blink-portable.js'), 'utf8');
+  for (const file of ['knowledge-retrieval.js', 'knowledge-search-profile.js', 'knowledge-baud.js', 'knowledge-evidence.js']) {
+    for (const source of [worker, python, manifest.knowledge.join(' ')]) {
+      assert.ok(source.indexOf(file) >= 0 && source.indexOf(file) < source.indexOf('knowledge-search.js'), file);
+    }
+    assert.ok(portable.includes(file));
+  }
+});
+
+test('concurrent feature opens share one install and resume after the first failed dependency', async () => {
+  const { manifest, createLoader } = require('../public/feature-loader');
+  const calls = [], released = [];
+  const load = createLoader(async path => {
+    calls.push(path);
+    if (calls.length === 2) throw Error('temporary');
+  }, paths => () => released.push(paths.length));
+  const first = load('ai');
+  assert.equal(first, load('ai'));
+  await assert.rejects(first, /temporary/);
+  assert.deepEqual(calls, manifest.ai.slice(0, 2));
+  await Promise.all([load('ai'), load('ai')]);
+  await load('ai');
+  assert.deepEqual(calls, [manifest.ai[0], manifest.ai[1], ...manifest.ai.slice(1)]);
+  assert.deepEqual(released, [manifest.ai.length, manifest.ai.length - 1]);
+});
