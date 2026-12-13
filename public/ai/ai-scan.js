@@ -104,7 +104,7 @@
           const source = live?.source ?? run.snapshot.files.get(path).current;
           const row = document.createElement('div'), location = document.createElement('strong'), quote = document.createElement('pre'), actions = document.createElement('div');
           row.className = 'ai-scan-evidence'; actions.className = 'ai-scan-actions';
-          location.textContent = record.input.path + ' · 第 ' + core.line(source, record.start) + ' 行' +
+          location.textContent = record.input.path + ' · 第 ' + core.line(source, core.quoteRange(record, ref.quote).start) + ' 行' +
             (record.input.conditions.length ? ' · ' + record.input.conditions.join('；') : '') + (record.input.kind === 'fn' ? ' · 注脚' : '');
           quote.textContent = ref.quote;
           const locate = document.createElement('button'); locate.type = 'button'; locate.textContent = '定位原文';
@@ -113,11 +113,18 @@
             try {
               check();
               const item = resolve(run, ref);
-              try { await A.bodyNavigation.node(path, item.xmlPath, item.source); }
-              catch {
+              try {
+                if (item.split || /[\r\n]/.test(item.input.text)) {
+                  const { start, end } = core.quoteRange(item, ref.quote);
+                  await A.navigateToSource(path, start, end, item.source.slice(start, end), item.source);
+                  return;
+                }
+                await A.bodyNavigation.node(path, item.xmlPath, item.source);
+              } catch {
                 check();
                 const latest = resolve(run, ref);
-                await A.navigateToSource(path, latest.start, latest.end, latest.source.slice(latest.start, latest.end));
+                const { start, end } = core.quoteRange(latest, ref.quote);
+                await A.navigateToSource(path, start, end, latest.source.slice(start, end), latest.source);
               }
             } catch (error) {
               status.textContent = error.message; render();

@@ -215,3 +215,33 @@ test('technical comparisons respect confirmed note rules and refuse to infer a s
   rule.expectedNote='outdated';
   assert.equal(compare().findings[0].category,'applicability');
 });
+
+test('split scan offsets and unique quotes retain raw XML positions through CRLF, entities, inline styles and CDATA', () => {
+  const prefix = 'a'.repeat(1599);
+  const source = '<topic><body><codeblock>\r\n' + prefix + '&#x1F680;&amp;\r\n<b>第二行</b><![CDATA[ <x>& ]]>' +
+    '\r\n' + 'b'.repeat(1600) + '\n最后一行</codeblock></body></topic>';
+  const { records } = core.collect([file('a.dita', source)]);
+  assert.equal(records[0].input.text, prefix);
+  assert.ok(records[1].input.text.startsWith('🚀&\r\n第二行 <x>&'));
+  for (const record of records) {
+    assert.ok(record.input.text.length <= core.limits.text);
+    assert.ok(record.start < record.end);
+  }
+  const chunk = core.quoteRange(records[1], '🚀&\r\n第二行 <x>&');
+  assert.equal(source.slice(chunk.start, chunk.end), '&#x1F680;&amp;\r\n<b>第二行</b><![CDATA[ <x>&');
+  for (const [quote, expected] of [['🚀&', '&#x1F680;&amp;'], ['第二行', '第二行'], ['<x>&', '<x>&']]) {
+    const range = core.quoteRange(records[1], quote);
+    assert.equal(source.slice(range.start, range.end), expected);
+  }
+  assert.equal(core.line(source, core.quoteRange(records.at(-1), '最后一行').start), 5);
+  assert.deepEqual(core.quoteRange(records[0], 'aa'), { start: records[0].start, end: records[0].end });
+});
+
+test('scan evidence selects the matching line in each long example, including after a source rebase', () => {
+  const source = '<topic><body><codeblock>\n' + Array.from({ length: 240 }, (_, i) => 'int x' + i + ' = ' + i + ';').join('\n') + '\n</codeblock></body></topic>';
+  const doc = file('example.dita', source), { records } = core.collect([doc]);
+  assert.deepEqual(records.map(r => core.line(source, r.start)), [2, 115, 215]);
+  const next = '\n' + source, shifted = core.rebase(doc, next, records);
+  const last = shifted.get(records.at(-1).input.id);
+  assert.equal(core.line(next, core.quoteRange(last, 'int x237').start), 240);
+});

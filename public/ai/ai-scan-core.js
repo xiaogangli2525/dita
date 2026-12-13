@@ -11,7 +11,7 @@
     ...(value.match(/\bAT\+[A-Z][A-Z0-9_]*/gi) || []).map(text => text.toUpperCase()),
     ...(value.match(/\bcm_[a-zA-Z]\w*\b/g) || [])
   ].filter(text => text.length <= 67))];
-  const line = (source, offset) => source.slice(0, offset).split('\n').length;
+  const line = (source, offset) => source.slice(0, offset).split(/\r\n?|\n/).length;
   const size = item => item.text.length + item.path.length + item.kind.length + item.conditions.join('').length + 80;
   const conditionsOf = node => conditionNames.filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]));
 
@@ -59,6 +59,44 @@
     return labels;
   }
 
+  // Retain a sparse map between decoded UTF-16 text and XML. Only markup
+  // boundaries and entities break linear runs. CDATA stays literal.
+  function appendText(block, raw, text, start) {
+    const base = block.text.length;
+    let consumed = 0, offset = 0;
+    function run(length, width = length) {
+      if (length) block.runs.push({ from: base + offset, length, start: start + consumed, width });
+      offset += length; consumed += width;
+    }
+    if (raw !== text) for (const entity of raw.matchAll(/&[^;\s]+;/g)) {
+      run(entity.index - consumed);
+      run(text.codePointAt(offset) > 0xffff ? 2 : 1, entity[0].length);
+    }
+    run(text.length - offset);
+    block.text += text;
+  }
+
+  function sourceRange(runs, from, length) {
+    function at(index, last) {
+      let lo = 0, hi = runs.length;
+      while (lo + 1 < hi) {
+        const next = (lo + hi) >> 1;
+        if (runs[next].from <= index) lo = next;
+        else hi = next;
+      }
+      const run = runs[lo];
+      if (run.width !== run.length) return run.start + (last ? run.width : 0);
+      return run.start + index - run.from + Number(last);
+    }
+    return { start: at(from, false), end: at(from + length - 1, true) };
+  }
+
+  function quoteRange(record, quote) {
+    const text = record.input.text, index = text.indexOf(quote);
+    if (!quote || index < 0 || index !== text.lastIndexOf(quote)) return { start: record.start, end: record.end };
+    return sourceRange(record.runs, record.offset + index, quote.length);
+  }
+
   function collect(files, map, config) {
     const records = [], warnings = [];
     const scopes = mapScopes(map);
@@ -87,24 +125,26 @@
       const before = records.length;
       function flush() {
         if (!pending) return;
-        const { start, end, xmlPath, kind, conditions, text } = pending;
+        const { runs, xmlPath, kind, conditions, text } = pending;
         const value = text.trim();
-        let rest = value;
+        let rest = value, cursor = text.length - text.trimStart().length;
         while (rest) {
           let stop = Math.min(rest.length, limits.text);
           if (stop < rest.length) {
-            const boundary = rest.lastIndexOf('\n', stop);
+            const boundary = rest.lastIndexOf('\n', stop - 1);
             if (boundary > stop / 2) stop = boundary + 1;
             else if (/^[\uDC00-\uDFFF]$/u.test(rest[stop])) stop--;
           }
-          const part = rest.slice(0, stop).trim();
+          const raw = rest.slice(0, stop), part = raw.trim();
+          const offset = cursor + raw.length - raw.trimStart().length;
+          cursor += stop;
           rest = rest.slice(stop);
           if (!part) continue;
           const input = { id: evidenceId(file.path, kind, conditions, part), path: file.path, kind, conditions, text: part };
           if (file.path.length > 512 || kind.length > 64 || conditions.length > 20 || conditions.some(value => value.length > 1024) || size(input) > limits.batch) {
             oversized = true; continue;
           }
-          records.push({ input, start, end, xmlPath, commands: [...new Set([...pending.symbols, ...commands(part)])] });
+          records.push({ input, ...sourceRange(runs, offset, part.length), runs, offset, split: value.length > limits.text, xmlPath, commands: [...new Set([...pending.symbols, ...commands(part)])] });
         }
         pending = null;
       }
@@ -132,12 +172,13 @@
             index++;
           } else if (child.kind === 'text' || child.kind === 'cdata') {
             const start = child.start + (child.kind === 'cdata' ? 9 : 0), end = child.end - (child.kind === 'cdata' ? 3 : 0);
-            const text = child.kind === 'cdata' ? source.slice(start, end) : decode(source.slice(start, end));
+            const raw = source.slice(start, end);
+            const text = child.kind === 'cdata' ? raw : decode(raw);
             if (!text.trim() && pending?.owner !== block) continue;
             if (pending?.owner !== block) {
-              flush(); pending = { symbols, owner: block, start, end, xmlPath: block.path, kind: block.kind, conditions: inherited, text: '' };
+              flush(); pending = { symbols, owner: block, runs: [], xmlPath: block.path, kind: block.kind, conditions: inherited, text: '' };
             }
-            pending.text += text; pending.end = end;
+            appendText(pending, raw, text, start);
           } else if (child.kind === 'pi' && /^<\?oxy_/i.test(source.slice(child.start, child.end))) unsupported = true;
         }
       }
@@ -281,6 +322,6 @@
     return matches;
   }
 
-  const api = { mapScopes, noteScopes, categories, limits, collect, plan, line, validateBatch, validateFindings, rebase };
+  const api = { mapScopes, noteScopes, categories, limits, collect, plan, line, quoteRange, validateBatch, validateFindings, rebase };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAiScanCore = api;
 })(typeof window === 'undefined' ? globalThis : window);
