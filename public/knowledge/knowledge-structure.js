@@ -56,6 +56,12 @@
       if (units.length > 12000) throw Error('结构块超过 12000 个，请减少本次发布内容');
     }
     function table(node, inherited, inheritedNotes = []) {
+      const title = node.children.find(child => child.name === 'caption');
+      if (title) {
+        inherited = [...inherited, prose(clean(title))];
+        inheritedNotes = [...inheritedNotes, title];
+        add(title, 'heading', clean(title), inherited.slice(0, -1), inheritedNotes);
+      }
       const rows = [];
       function collect(current, head = false) {
         if (current !== node && current.name === 'table') return;

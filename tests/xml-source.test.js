@@ -45,3 +45,24 @@ test('server XML tree accepts Unicode names and retains outer document content',
   assert.equal(parsed.root.attrs.标题, '中文');
   assert.equal(serializeXmlDocument(parsed), source);
 });
+
+test('publication inspections are immutable, scoped, bounded and restored after failure', () => {
+  const { withInspectionCache, inspectSource } = require('../public/xml-source');
+  const source = '<topic id="t"><p>one</p></topic>';
+  let tree;
+  assert.throws(() => withInspectionCache(() => {
+    tree = inspectSource(source);
+    assert.equal(tree, inspectSource(source));
+    assert.notEqual(tree, inspectSource(source.replace('one', 'two')));
+    assert.throws(() => { tree.children[0].attrs.product = 'M200'; }, TypeError);
+    assert.throws(() => tree.children.pop(), TypeError);
+    assert.throws(() => { tree.close.start = 0; }, TypeError);
+    withInspectionCache(() => assert.notEqual(tree, inspectSource(source)));
+    assert.equal(inspectSource(source), tree);
+    for (let i = 0; i < 512; i++) inspectSource('<p>' + i + '</p>');
+    assert.notEqual(inspectSource('<new/>'), inspectSource('<new/>'));
+    throw Error('end operation');
+  }), /end operation/);
+  assert.notEqual(inspectSource(source), tree);
+  assert.equal(Object.isFrozen(inspectSource(source)), false);
+});

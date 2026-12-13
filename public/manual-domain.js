@@ -81,7 +81,11 @@
     return { issues, excludedRevisions, oxygenRevisions };
   }
 
-  function prepare(snapshot, model = '', validateProject = true, { useRules = true, prefixes = false, requireNoteReview = false } = {}) {
+  function prepare(snapshot, model, validateProject, options) {
+    return xml.withInspectionCache(() => preparePublication(snapshot, model, validateProject, options));
+  }
+
+  function preparePublication(snapshot, model = '', validateProject = true, { useRules = true, prefixes = false, requireNoteReview = false } = {}) {
     const profile = profileOf(snapshot);
     const plan = resolver.planMap(snapshot.map, model, profile), files = resolver.scopeFiles(snapshot.files, plan, profile);
     let excludedRevisions, oxygenRevisions;

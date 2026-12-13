@@ -2,6 +2,7 @@
 (function (root) {
   const publication = typeof module !== 'undefined' ? require('../publication-core') : root.DitaPublication;
   const assets = typeof module !== 'undefined' ? require('../asset-core') : root.DitaAssetCore;
+  const structure = typeof module !== 'undefined' ? require('./document-structure') : root.DitaDocumentStructure;
   const presentation = typeof module !== 'undefined' ? require('../document-presentation') : root.DitaDocumentPresentation;
   const { renderHtmlDocument } = typeof module !== 'undefined' ? require('./delivery-document') : root.DitaDeliveryDocument;
   const { highlightMarkdown, renderMarkdownToHtml } = typeof module !== 'undefined' ? require('./markdown-preview') : root.DitaMarkdownPreview;
@@ -43,13 +44,7 @@ const DITA_INLINE_TAGS = new Set([
   'menucascade', 'uicontrol', 'wintitle', 'fn', 'abbreviated-form', 'cmdname', 'userinput', 'systemoutput', 'tt', 'option', 'apiname', 'tm'
 ]);
 
-function topicIdOf(node) {
-  while (node?.nodeType === 1) {
-    if (['topic', 'concept', 'task', 'reference'].includes(node.localName)) return node.getAttribute('id') || '';
-    node = node.parentNode;
-  }
-  return '';
-}
+const topicIdOf = structure.topicId;
 function publicationAnchors(prepared, entries) {
   const anchors = new Map();
   entries.forEach((entry, index) => {
@@ -61,9 +56,7 @@ function publicationAnchors(prepared, entries) {
     visit(doc);
     for (const node of nodes) {
       if (node.localName === 'fn') continue;
-      const id = node.getAttribute('id');
-      const isTopic = ['topic', 'concept', 'task', 'reference'].includes(node.localName);
-      const fragment = isTopic ? id : topicIdOf(node) + '/' + id;
+      const fragment = structure.fragment(node);
       anchors.set(entry.path + '#' + fragment, node === doc.documentElement || node.localName === 'title' && node.parentNode === doc.documentElement ? base : base + '-node-' + encodeURIComponent(fragment));
     }
   });
@@ -71,8 +64,7 @@ function publicationAnchors(prepared, entries) {
 }
 function publicationAnchor(node, ctx) {
   if (node.nodeType !== 1 || !node.getAttribute('id')) return '';
-  const id = node.getAttribute('id');
-  const fragment = ['topic', 'concept', 'task', 'reference'].includes(node.localName) ? id : topicIdOf(node) + '/' + id;
+  const fragment = structure.fragment(node);
   return ctx.anchors?.get(ctx.topicPath + '#' + fragment) || '';
 }
 function publicationLink(node, ctx) {
@@ -108,6 +100,44 @@ function footnoteReference(node, ctx) {
   if (!entry) { entry = { node: target, path: origin, number: ctx.noteNumbers.size + 1, refs: 0 }; ctx.noteNumbers.set(target, entry); }
   entry.refs++;
   return entry;
+}
+
+function htmlAttributes(node, ctx) {
+  if (!node) return '';
+  const id = publicationAnchor(node, ctx), name = node.getAttribute('outputclass');
+  return (id ? ' id="' + escapeHtmlAttr(id) + '"' : '') + (name ? ' data-dita-outputclass="' + escapeHtmlAttr(name) + '"' : '');
+}
+function htmlChildren(node, ctx) {
+  return Array.from(node.childNodes).map(child => ditaToHtml(child, ctx)).join('');
+}
+function htmlColumns(specs) {
+  const widths = specs.map(spec => spec?.getAttribute('colwidth') || '');
+  const relative = /^\d+(?:\.\d+)?\*$/;
+  const total = widths.reduce((sum, width) => sum + (relative.test(width) ? parseFloat(width) : 0), 0);
+  return specs.length ? '<colgroup>' + widths.map(width => {
+    const size = /^\d+(?:\.\d+)?(?:mm|cm|in|pt|pc|px)$/.test(width) ? width : relative.test(width) && total ? (parseFloat(width) / total * 100) + '%' : '';
+    return '<col' + (size ? ' style="width:' + size + '"' : '') + '/>';
+  }).join('') + '</colgroup>' : '';
+}
+function htmlTable(node, ctx) {
+  const { title, groups } = structure.table(node);
+  const caption = title ? '<caption' + htmlAttributes(title, ctx) + '>' + htmlChildren(title, ctx) + '</caption>' : '';
+  const description = Array.from(node.childNodes).filter(child => child.localName === 'desc').map(child => ditaToHtml(child, ctx)).join('');
+  function rows(items, tag) {
+    return items.map(row => {
+      const cells = row.cells.map(cell => {
+        const size = (cell.height > 1 ? ' rowspan="' + cell.height + '"' : '') + (cell.width > 1 ? ' colspan="' + cell.width + '"' : '');
+        return '<' + tag + htmlAttributes(cell.node, ctx) + size + '>' + (cell.node ? htmlChildren(cell.node, ctx) : '') + '</' + tag + '>';
+      });
+      return '<tr' + htmlAttributes(row.node, ctx) + '>' + cells.join('') + '</tr>';
+    }).join('');
+  }
+  return description + groups.map(({ group, specs, head, headers, body, rows: data }, index) => {
+    const header = headers.length ? '<thead' + htmlAttributes(head, ctx) + '>' + rows(headers, 'th') + '</thead>' : '';
+    const content = '<tbody' + htmlAttributes(body, ctx) + '>' + rows(data, 'td') + '</tbody>';
+    const table = '<table' + (index ? '' : htmlAttributes(node, ctx)) + '>' + (index ? '' : caption) + htmlColumns(specs) + header + content + '</table>';
+    return group !== node && publicationAnchor(group, ctx) ? '<div' + htmlAttributes(group, ctx) + '>' + table + '</div>' : table;
+  }).join('');
 }
 
 function ditaToHtml(node, ctx) {
@@ -164,34 +194,24 @@ function ditaToHtml(node, ctx) {
     const anchor = publicationAnchor(node, ctx);
     return '<div class="dita-note" data-note-tone="' + detail.tone + '"' + (anchor ? ' id="' + escapeHtmlAttr(anchor) + '"' : '') + '><div class="note-body"><strong class="note-label">' + escapeHtmlAttr(detail.label) + '：</strong>' + Array.from(node.childNodes).map(child => ditaToHtml(child, ctx)).join('') + '</div></div>';
   }
-  if (tag === 'colspec') return '';
-  if (tag === 'tgroup') {
-    const specs = Array.from(node.childNodes).filter(n => n.localName === 'colspec');
-    const total = specs.reduce((sum, n) => sum + (/^\d+(?:\.\d+)?\*$/.test(n.getAttribute('colwidth') || '') ? parseFloat(n.getAttribute('colwidth')) : 0), 0);
-    const columns = specs.length ? '<colgroup>' + specs.map(spec => {
-      const width = spec.getAttribute('colwidth') || '';
-      const size = /^\d+(?:\.\d+)?(?:mm|cm|in|pt|pc|px)$/.test(width) ? width : /^\d+(?:\.\d+)?\*$/.test(width) && total ? (parseFloat(width) / total * 100) + '%' : '';
-      return '<col' + (size ? ' style="width:' + size + '"' : '') + '/>';
-    }).join('') + '</colgroup>' : '';
-    return columns + Array.from(node.childNodes).map(child => ditaToHtml(child, ctx)).join('');
+  if (tag === 'table' || tag === 'simpletable') return htmlTable(node, ctx);
+  if (tag === 'dl' || tag === 'parml') {
+    const entries = new Map(structure.definitions(node).map(item => [item.entry, item.parts]));
+    const body = Array.from(node.childNodes).map(child => {
+      const parts = entries.get(child);
+      if (!parts) return ditaToHtml(child, ctx);
+      const fields = parts.map(part => {
+        const tag = part.term ? 'dt' : 'dd';
+        return '<' + tag + htmlAttributes(part.node, ctx) + '>' + htmlChildren(part.node, ctx) + '</' + tag + '>';
+      });
+      return '<div' + htmlAttributes(child, ctx) + '>' + fields.join('') + '</div>';
+    });
+    return '<dl' + htmlAttributes(node, ctx) + '>' + body.join('') + '</dl>';
   }
-  const htmlTag = tag === 'stentry' && node.parentNode?.localName === 'sthead' ? 'th' : DITA_HTML_MAP[tag] || 'div';
+  const htmlTag = DITA_HTML_MAP[tag] || 'div';
   const attrs = [];
   const anchor = publicationAnchor(node, ctx);
   if (anchor) attrs.push('id="' + escapeHtmlAttr(anchor) + '"');
-  if (['row', 'table', 'entry'].includes(tag) && node.getAttribute('outputclass')) attrs.push('data-dita-outputclass="' + escapeHtmlAttr(node.getAttribute('outputclass')) + '"');
-  if (tag === 'entry') {
-    const rows = Number(node.getAttribute('morerows'));
-    if (rows > 0) attrs.push('rowspan="' + (rows + 1) + '"');
-    const start = node.getAttribute('namest'), end = node.getAttribute('nameend');
-    if (start || end) {
-      let group = node.parentNode; while (group && group.localName !== 'tgroup') group = group.parentNode;
-      const cols = Array.from(group?.childNodes || []).filter(n => n.localName === 'colspec').map(n => n.getAttribute('colname'));
-      const a = cols.indexOf(start), b = cols.indexOf(end);
-      if (a < 0 || b < a) throw new Error('表格列跨度无效');
-      attrs.push('colspan="' + (b - a + 1) + '"');
-    }
-  }
   if (tag === 'codeblock') {
     const lang = (node.getAttribute('outputclass') || '').replace('language-', '');
     if (lang) attrs.push('data-lang="' + escapeHtmlAttr(lang) + '"');
@@ -470,50 +490,44 @@ function mdAnchor(node, ctx) {
 }
 
 function mdTable(node, ctx) {
-  const title = Array.from(node.childNodes).find(n => n.localName === 'title');
+  const { title, groups } = structure.table(node);
   const caption = title ? mdInline(title, ctx).trim() + '\n\n' : '';
-  const tgroup = Array.from(node.childNodes).find(n => n.localName === 'tgroup') || node;
-  const thead = Array.from(tgroup.childNodes).find(n => n.localName === 'thead');
-  const tbody = Array.from(tgroup.childNodes).find(n => n.localName === 'tbody') || tgroup;
-  const headRows = node.localName === 'simpletable' ? Array.from(node.childNodes).filter(n => n.localName === 'sthead') : thead ? Array.from(thead.childNodes).filter(n => n.localName === 'row') : [];
-  const bodyRows = Array.from(tbody.childNodes).filter(n => n.localName === 'row' || n.localName === 'strow');
-  const allRows = [...headRows, ...bodyRows];
-  if (!allRows.length) return caption;
-  if (allRows.some(row => Array.from(row.childNodes).some(cell => Number(cell.getAttribute?.('morerows')) > 0 || cell.getAttribute?.('namest') || cell.getAttribute?.('nameend')))) throw new Error('Markdown 表格不支持合并单元格，请选择 HTML 导出');
+  const description = Array.from(node.childNodes).filter(child => child.localName === 'desc').map(child => ditaToMarkdown(child, ctx)).join('');
   function cellText(cell) {
     const text = Array.from(cell.childNodes).map(child => mdInline(child, ctx, true)).join('');
     // Each GFM row must occupy one physical line, even for several DITA blocks.
     return mdAnchor(cell, ctx) + text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/(\\*)\|/g, (_, slashes) => '&#92;'.repeat(slashes.length) + '\\|');
   }
-  const matrix = allRows.map(row => {
-    const cells = Array.from(row.childNodes).filter(cell => cell.localName === 'entry' || cell.localName === 'stentry').map(cellText);
-    cells[0] = mdAnchor(row, ctx) + (cells[0] || '');
-    return cells;
-  });
-  const cols = Math.max(...matrix.map(r => r.length));
-  let r = '\n' + caption;
-  matrix.forEach((row, i) => {
-    while (row.length < cols) row.push('');
-    r += '| ' + row.join(' | ') + ' |\n';
-    if (i === 0) r += '| ' + Array(cols).fill('---').join(' | ') + ' |\n';
-  });
-  return r + '\n';
+  return '\n' + caption + description + groups.map(({ group, columns, head, headers, body, rows }) => {
+    const allRows = [...headers, ...rows], cols = Math.max(1, columns);
+    if (allRows.some(row => row.cells.some(cell => cell.width > 1 || cell.height > 1))) throw new Error('Markdown 表格不支持合并单元格，请选择 HTML 导出');
+    let output = group === node ? '' : mdAnchor(group, ctx);
+    if (output) output += '\n\n';
+    allRows.forEach((row, i) => {
+      const cells = Array(cols).fill('');
+      for (const cell of row.cells) if (cell.node) cells[cell.column] = cellText(cell.node);
+      const section = i === 0 && head ? head : i === headers.length ? body : null;
+      cells[0] = (section ? mdAnchor(section, ctx) : '') + mdAnchor(row.node, ctx) + cells[0];
+      output += '| ' + cells.join(' | ') + ' |\n';
+      if (i === 0) output += '| ' + Array(cols).fill('---').join(' | ') + ' |\n';
+    });
+    return output + '\n';
+  }).join('');
 }
 
 function mdDl(node, ctx) {
-  const entries = Array.from(node.childNodes).filter(n => ['dlentry', 'plentry'].includes(n.localName));
+  const entries = structure.definitions(node);
   if (!entries.length) return '';
   let r = '\n';
-  for (const entry of entries) {
+  for (const { entry, parts } of entries) {
     // A definition entry may contain several terms and descriptions.
     // Walk its authored child order rather than taking only the first match.
     const entryAnchor = publicationAnchor(entry, ctx);
     if (entryAnchor) r += '<a id="' + escapeHtmlAttr(entryAnchor) + '"></a>\n\n';
-    for (const child of entry.childNodes) {
-      if (!['dt', 'pt', 'dd', 'pd'].includes(child.localName)) continue;
+    for (const { node: child, term: isTerm } of parts) {
       const anchor = publicationAnchor(child, ctx);
       if (anchor) r += '\n<a id="' + escapeHtmlAttr(anchor) + '"></a>\n\n';
-      if (['dt', 'pt'].includes(child.localName)) {
+      if (isTerm) {
         // Terms are rich inline DITA too: preserve references and code spans.
         const term = Array.from(child.childNodes).map(node => mdInline(node, ctx)).join('').trim();
         r += '**' + term + '**\n';
