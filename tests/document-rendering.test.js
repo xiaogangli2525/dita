@@ -310,3 +310,33 @@ test('Markdown preserves rich table titles and row and cell targets in preview a
     assert.ok(preview.includes('href="#' + anchor + '"'));
   }
 });
+
+test('shared layout retains named CALS gaps, caption context and the same column identities in all formats', async () => {
+  buildMockDom();
+  const blocks = require('../public/knowledge/knowledge-structure'), { parseFragment } = require('parse5');
+  const xml = '<topic id="a"><title>资源</title><body><table><title>串口规格</title><tgroup cols="3">' +
+    '<colspec colname="type"/><colspec colname="baud" colnum="3"/><thead><row><entry>类型</entry><entry>最大组数</entry><entry>波特率</entry></row></thead>' +
+    '<tbody><row><entry>UART</entry><entry colname="baud">9600</entry></row></tbody></tgroup></table></body></topic>';
+  const input = { map: { title: '资源', children: [{ type: 'file', path: 'a.dita' }] }, files: new Map([['a.dita', { current: xml }]]) };
+  const html = await core.exportMapToHtml(input), md = await core.exportMapToMarkdown(input);
+  assert.match(html, /<caption>串口规格<\/caption>/);
+  assert.ok(html.includes('<td>UART</td><td></td><td>9600</td>'));
+  assert.ok(md.includes('| UART |  | 9600 |'));
+  const { units } = blocks.extract(blocks.tree(parseFragment(html.match(/<table>[\s\S]+?<\/table>/)[0])));
+  const row = units.find(item => item.kind === 'table-row');
+  assert.equal(row.text, '类型：UART\n波特率：9600');
+  assert.ok(row.context.includes('串口规格'));
+});
+
+test('CALS spanning cells account for occupied columns and never flatten a merge in Markdown', async () => {
+  buildMockDom();
+  const xml = '<topic id="a"><title>资源</title><body><table><tgroup cols="3"><colspec colname="a"/><colspec colname="b"/><colspec colname="c"/>' +
+    '<spanspec spanname="pair" namest="b" nameend="c"/><tbody><row><entry morerows="1">A</entry><entry spanname="pair">B</entry></row>' +
+    '<row><entry colname="c">C</entry></row></tbody></tgroup></table></body></topic>';
+  const input = { map: { title: '资源', children: [{ type: 'file', path: 'a.dita' }] }, files: new Map([['a.dita', { current: xml }]]) };
+  const html = await core.exportMapToHtml(input);
+  assert.ok(html.includes('<td rowspan="2">A</td><td colspan="2">B</td></tr><tr><td></td><td>C</td>'));
+  await assert.rejects(core.exportMapToMarkdown(input), /合并单元格/);
+  input.files.get('a.dita').current = xml.replace('colname="c">C', 'colname="a">C');
+  await assert.rejects(core.exportMapToHtml(input), /重叠/);
+});

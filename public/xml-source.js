@@ -144,7 +144,47 @@
     const end = rootNode.close ? rootNode.close.end : rootNode.end;
     return source.slice(0, rootNode.start) + render(rootNode, 0) + source.slice(end);
   }
-  const api = { validateXml, formatXml, inspectSource: analyze, scan };
+  // Synchronous dynamic scope keeps the public parser available to all
+  // existing publication rules. Nested preparations get isolated stores.
+  /** @type {{ trees: Map<string, SourceElement>, remaining: number, nodes: number } | undefined} */
+  let inspection;
+  /** @template T @param {() => T} operation @returns {T} */
+  function withInspectionCache(operation) {
+    const previous = inspection;
+    inspection = { trees: new Map(), remaining: 4 * 1024 * 1024, nodes: 150000 };
+    try { return operation(); }
+    finally { inspection = previous; }
+  }
+  /** @param {string} source @returns {SourceElement} */
+  function inspectSource(source) {
+    const cache = inspection;
+    if (!cache) return analyze(source);
+    const found = cache.trees.get(source);
+    if (found) return found;
+    const tree = analyze(source);
+    if (cache.trees.size >= 512 || source.length > cache.remaining || cache.nodes <= 0) return tree;
+    /** @type {(SourceElement | SourceToken)[]} */
+    const stack = [tree];
+    let count = 0;
+    while (stack.length) {
+      const item = stack.pop();
+      if (!item) break;
+      if (item.kind === 'element') {
+        for (const child of item.children) stack.push(child);
+        Object.freeze(item.attrs);
+        if (item.close) Object.freeze(item.close);
+        Object.freeze(item.children);
+      }
+      Object.freeze(item);
+      count++;
+    }
+    if (count <= cache.nodes) {
+      cache.trees.set(source, tree);
+      cache.remaining -= source.length; cache.nodes -= count;
+    }
+    return tree;
+  }
+  const api = { validateXml, formatXml, inspectSource, withInspectionCache, scan };
   if (typeof module !== 'undefined') module.exports = api;
   else root.DitaXmlSource = api;
 })(typeof window === 'undefined' ? globalThis : window);

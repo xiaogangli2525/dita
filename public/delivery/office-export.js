@@ -61,6 +61,15 @@
   async function word(html, signal, publication = null) {
     await loadWord(); cancelled(signal);
     const doc = new DOMParser().parseFromString(printable(html), 'text/html');
+    // The Word converter imports table rows only. Preserve native captions
+    // as separate paragraphs, including inline links and bookmarks.
+    for (const caption of doc.querySelectorAll('table > caption')) {
+      const paragraph = doc.createElement('p');
+      if (caption.id) paragraph.id = caption.id;
+      paragraph.append(...caption.childNodes);
+      caption.parentNode.before(paragraph);
+      caption.remove();
+    }
     // Keep one numbered definition and all repeat links, as in HTML/PDF. The
     // importer otherwise turns each reference into a separately numbered note.
     doc.querySelectorAll('.export-footnotes a[aria-label="返回正文"]').forEach(link => link.remove());

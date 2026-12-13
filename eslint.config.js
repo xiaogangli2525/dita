@@ -27,7 +27,7 @@ const renderingBoundaries = [
   { names: ['knowledge/knowledge-search'], imports: ['knowledge-retrieval', 'knowledge-search-profile', 'knowledge-structure'] },
   { names: ['knowledge/knowledge-package'], imports: ['knowledge-reader', 'knowledge-search', 'knowledge-zip', 'knowledge-semantic', 'knowledge-limits'] },
   { names: ['knowledge/knowledge-semantic', 'knowledge/knowledge-document'], imports: ['knowledge-structure'] },
-  { names: ['delivery/template-core', 'delivery/delivery-document', 'delivery/release-store'], imports: [] },
+  { names: ['delivery/template-core', 'delivery/document-structure', 'delivery/delivery-document', 'delivery/release-store'], imports: [] },
   { names: ['delivery/template-pdf'], imports: ['template-core', 'template-pdf-v1'] },
   { names: ['delivery/template-pdf-v1'], imports: ['template-core'] },
   { names: ['ai/ai-conversation'], imports: ['ai-edit-core'] },
@@ -44,7 +44,7 @@ const renderingBoundaries = [
   { names: ['author-source'], imports: ['xml-dom', 'author-renderer', 'document-presentation', 'manual-core'] },
   { names: ['delivery/markdown-preview'], imports: ['../asset-core'] },
   { names: ['delivery/delivery-core'], imports: ['../publication-core', '../asset-core', '../document-presentation',
-    'delivery-document', 'markdown-preview', '../manual-core', '../publication-resolver'] }
+    'document-structure', 'delivery-document', 'markdown-preview', '../manual-core', '../publication-resolver'] }
 ];
 
 module.exports = [

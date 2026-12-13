@@ -174,5 +174,9 @@ test('nested-list notes render once and links cannot target anchors missing from
   assert.equal(md.split('NESTED_NOTE').length - 1, 1);
   const cells = '<topic id="a"><body><p><xref href="#a/cell">Cell</xref></p><table><tgroup cols="1"><tbody><row><entry id="cell">Target</entry></row></tbody></tgroup></table></body></topic>';
   assert.match(await core.exportMapToHtml({ map: m, files: files(cells) }), /id="sec-0-node-a%2Fcell"/);
-  await assert.rejects(core.exportMapToMarkdown({ map: m, files: files(cells) }), /所选格式中定位/);
+  const markdown = await core.exportMapToMarkdown({ map: m, files: files(cells) });
+  assert.ok(markdown.includes('[Cell](#sec-0-node-a%2Fcell)'));
+  assert.ok(markdown.includes('<a id="sec-0-node-a%2Fcell"></a>Target'));
+  const column = cells.replace('#a/cell', '#a/spec').replace('<tbody>', '<colspec id="spec" colname="c1"/><tbody>');
+  await assert.rejects(core.exportMapToMarkdown({ map: m, files: files(column) }), /所选格式中定位/);
 });

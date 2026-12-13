@@ -52,6 +52,7 @@ declare global {
   var DitaAuthorRenderer: typeof import('../public/author-renderer');
   var DitaAuthorSource: typeof import('../public/author-source');
   var DitaDocumentPresentation: typeof import('../public/document-presentation');
+  var DitaDocumentStructure: typeof import('../public/delivery/document-structure');
   var DitaMapSource: typeof import('../public/editor/map-source');
   var DitaMapAuthorController: typeof import('../public/editor/map-author-controller');
   var DitaKnowledgeMetadata: typeof import('../public/knowledge/knowledge-metadata');
