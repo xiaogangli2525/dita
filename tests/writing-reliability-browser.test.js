@@ -103,5 +103,23 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
     });
     assert.equal(result.paragraphs, 400); assert.equal(result.exactXml, true); t.diagnostic('Long Topic sample (ms): ' + JSON.stringify(result));
   });
+  await t.test('save a Map above the publication dependency limit without rewriting its Topics', async () => {
+    const refs = Array.from({ length: 129 }, (_, i) => 'chapter' + i + '.dita');
+    for (const name of refs) await fs.writeFile(path.join(repo, name), second);
+    const big = '<map><title>Large</title>' + refs.map(name => '<topicref href="' + name + '"/>').join('') + '</map>';
+    await fs.writeFile(path.join(repo, 'large.ditamap'), big);
+    await page.evaluate(async () => {
+      const A = window.DitaApp;
+      A.setMode('editor'); await A.openFile('large.ditamap');
+      const file = A.state.filesMap.get('large.ditamap');
+      A.setFileContent(file, file.current.replace('Large', 'Edited'));
+      await A.save.saveCurrent();
+    });
+    assert.deepEqual(await page.locator('#saveScopeList input').evaluateAll(inputs => inputs.map(input => input.value)), ['large.ditamap']);
+    await page.click('#saveScopeConfirm');
+    await page.waitForFunction(() => !window.DitaApp.state.filesMap.get('large.ditamap').dirty);
+    assert.equal(await fs.readFile(path.join(repo, 'large.ditamap'), 'utf8'), big.replace('Large', 'Edited'));
+    assert.equal(await fs.readFile(path.join(repo, refs[128]), 'utf8'), second);
+  });
   assert.deepEqual(errors, []);
 });

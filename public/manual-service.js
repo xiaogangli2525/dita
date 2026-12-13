@@ -42,6 +42,74 @@
       });
     }
 
+    /** @param {import('./data-contracts').ManualSnapshot} snapshot @param {AbortSignal} [signal] */
+    async function verifyProject(snapshot, signal) {
+      if (snapshot.projectContent === undefined) return;
+      const response = await A.api.request('/api/project', { signal });
+      if (!response.ok) throw new Error('无法核对磁盘上的项目配置，请重新检查');
+      const result = await response.json();
+      if (result?.error || result?.expectedContent !== snapshot.projectContent) {
+        if (sameContext(snapshot) && !signal?.aborted) await A.project?.load?.();
+        throw new Error('项目配置或型号清单已变化，请重新打开交付设置或重新加入手册');
+      }
+    }
+
+    // Saving needs membership and disk baselines, never a publishable book.
+    // Avoid reading closed chapters unless a dirty reuse target is still unaccounted for.
+    /** @param {string} path @returns {Promise<import('./data-contracts').SaveScope>} */
+    async function captureSaveScope(path) {
+      const workspace = A.api.token, { root, currentBranch, filesMap } = A.state;
+      const buffers = new Map(Array.from(filesMap, ([key, file]) => [key, store.snapshotDocument(file)]));
+      const map = buffers.get(path);
+      if (!map) throw new Error('手册已关闭，请重新打开');
+      const members = new Set([path]);
+      const outstanding = new Set([...buffers.values()].filter(file => file.dirty && /\.(dita|xml)$/i.test(file.path)).map(file => file.path));
+      function current() {
+        if (workspace !== A.api.token || root !== A.state.root || currentBranch !== A.state.currentBranch) return false;
+        for (const name of members) {
+          const before = buffers.get(name), now = A.state.filesMap.get(name);
+          // Background preview can open a clean Topic while the Map resolves.
+          if (before ? now?.current !== before.current || now?.disk !== before.disk : now?.dirty) return false;
+        }
+        return true;
+      }
+      const response = await A.api.request('/api/map/resolve', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, content: map.current })
+      });
+      if (!response.ok) throw new Error(await A.api.error(response));
+      const resolved = await response.json();
+      /** @type {string[]} */
+      const queue = [];
+      /** @param {string} name */
+      function add(name) {
+        if (!members.has(name)) { members.add(name); queue.push(name); outstanding.delete(name); }
+      }
+      for (const entry of collectPreviewPaths(resolved.children)) add(entry.path);
+      /** @type {string[]} */
+      const failed = [];
+      for (let start = 0; outstanding.size && start < queue.length;) {
+        if (!current()) throw new Error('内容或工作区已变化，请重新打开保存范围');
+        const batch = queue.slice(start, start + 6);
+        start += batch.length;
+        const dependencies = await Promise.all(batch.map(async name => {
+          try {
+            let source = buffers.get(name)?.current;
+            if (source === undefined) {
+              const result = await A.api.request('/api/file?path=' + encodeURIComponent(name));
+              if (!result.ok) throw new Error(await A.api.error(result));
+              source = await browserFiles.readXmlResponse(result);
+            }
+            return resolver.dependencies(source, name, null);
+          } catch { failed.push(name); return []; }
+        }));
+        for (const paths of dependencies) for (const name of paths) add(name);
+      }
+      if (!current()) throw new Error('内容或工作区已变化，请重新打开保存范围');
+      const candidates = [...members].flatMap(name => { const file = buffers.get(name); return file?.dirty ? [file] : []; });
+      const warning = failed.length && outstanding.size ? '部分引用无法核对，仅列出已确认的文档。请检查 ' + failed.join('、') : '';
+      return { workspace, title: resolved.title || path, warning, candidates, current };
+    }
+
     /** Check what was actually on disk while preserving edits from open buffers.
      * @param {import('./data-contracts').ManualSnapshot} snapshot @param {AbortSignal} [signal] */
     async function verifyDeliverySources(snapshot, signal) {
@@ -62,6 +130,7 @@
           }
         }));
       }
+      await verifyProject(snapshot, signal);
     }
 
     /** @param {string} [path]
@@ -178,7 +247,7 @@
     }
 
     return Object.freeze({
-      ...domain, capture, current, contextCurrent, listFilters, verifyDeliverySources,
+      ...domain, capture, current, contextCurrent, listFilters, verifyDeliverySources, verifyProject, captureSaveScope,
       /** @param {import('./data-contracts').ManualSnapshot} snapshot */
       verifyRules: snapshot => A.noteRuleStore?.verify(snapshot.noteRules),
       scopePath() {

@@ -50,6 +50,7 @@
         if (!response.ok || await root.DitaBrowserFiles.readXmlResponse(response) !== content) throw new Error('源文件已变化或无法读取，请刷新后重新加入：' + name);
         check();
       }
+      await A.manual.verifyProject?.(snapshot, signal); check();
       const hash = root.DitaBrowserFiles.sha256;
       let provenance = { commit: null, branch: snapshot.branch, dirty: null };
       try {

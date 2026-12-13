@@ -228,3 +228,47 @@ test('captured project/file records are detached and protected while service fre
   A.project.value.models.push('M300');
   assert.deepEqual(snapshot.project.models, ['M100', 'M200']); assert.equal(service.current(snapshot), false);
 });
+
+test('Map save scope ignores publication limits and pins dirty reuse targets and Map revisions', async () => {
+  const A = app(), service = createManualService(A), map = A.state.filesMap.get('main.ditamap');
+  map.dirty = true; map.current = '<map><title>Modified</title></map>';
+  const resolve = A.api.request;
+  A.api.request = async (url, options) => {
+    const response = await resolve(url);
+    assert.equal(JSON.parse(options.body).content, map.current);
+    return { ok: true, json: async () => ({ ...await response.json(), children: Array.from({ length: 140 }, (_, i) => ({ type: 'file', path: i + '.dita' })) }) };
+  };
+  A.state.filesMap.delete('shared.dita'); A.state.filesMap.delete('other.dita');
+  const scope = await service.captureSaveScope('main.ditamap');
+  assert.deepEqual(scope.candidates.map(file => file.path), ['main.ditamap']);
+  assert.equal(scope.current(), true);
+  map.current += ' '; assert.equal(scope.current(), false);
+  const B = app(), reuse = await createManualService(B).captureSaveScope('main.ditamap');
+  assert.deepEqual(reuse.candidates.map(file => file.path), ['shared.dita']);
+  B.state.filesMap.get('shared.dita').disk += ' '; assert.equal(reuse.current(), false);
+});
+
+test('closed chapters can reference dirty buffers and missing chapters produce a partial-scope warning', async () => {
+  const A = app(), topic = A.state.filesMap.get('topic.dita'), resolve = A.api.request;
+  A.state.filesMap.delete('topic.dita');
+  A.api.request = async url => url === '/api/map/resolve' ? resolve(url) : new Response(topic.current);
+  const service = createManualService(A), scope = await service.captureSaveScope('main.ditamap');
+  assert.deepEqual(scope.candidates.map(file => file.path), ['shared.dita']);
+  A.api.request = async url => url === '/api/map/resolve' ? resolve(url) : new Response('', { status: 404 });
+  assert.match((await service.captureSaveScope('main.ditamap')).warning, /topic.dita/);
+});
+
+test('delivery rechecks disk project settings, including creation and removal', async () => {
+  for (const [before, after] of [[null, 'new'], ['old', null], ['old', 'new'], ['old', 'old']]) {
+    const A = app(), service = createManualService(A);
+    A.project.expectedContent = before;
+    const snapshot = await service.capture();
+    let refreshes = 0;
+    A.project.load = async () => { refreshes++; };
+    A.api.request = async url => url === '/api/project' ? Response.json({ expectedContent: after }) :
+      new Response(A.state.filesMap.get(new URL(url, 'http://localhost').searchParams.get('path')).disk);
+    if (before === after) await service.verifyDeliverySources(snapshot);
+    else await assert.rejects(service.verifyDeliverySources(snapshot), /项目配置/);
+    assert.equal(refreshes, Number(before !== after));
+  }
+});

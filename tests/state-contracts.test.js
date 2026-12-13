@@ -47,7 +47,7 @@ test('save boundaries pin the request and reject mismatched acknowledgements wit
   const request = { path: file.path, content: file.current, expectedContent: file.disk };
   const saved = store.createSaveCoordinator(async captured => { assert.equal(Object.isFrozen(captured), true); return { path: captured.path, content: captured.content }; });
   const pending = saved(file, request); request.content = '<tampered/>'; await pending; assert.equal(file.disk, '<edited/>');
-  for (const result of [{ path: 'b.dita', content: '<wrong/>' }, { content: false }, { content: '<wrong/>', created: 'yes' }]) {
+  for (const result of [{ path: file.path, content: '<wrong/>' }, { path: 'b.dita', content: '<wrong/>' }, { content: false }, { content: '<wrong/>', created: 'yes' }]) {
     const before = store.snapshotDocument(file);
     await assert.rejects(store.createSaveCoordinator(async () => result)(file), /不匹配/); assert.deepEqual(store.snapshotDocument(file), before);
   }
