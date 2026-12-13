@@ -261,3 +261,28 @@ test('definition entries, terms and every description keep their anchors and inl
   assert.match(html, /<pre><code class="language-python">if ready:\n {4}run\(\)<\/code><\/pre>/);
   assert.doesNotMatch(core.renderMarkdownToHtml('<a id="sec-0" onclick="evil()"></a>'), /<a\b/);
 });
+
+test('empty cells retain column positions from DITA through publication and quantity evidence', async () => {
+  buildMockDom();
+  const blocks = require('../public/knowledge/knowledge-structure');
+  const { parseFragment } = require('parse5');
+  const { createSearchEngine } = require('../public/knowledge/knowledge-search');
+  const xml = '<topic id="a"><title>资源</title><body><table><tgroup cols="3">' +
+    '<thead><row><entry>类型</entry><entry>最大组数</entry><entry>波特率</entry></row></thead><tbody>' +
+    '<row><entry>UART</entry><entry/><entry>9600</entry></row>' +
+    '<row><entry/><entry><p/></entry><entry/></row>' +
+    '<row><entry morerows="1"/><entry>1</entry><entry/></row><row><entry/><entry>2</entry></row>' +
+    '</tbody></tgroup></table><simpletable><strow><stentry/><stentry>3</stentry></strow></simpletable></body></topic>';
+  const html = await core.exportMapToHtml({ map: { title: '资源', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: xml }]]) });
+  assert.match(html, /<tr><td>UART<\/td><td><\/td><td>9600<\/td><\/tr>/);
+  assert.match(html, /<tr><td><\/td><td><\/td><td><\/td><\/tr>/);
+  assert.match(html, /<td rowspan="2"><\/td>/);
+  assert.match(html, /<td><\/td><td>3<\/td>/);
+  const table = html.match(/<table>[\s\S]+?<\/table>/)[0];
+  const { units } = blocks.extract(blocks.tree(parseFragment(table)));
+  assert.equal(units[0].text, '类型：UART\n波特率：9600');
+  const records = [{ title: '资源', text: 'UART 9600', manualId: 'a', anchor: 'a', structure: blocks.seal('资源', 'UART 9600', units) }];
+  const engine = createSearchEngine();
+  assert.ok(engine.search(records, engine.build(records), '支持多少串口').every(item => !item.complete));
+});

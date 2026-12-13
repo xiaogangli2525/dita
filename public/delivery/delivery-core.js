@@ -34,6 +34,9 @@ const DITA_HTML_MAP = {
   'fn': 'sup', 'abbreviated-form': 'span'
 };
 
+// An empty cell or row carries column and rowspan information even without text.
+const TABLE_STRUCTURE = new Set(['row', 'entry', 'sthead', 'strow', 'stentry']);
+
 const DITA_INLINE_TAGS = new Set([
   'codeph', 'filepath', 'varname', 'parmname', 'msgph', 'keyword', 'term',
   'xref', 'cite', 'ph', 'b', 'i', 'u', 'sup', 'sub', 'q', 'boolean', 'state',
@@ -195,7 +198,7 @@ function ditaToHtml(node, ctx) {
   }
   const attrStr = attrs.length ? ' ' + attrs.join(' ') : '';
   const children = Array.from(node.childNodes).map(function(n) { return ditaToHtml(n, ctx); }).join('');
-  if (!DITA_INLINE_TAGS.has(tag) && !children.trim()) return '';
+  if (!TABLE_STRUCTURE.has(tag) && !DITA_INLINE_TAGS.has(tag) && !children.trim()) return '';
   return '<' + htmlTag + attrStr + '>' + children + '</' + htmlTag + '>';
 }
 

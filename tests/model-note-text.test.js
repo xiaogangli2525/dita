@@ -59,3 +59,18 @@ test('all HTTP source notes project for several models without leaking other mod
   }
   for(const [p,f]of files)assert.equal(f.current,originals.get(p));
 });
+
+test('numbered technical labels inherit scope and never silently remove common notes', () => {
+  const knownModels = ['ML307G', 'ML307B'];
+  const project = text => scope.analyze(note(text), 'ML307G', { knownModels });
+  for (const text of ['UART1：默认 115200。UART2：默认 9600。', 'IPv4：可用。IPv6：需开启。', 'HTTP2：协议。', 'SPI0：片选。']) {
+    const value = project(text);
+    assert.equal(value.inner, text);
+    assert.equal(value.scoped, 0);
+    assert.deepEqual(value.unresolved, []);
+  }
+  const value = project('ML307B：其他。UART1：隐藏。ml307g：支持。UART1：保留。');
+  assert.equal(value.inner, 'ML307G：支持。UART1：保留。');
+  assert.ok(project('ZX99：未登记型号。').unresolved.length);
+  assert.ok(project('ML307G/UART1：混合标签。').unresolved.length);
+});

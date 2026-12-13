@@ -13,9 +13,23 @@
     const match = colon.exec(text) || only.exec(text) || unsupported.exec(text);
     if (!match) return null;
     const models = match[2].split(/\s*[/、,，]\s*/);
-    // A number or an exact registered name distinguishes model identifiers
-    // from headings such as "HTTP: ..." and "Note: ...".
-    if (!models.every(model => /\d/.test(model) || knownModels.has(model))) return null;
+    // Project/table identifiers win. Older manuals also use unlisted M-series
+    // variants and hyphenated siblings of a registered family (e.g. BX-70).
+    const names = [...knownModels];
+    const technical = /^(?:(?:uart|usart|gpio|spi|i2c|iic|pwm|adc|dac|usb|sim|com|can|dma|pdp|tcp|udp|https?|tls|ssl|mqtt|log|pin|port|rs|ipv)\d+|i2c)$/i;
+    const kinds = models.map((label, index) => {
+      if (knownModels.has(label)) return 'model';
+      const matches = names.filter(name => name.toLowerCase() === label.toLowerCase());
+      if (matches.length === 1) { models[index] = matches[0]; return 'model'; }
+      if (matches.length > 1) return 'unknown';
+      if (technical.test(label)) return 'text';
+      if (/^M(?:[LRN])?\d{3,5}[A-Z0-9]*(?:-[A-Z0-9]+)*$/i.test(label)) return 'model';
+      const family = /^[A-Z]+-(?=\d)/i.exec(label)?.[0];
+      if (family && names.some(name => name.startsWith(family))) return 'model';
+      return /\d/.test(label) ? 'unknown' : 'text';
+    });
+    if (kinds.every(kind => kind === 'text')) return null;
+    if (kinds.some(kind => kind !== 'model')) return { ambiguous: true };
     return { models, start: match[1].length, end: match[1].length + match[2].length };
   }
 
@@ -78,6 +92,7 @@
         if (!buffer) return;
         const fragment = buffer; buffer = '';
         const text = notes.textOf(fragment), head = prefix(text, known);
+        if (head?.ambiguous) { unresolved.push(text.trim()); output += fragment; return; }
         if(profile&&!head&&/^\s*[：:]/.test(text))unresolved.push('条件过滤后缺少型号标签：'+text.trim());
         if (head) { active = head.models; head.models.forEach(name => known.add(name)); scoped++; }
         if (model && active && !active.includes(model)) { if(text.trim()||/<image\b/.test(fragment))excluded++; return; }
