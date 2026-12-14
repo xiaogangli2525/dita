@@ -355,3 +355,22 @@
 .inspector .diff-actions button.review-accept:not(:disabled) { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
 .inspector .diff-actions button.review-accept:not(:disabled):hover { background:var(--accent-hover); }
 .inspector .diff-actions button.review-reject { color:var(--danger); border-color:var(--danger-border); }
+
+/* Single stroke weight and equal hit areas for the authoring tools. */
+.authoring-actions button {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:31px; min-height:31px; gap:5px; padding:5px;
+}
+.authoring-actions svg {
+  width:17px; height:17px; stroke:currentColor; fill:none;
+  stroke-width:1.9; stroke-linejoin:round; stroke-linecap:round; pointer-events:none;
+}
+#authorBoldButton svg { stroke-width:2.8; }
+.authoring-actions :is(button,select):focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
+.authoring-actions #authorFindButton { padding-inline:8px; }
+.authoring-actions .note-create-action { padding:5px 10px; }
+@container document (max-width:660px) {
+  #authorFindButton span { display:none; }
+  .authoring-actions { gap:2px; }
+  .authoring-toolbar { padding-inline:8px; }
+}
