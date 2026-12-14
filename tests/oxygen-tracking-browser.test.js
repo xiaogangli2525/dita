@@ -14,6 +14,8 @@ test('Oxygen tracking persists real code edits and supports review, history and 
   const map = '<map><title>功能手册</title><topicref href="a.dita"/><topicref href="b.dita"/></map>';
   await fs.writeFile(path.join(repo, 'a.dita'), iconv.encode(original, 'gbk')); await fs.writeFile(path.join(repo, 'b.dita'), other); await fs.writeFile(path.join(repo, 'main.ditamap'), map);
   await fs.writeFile(path.join(repo, 'typing.dita'), prose);
+  const gbk = '<?xml version="1.0" encoding="GBK"?>\r\n<topic id="ime"><title>中文组字</title><body><p id="ime-p">串口旧说明。</p></body></topic>\r\n';
+  await fs.writeFile(path.join(repo, 'ime.dita'), iconv.encode(gbk, 'gbk'));
   const native = await fs.readFile(path.join(__dirname, 'fixtures/oxygen-webauthor-28.1-native.dita'), 'utf8');
   await fs.writeFile(path.join(repo, 'native.dita'), native);
   const insert = '<?oxy_insert_start author="Writer"?>', insertEnd = '<?oxy_insert_end?>';
@@ -200,7 +202,8 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     await select('#code-main', retry, retry + 'RETRY=3'.length);
     await page.keyboard.insertText('RETRY=5');
     const changed = await current('native.dita');
-    assert.ok(tracking.resolve(changed, true).includes('TIMEOUT=90\n    RETRY=5'));
+    const eol = native.includes('\r\n') ? '\r\n' : '\n';
+    assert.ok(tracking.resolve(changed, true).includes('TIMEOUT=90' + eol + '    RETRY=5'));
     assert.deepEqual(collectOxyTrackedChanges(changed).filter(change => change.author === 'Anonymous')
       .map(change => changed.slice(change.index, change.index + change.matchLength)), originals);
     assert.ok(collectOxyTrackedChanges(changed).some(change => change.author === '研发 & QA'));
@@ -248,6 +251,32 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await open('overlap.dita');
     assert.equal(await current('overlap.dita'), expected);
     assert.deepEqual(collectOxyTrackedChanges(expected), []);
+  });
+  await t.test('GBK tracked IME replacement survives save and reload with exact rejection baseline', async () => {
+    await open('ime.dita'); await configure(true);
+    await select('#ime-p', 2, 5);
+    const initial = await current('ime.dita'), cdp = await page.context().newCDPSession(page);
+    try {
+      for (const text of ['x', 'xin', 'xinshuo', 'xinshuoming']) {
+        await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+        assert.equal(await current('ime.dita'), initial);
+      }
+      await cdp.send('Input.insertText', { text: '新说明' });
+      await page.waitForFunction(() => window.DitaOxygenTracking.resolve(window.DitaApp.state.filesMap.get('ime.dita').current, true).includes('串口新说明。'));
+    } finally { await cdp.detach(); }
+    const revision = await current('ime.dita');
+    assert.doesNotMatch(revision, /xin|shuo|ming/);
+    assert.equal(tracking.resolve(revision, false), tracking.setEnabled(gbk, true));
+    assert.equal(tracking.resolve(revision, true), tracking.setEnabled(gbk.replace('旧说明', '新说明'), true));
+    await page.keyboard.press('Control+z'); assert.equal(await current('ime.dita'), initial);
+    await page.keyboard.press('Control+y'); assert.equal(await current('ime.dita'), revision);
+    await page.click('#saveButton'); await page.waitForFunction(() => !window.DitaApp.state.filesMap.get('ime.dita').dirty);
+    assert.deepEqual(await fs.readFile(path.join(repo, 'ime.dita')), iconv.encode(revision, 'gbk'));
+    await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await open('ime.dita');
+    assert.equal(await current('ime.dita'), revision);
+    await page.click('#reviewButton'); await page.selectOption('#reviewScope', 'oxygen');
+    await page.click('#rejectAllButton');
+    assert.equal(await current('ime.dita'), tracking.setEnabled(gbk, true));
   });
   assert.deepEqual(errors, []);
 });
