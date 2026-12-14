@@ -43,6 +43,10 @@ test('portable repository identity follows Git history or a normalized remote an
   const copy = path.join(base, 'renamed-copy');
   command(base, 'clone', '--quiet', root, copy);
   const id = async repositoryRoot => (await access.open({ repositoryRoot })).repositoryId();
+  const shallow = path.join(base, 'shallow');
+  command(base, 'clone', '--quiet', '--no-local', '--depth=1', root, shallow);
+  command(shallow, 'remote', 'remove', 'origin');
+  assert.equal(await id(shallow), null, 'a shallow boundary cannot identify a repository without a remote');
   const original = await id(root);
   assert.match(original, /^[a-f0-9]{64}$/);
   assert.equal(await id(copy), original);
