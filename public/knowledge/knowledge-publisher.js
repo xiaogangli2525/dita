@@ -1,10 +1,23 @@
+// @ts-check
 'use strict';
 (function (root) {
   const cancelled = () => Object.assign(Error('已取消发布'), { name: 'AbortError' });
   // One worker owns a sealed publication. Large HTML/index/vector objects stay
   // there; the UI receives progress, preview HTML on demand, or a final Blob.
+  /** @param {{createWorker?:()=>Worker}} [config] */
   function createPublisher({ createWorker = () => new root.Worker('/knowledge/knowledge-publish-worker.js') } = {}) {
-    let worker = null, pending = null, sequence = 0;
+    /**
+     * @typedef {import('./knowledge-contracts').PublishJobs} Jobs
+     * @typedef {import('./knowledge-contracts').PublishOptions} Options
+     */
+    /** @type {Worker | null} */
+    let worker = null;
+    /** @type {{id:number, cleanup:()=>void, reject:(reason:unknown)=>void,
+     * resolve:(value:Jobs[keyof Jobs]['result'] & {metrics:import('./knowledge-contracts').PublishMetric[]})=>void,
+     * onProgress:NonNullable<Options['onProgress']>} | null} */
+    let pending = null;
+    let sequence = 0;
+    /** @param {unknown} [reason] */
     function dispose(reason = cancelled()) {
       const old = worker, task = pending; worker = null; pending = null;
       task?.cleanup(); task?.reject(reason);
@@ -34,6 +47,9 @@
       next.onmessageerror = () => { if (worker === next) dispose(Error('后台发布数据传输失败，请重新导出')); };
       return next;
     }
+    /** @template {keyof Jobs} K
+     * @param {K} action @param {Jobs[K]['payload']} payload @param {Options} [options]
+     * @returns {Promise<Jobs[K]['result'] & { metrics:import('./knowledge-contracts').PublishMetric[] }>} */
     function run(action, payload, { signal, onProgress = () => {} } = {}) {
       if (signal?.aborted) return Promise.reject(cancelled());
       if (pending) return Promise.reject(Error('发布任务正在运行'));
@@ -42,14 +58,19 @@
         try { target = ensureWorker(); } catch (cause) { reject(cause); return; }
         const id = ++sequence, cancel = () => dispose();
         const cleanup = () => signal?.removeEventListener('abort', cancel);
-        pending = { id, resolve, reject, onProgress, cleanup };
+        pending = { id, resolve: value => resolve(/** @type {Jobs[K]['result'] & {metrics:import('./knowledge-contracts').PublishMetric[]}} */ (value)), reject, onProgress, cleanup };
         signal?.addEventListener('abort', cancel, { once: true });
         try { target.postMessage({ id, action, payload }); }
         catch (cause) { dispose(cause); }
       });
     }
-    return { prepare: (request, options) => run('prepare', request, options), preview: options => run('preview', null, options),
-      download: (request, options) => run('download', request, options), dispose };
+    /** @param {Jobs['prepare']['payload']} request @param {Options} [options] */
+    const prepare = (request, options) => run('prepare', request, options);
+    /** @param {Options} [options] */
+    const preview = options => run('preview', null, options);
+    /** @param {Jobs['download']['payload']} request @param {Options} [options] */
+    const download = (request, options) => run('download', request, options);
+    return { prepare, preview, download, dispose };
   }
   const api = { createPublisher };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgePublisher = api;

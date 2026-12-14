@@ -51,3 +51,23 @@ builder.publish({ model: 'ML307G', manuals: [manual] }, { archiveOverhead: 1000,
 builder.publish({ model: 'ML307G', manuals: [manual] }, { onManual: () => {} });
 // @ts-expect-error Clients cannot inject their own prepared chunks into publication.
 builder.publish({ model: 'ML307G', manuals: [manual] }, { archiveOverhead: 1000, onManual: () => {}, chunks: [] });
+
+import { createPublisher } from '../public/knowledge/knowledge-publisher';
+import { publish as publishIndex } from '../public/knowledge/knowledge-index';
+import { createBatchCapture } from '../public/knowledge/knowledge-batch';
+import type { PublishMessage, VectorOptions } from '../public/knowledge/knowledge-contracts';
+declare const options: VectorOptions;
+declare const batch: ReturnType<typeof createBatchCapture>;
+const publisher = createPublisher();
+publisher.prepare({ title: 'HTTP', model: 'ML307G', sdkVersion: 'v1', manuals: [manual] });
+publisher.download({ semantic: true, token: 'workspace', compact: true });
+// @ts-expect-error Semantic inference requires the pinned workspace identity.
+publisher.download({ semantic: true });
+// @ts-expect-error Preview must use the already sealed publication.
+const mismatchedJob: PublishMessage = { id: 1, action: 'preview', payload: { semantic: true } };
+// @ts-expect-error An archive must reserve its non-vector bytes first.
+publishIndex(options);
+// @ts-expect-error Batch capture needs the saved source recipe and its filter settings.
+batch.collect(manual, 'ML307G');
+// @ts-expect-error Clients cannot replace the sealed preview with archive bytes.
+publisher.preview().then(value => value.zip);

@@ -1,14 +1,30 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /**
+   * @typedef {import('./knowledge-contracts').VectorOptions} Options
+   * @typedef {import('./knowledge-contracts').SemanticEstimate} Estimate
+   * @typedef {import('./knowledge-contracts').VectorStats} Stats
+   * @typedef {import('./knowledge-contracts').VectorProgress & import('./knowledge-contracts').PublishProgress} Progress
+   * @typedef {import('./knowledge-semantic').SemanticIndex} Index
+   */
   const data = typeof module !== 'undefined' ? require('./knowledge-semantic') : root.DitaKnowledgeSemantic;
+  /** @param {AbortSignal|undefined} signal @param {()=>boolean} current */
   function active(signal, current) { if (signal?.aborted || !current()) throw Object.assign(Error('已取消向量生成'), { name: 'AbortError' }); }
+  /** @param {Options['manuals'][number]} manual */
   const inputManual = manual => ({ id: manual.id, title: manual.title, entries: manual.entries });
+  /** @param {Options['api']} api @param {string} endpoint @param {object} body
+   * @param {{signal?: AbortSignal, current:()=>boolean, onProgress:(info:Progress)=>void,
+   *   onEstimate?:(value:Estimate)=>void, onManual?:(value:{manualId:string,source:string,index:Index})=>void}} callbacks */
   async function stream(api, endpoint, body, { signal, current, onProgress, onEstimate, onManual }) {
     active(signal, current);
     const response = await api.request(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
     if (!response.ok) throw Error(await api.error(response));
     if (!response.body) throw Error('向量生成响应不完整，请重试');
-    const reader = response.body.getReader(), decoder = new TextDecoder(); let pending = '', received = 0, result;
+    const reader = response.body.getReader(), decoder = new TextDecoder(); let pending = '', received = 0;
+    /** @type {(Partial<Estimate> & {warnings?:string[], stats?:Stats, source?:string, index?:Index}) | undefined} */
+    let result;
+    /** @param {string} line */
     function consume(line) {
       active(signal, current); let value;
       try { value = JSON.parse(line); } catch (cause) { throw Error('向量生成响应格式无效，请重试', { cause }); }
@@ -36,11 +52,15 @@
       reader.releaseLock();
     }
   }
+  /** @param {Options} options */
   async function estimate({ api, manuals, model, force = false, signal, current = () => true, onProgress = () => {} }) {
     return stream(api, '/api/knowledge/estimate', { manuals: manuals.map(inputManual), model, force, profile: data.PROFILE.id }, { signal, current, onProgress });
   }
+  /** @param {Options} options */
   async function generate({ api, manuals, model, force = false, signal, current = () => true, onProgress = () => {} }) {
-    const indexes = [], groups = [], warnings = [];
+    /** @type {Index[]} */
+    const indexes = [];
+    const groups = [], warnings = [];
     const stats = { reusedManuals: 0, rebuiltManuals: 0, totalManuals: manuals.length, totalChunks: 0 };
     for (const [position, manual] of manuals.entries()) {
       active(signal, current); onProgress({ ...stats, position: position + 1, manual: manual.title });
@@ -48,7 +68,7 @@
       const result = await stream(api, '/api/knowledge/semantic', { manual: inputManual(manual), model, force, profile: data.PROFILE.id }, {
         signal, current, onProgress: value => onProgress({ ...stats, position: position + 1, manual: manual.title, done: value.done, total: value.total })
       });
-      if (!['cache', 'generated', 'embedded'].includes(result.source) || !Array.isArray(result.warnings) || result.warnings.some(item => typeof item !== 'string') ||
+      if (!result.source || !['cache', 'generated', 'embedded'].includes(result.source) || !Array.isArray(result.warnings) || result.warnings.some(item => typeof item !== 'string') ||
           result.index?.schema !== 1 || result.index.profile?.id !== data.PROFILE.id) throw Error('向量生成响应不兼容，请刷新工作台后重试');
       data.validate(records, result.index);
       active(signal, current); groups.push(records); indexes.push(result.index); warnings.push(...result.warnings);
@@ -58,6 +78,7 @@
     }
     active(signal, current); return { index: data.combineIndexes(groups, indexes), stats, warnings: [...new Set(warnings)] };
   }
+  /** @param {import('./knowledge-contracts').PublishIndexOptions} options */
   async function publish({ api, manuals, model, archiveOverhead, compact = false, force = false, signal, current = () => true, onProgress = () => {}, onEstimate = () => {} }) {
     const stats = { reusedManuals: 0, rebuiltManuals: 0, totalManuals: manuals.length, totalChunks: 0 };
     let next = 0;
@@ -84,7 +105,7 @@
         next++;
       }
     });
-    if (!assembly || next !== manuals.length || Object.keys(stats).some(key => stats[key] !== result.stats?.[key]) || !Array.isArray(result.warnings) || result.warnings.some(value => typeof value !== 'string')) throw Error('向量生成中断或结果不完整，请重新导出');
+    if (!assembly || next !== manuals.length || Object.entries(stats).some(([key, count]) => count !== result.stats?.[/** @type {keyof Stats} */ (key)]) || !Array.isArray(result.warnings) || result.warnings.some(value => typeof value !== 'string')) throw Error('向量生成中断或结果不完整，请重新导出');
     active(signal, current);
     return { index: assembly.finish(), stats, warnings: result.warnings };
   }

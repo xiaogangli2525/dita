@@ -100,6 +100,25 @@ test('Worker rejects oversized preflight in the publication stream and allows a 
   const plain = await value.download({ semantic: false }); assert.ok(plain.zip.size > 0);
 });
 
+test('a transport abort without user cancellation settles the job and permits retry', { timeout: 5000 }, async t => {
+  const { value } = publisher(t, { streamAborted: true });
+  await value.prepare(request());
+  await assert.rejects(value.download({ semantic: true, token: 'test-token' }), /连接意外中断/);
+  const plain = await value.download({ semantic: false });
+  assert.ok(plain.zip.size > 0);
+});
+
+test('a missing chapter in the prepared snapshot identifies the source and stops before rendering', async () => {
+  const { createCapture } = require('../public/knowledge/knowledge-capture');
+  const capture = createCapture({
+    api: { token: 'current' },
+    manual: { capture: async () => ({}), current: () => true, saveCandidates: () => [],
+      prepare: () => ({ entries: [{ path: 'topics/missing.dita' }], files: new Map() }) },
+    ditaCore: { exportMapToHtml: () => assert.fail('incomplete sources must never reach the renderer') }
+  });
+  await assert.rejects(capture.collect('book.ditamap', { model: 'ML307G' }), /缺少来源文件.*topics\/missing\.dita/);
+});
+
 test('production Worker streams semantic results over HTTP with the pinned workspace token', async t => {
   const input = request();
   input.manuals[0].entries = Array.from({ length: 24 }, (_, i) => ({ anchor: 'a' + i, title: 'HTTP ' + i, text: 'HTTP 超时参数 ' + i }));

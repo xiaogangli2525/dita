@@ -1,8 +1,13 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @param {Pick<import('./knowledge-contracts').CapturePorts,'api'|'ditaCore'> & {
+   * state:Pick<import('../data-contracts').WorkspaceState,'root'|'filesMap'>}} A */
   function createBatchCapture(A) {
+    /** @param {import('./knowledge-contracts').KnowledgeRecipe} recipe @param {string} model @param {AbortSignal} [signal] */
     async function collect(recipe, model, signal) {
       const workspace = A.api.token;
+      /** @param {'capture'|'verify'} endpoint @param {object} body */
       async function post(endpoint, body) {
         if (signal?.aborted) throw Error('已取消核对');
         const response = await A.api.request('/api/knowledge/' + endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
@@ -12,6 +17,7 @@
         }
         if (!response.ok) throw Error(await A.api.error(response)); return response.json();
       }
+      /** @type {import('./knowledge-contracts').KnowledgeBundle} */
       const bundle = await post('capture', { ...recipe, model });
       const { snapshot, texts, assets } = root.DitaKnowledgeSourceData.hydrate(bundle);
       function current() {
@@ -21,15 +27,17 @@
         return true;
       }
       if (!current()) throw Error('此手册有未保存或变化的编辑内容，请先保存后重新核对');
+      /** @type {import('./knowledge-contracts').CapturePorts} */
       const isolated = {
         ditaCore: A.ditaCore, manual: { ...root.DitaManualDomain, capture: async () => snapshot, current,
           verifyRules: async () => { if (!current()) throw Error('编辑内容已变化，请重新核对'); } },
         api: { token: snapshot.workspace, error: A.api.error, async request(url) {
-          const parsed = new URL(url, 'http://snapshot.invalid'), path = parsed.searchParams.get('path');
+          const parsed = new URL(url, 'http://snapshot.invalid'), path = parsed.searchParams.get('path') || '';
           if (parsed.pathname === '/api/provenance') return Response.json(bundle.provenance);
           if (parsed.pathname === '/api/file' && texts.has(path)) return new Response(texts.get(path));
-          if (parsed.pathname === '/api/asset' && assets.has(path)) {
-            const bytes = Uint8Array.from(atob(assets.get(path)), char => char.charCodeAt(0));
+          const asset = assets.get(path);
+          if (parsed.pathname === '/api/asset' && asset !== undefined) {
+            const bytes = Uint8Array.from(atob(asset), char => char.charCodeAt(0));
             return new Response(bytes, { headers: { 'content-type': /\.svg$/i.test(path) ? 'image/svg+xml' : 'image/' + path.split('.').pop() } });
           }
           return Response.json({ error: '发布快照未包含文件：' + path }, { status: 404 });
@@ -47,5 +55,6 @@
     }
     return { collect };
   }
-  root.DitaKnowledgeBatch = { createBatchCapture };
-})(window);
+  const api = { createBatchCapture };
+  if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeBatch = api;
+})(typeof window === 'undefined' ? globalThis : window);
