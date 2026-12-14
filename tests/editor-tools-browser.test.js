@@ -22,6 +22,19 @@ test('Author selection formatting, body search and block insertion', async t => 
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }); page.setDefaultTimeout(8000);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('http://127.0.0.1:' + port); await page.waitForFunction(() => window.DitaApp?.state.root);
+  await t.test('invalid row and column commands leave XML intact and CDATA survives serialization', async () => {
+    const sample = '<table><tgroup cols="1"><tbody><row><entry><![CDATA[TCP < & >]]></entry></row></tbody></tgroup></table>';
+    const result = await page.evaluate(source => {
+      const table = new DOMParser().parseFromString(source, 'application/xml').documentElement;
+      const errors = [];
+      for (const action of ['row-unknown', 'col-unknown']) {
+        try { window.DitaTableCore.apply(table, table.querySelector('entry'), action); }
+        catch (error) { errors.push(error.message); }
+      }
+      return { errors, source: window.DitaXmlDom.serializeXmlNode(table) };
+    }, sample);
+    assert.deepEqual(result, { errors: ['未知表格操作', '未知表格操作'], source: sample });
+  });
   const content = (file = 'a.dita') => page.evaluate(file => window.DitaApp.state.filesMap.get(file).current, file);
   const open = async file => { await page.click('[data-view=search]'); await page.fill('#workspaceSearchInput', file); await page.locator('.workspace-result').filter({ hasText: file }).click(); await page.waitForFunction(file => window.DitaApp.state.activePath === file, file); };
   const select = async (selector, needle, collapsed = false) => {

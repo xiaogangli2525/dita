@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // SDK domain vocabulary is kept outside the retrieval algorithm.
 (function (root) {
