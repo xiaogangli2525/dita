@@ -48,3 +48,20 @@ test('CDATA, comments, duplicate text and unrelated metadata retain exact conten
   const next = updateFootnote(xml, note, { content: note.inner, products: 'M100' });
   assert.equal(next, xml.replace('<fn id="one">', '<fn id="one" product="M100">'));
 });
+
+test('model updates match complete attributes and preserve literal replacement characters', () => {
+  const xml = '<p><fn otherprops="set product=\'ML307G\'" product="ML307G">注脚</fn></p>';
+  const [note] = listFootnotes(xml);
+  for (const products of ['ML307B', 'M$$A', 'M$&A', '']) {
+    const result = updateFootnote(xml, note, { content: note.text, products });
+    assert.equal(result, xml.replace(' product="ML307G"', () => products ? ' product="' + products.replace('&', '&amp;') + '"' : ''));
+    assert.equal(listFootnotes(result)[0].product, products);
+  }
+});
+test('editing text keeps original attribute spelling and insertion removes only the real temporary id', () => {
+  const xml = '<p><fn outputclass="copy id=\'other\'" id="temp" product = \'M1  M2\'>old</fn></p>';
+  const options = { content: 'new', products: 'M1 M2' };
+  assert.equal(updateFootnote(xml, listFootnotes(xml)[0], options), xml.replace('old', 'new'));
+  const { completeInsertion } = require('../public/footnotes-core');
+  assert.equal(completeInsertion(xml, 'temp', options).content, xml.replace('old', 'new').replace(' id="temp"', ''));
+});

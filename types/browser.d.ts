@@ -1,5 +1,8 @@
 export {};
 declare global {
+  var DitaNoteReuseCore: typeof import('../public/note-reuse-core');
+  var DitaFootnotesCore: typeof import('../public/footnotes-core');
+  var DitaReferencePaths: typeof import('../public/reference-paths');
   var DitaAiScanQueue: typeof import('../public/ai/ai-scan-queue');
   var DitaKnowledgeBatch: typeof import('../public/knowledge/knowledge-batch');
   var DitaKnowledgeCapture: typeof import('../public/knowledge/knowledge-capture');

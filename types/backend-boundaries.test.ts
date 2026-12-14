@@ -10,3 +10,15 @@ const access: 'none' | 'read' | 'write' = workspaceAccess('POST', '/api/remotes/
 writeXmlFile('manual.dita', '<topic/>', { expectedContent: 0 });
 // @ts-expect-error A remote listing must carry its default branch as well as the branch names.
 remoteBranches({ listBranches: async () => ['main'] }, 'https://example.invalid/manual', () => {});
+
+import { parseXml, childElement } from '../lib/xml-tree';
+import { createMapReader } from '../lib/map-reader';
+import { listFootnotes, updateFootnote } from '../public/footnotes-core';
+const map = parseXml('<map><topicref/></map>');
+const first = childElement(map.root, 'topicref');
+if (first) createMapReader().children(first, 'manual.ditamap');
+// @ts-expect-error Text nodes cannot be traversed as Map elements.
+createMapReader().children({ type: 'text', value: 'chapter' }, 'manual.ditamap');
+const sample = '<p><fn>note</fn></p>';
+// @ts-expect-error Updating an inline note requires text, not just a model.
+updateFootnote(sample, listFootnotes(sample)[0], { products: 'M1' });
