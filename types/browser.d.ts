@@ -1,5 +1,6 @@
 export {};
 declare global {
+  var DitaAiScanQueue: typeof import('../public/ai/ai-scan-queue');
   var DitaKnowledgeBatch: typeof import('../public/knowledge/knowledge-batch');
   var DitaKnowledgeCapture: typeof import('../public/knowledge/knowledge-capture');
   var DitaKnowledgePlansUI: typeof import('../public/knowledge/knowledge-plans-ui');

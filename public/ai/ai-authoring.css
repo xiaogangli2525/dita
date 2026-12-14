@@ -131,3 +131,15 @@
 .ai-docked .ai-proposal-heading { flex-wrap:wrap; }
 .ai-docked .ai-turn { min-width:0; }
 .ai-docked .ai-change-location { font-size:12px!important; }
+
+.ai-change-location button[data-apply-one] { margin-inline-start:0; color:var(--accent); border:1px solid var(--border); }
+.ai-change:has(input:checked) { border-color:color-mix(in srgb,var(--accent) 52%,var(--border)); }
+.ai-change:has(input:checked) .ai-change-location { background:var(--accent-soft); }
+.ai-scan-toolbar { max-height:42%; overflow:auto; overscroll-behavior:contain; }
+.ai-scan-filters:not([hidden]) { display:flex; gap:6px; flex:none; padding:8px 12px; border-bottom:1px solid var(--border); }
+.ai-scan-filters :is(input,select) { padding:6px 8px; color:var(--text); border:1px solid var(--border); border-radius:6px; background:var(--panel); font-size:12px; }
+.ai-scan-filters input { min-width:0; flex:1; }
+.ai-scan-filters :focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
+.ai-scan-card:focus-within { border-color:var(--accent); }
+.ai-scan-results .ai-scan-card { padding:11px 12px; }
+.ai-scan-results .ai-scan-card h4 { line-height:1.45; font-size:14px; }

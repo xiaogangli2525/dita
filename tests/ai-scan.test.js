@@ -245,3 +245,20 @@ test('scan evidence selects the matching line in each long example, including af
   const last = shifted.get(records.at(-1).input.id);
   assert.equal(core.line(next, core.quoteRange(last, 'int x237').start), 240);
 });
+
+test('review continues across pages, filtered-out receipts and the end of a scan without jumping to stale evidence', () => {
+  const { select } = require('../public/ai/ai-scan-queue');
+  const rows = Array.from({ length: 64 }, (_, i) => ({
+    key: 'item-' + i, state: i === 0 || i === 55 ? 'pending' : i === 29 ? 'applied' : 'stale', path: 'TCP.dita'
+  }));
+  const options = { query: '  tcp.DITA ', state: 'all', text: item => item.path, shown: 30, after: 'item-29' };
+  const first = select(rows, options);
+  assert.equal(first.items[first.next].key, 'item-55');
+  assert.equal(first.total, 64);
+  const pending = select(rows, { ...options, state: 'pending' });
+  assert.equal(pending.total, 2);
+  assert.equal(pending.items[pending.next].key, 'item-55');
+  assert.equal(select(rows, { ...options, after: 'item-63' }).next, 0);
+  assert.equal(select(rows, { ...options, query: 'HTTP' }).next, -1);
+  assert.equal(select(rows, { ...options, state: 'stale' }).next, -1);
+});
