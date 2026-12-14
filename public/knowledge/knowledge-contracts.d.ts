@@ -113,3 +113,11 @@ export interface CapturePorts {
       publicationData:CapturePublication; loadImageBytes:(path:string)=>Promise<string> }):Promise<string>;
   };
 }
+
+export interface RankOptions { manualId?:string; module?:string; mode?:string; limit?:number; semanticOnly?:boolean }
+export interface SearchHit {
+  position:number; score:number; matchedTerms:readonly string[]; reason:string; referenceOnly?:boolean;
+  semanticScore?:number; complete?:boolean; excerpt?:string; focus?:string;
+  chunk?: {unitId?:string; sourceAnchor?:string; sourcePath?:string; start?:number; end?:number;
+    kind?:string; section?:readonly string[]; noteIds?:readonly string[]};
+}

@@ -71,3 +71,12 @@ publishIndex(options);
 batch.collect(manual, 'ML307G');
 // @ts-expect-error Clients cannot replace the sealed preview with archive bytes.
 publisher.preview().then(value => value.zip);
+
+import { createEncoder } from '../lib/semantic-encoder';
+import { rank } from '../public/knowledge/knowledge-ranking';
+const encoder = createEncoder();
+const embeddings: Promise<number[][]> = encoder.encode(['支持多少串口'], true);
+// @ts-expect-error Query input must be a list of texts.
+encoder.encode('UART');
+// @ts-expect-error A lexical hit has to identify the original record and carry its match terms.
+rank([], [], () => 0, 'UART', [{ score: 10, reason: 'match' }]);

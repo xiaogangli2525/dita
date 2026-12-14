@@ -15,7 +15,8 @@
     "types": [
       "node"
     ],
-    "skipLibCheck": false
+    "skipLibCheck": false,
+    "resolveJsonModule": true
   },
   "files": [
     "types/browser.d.ts",
@@ -62,7 +63,11 @@
     "lib/knowledge-module-reader.js",
     "lib/document-files.js",
     "lib/ai-settings.js",
-    "lib/ai-routes.js"
+    "lib/ai-routes.js",
+    "lib/semantic-encoder.js",
+    "lib/knowledge-semantic.js",
+    "lib/knowledge-vector-cache.js",
+    "lib/knowledge-reader-server.js"
   ],
   "include": [
     "public/ai/**/*.js",

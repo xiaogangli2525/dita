@@ -403,6 +403,11 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     const { startReader } = require('../lib/knowledge-reader-server');
     const reader = await startReader(extracted), localPage = await browser.newPage();
     try {
+      for (const invalid of [null, { query: ' ' }, { query: 'HTTP', mode: [] }, { query: 'HTTP', manualId: 'missing' }]) {
+        const rejected = await fetch(reader.url + '/search', { method: 'POST',
+          headers: { origin: reader.url, 'content-type': 'application/json' }, body: JSON.stringify(invalid) });
+        assert.equal(rejected.status, 400);
+      }
       const remote = await fetch(reader.url + '/search', { method: 'POST', headers: { origin: 'https://example.invalid', 'content-type': 'application/json' }, body: JSON.stringify({ query: 'HTTP' }) });
       assert.equal(remote.status, 403);
       assert.doesNotMatch(strFromU8(compactArchive['docs/index.html']), /id="kbLocalSemantic"/);
