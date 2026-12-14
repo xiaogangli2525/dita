@@ -39,7 +39,21 @@
     "public/manual-core.js",
     "public/document-presentation.js",
     "public/manual-service.js",
-    "types/knowledge-boundaries.test.ts"
+    "types/knowledge-boundaries.test.ts",
+    "lib/abort.js",
+    "lib/ai-writing-policy.js",
+    "lib/http-utils.js",
+    "lib/pdf-fonts.js",
+    "lib/knowledge-repository-id.js",
+    "lib/git-commit-guard.js",
+    "lib/workspace-lock.js",
+    "public/contracts.js",
+    "public/appearance/theme-init.js",
+    "public/browser-files.js",
+    "public/xml-dom.js",
+    "lib/template-routes.js",
+    "lib/template-store.js",
+    "lib/ai-config-store.js"
   ],
   "include": [
     "public/ai/**/*.js",

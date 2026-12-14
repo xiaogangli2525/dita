@@ -1,5 +1,7 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @param {Document} document */
   function createDom(document) {
     const dom = {
       rootPath: document.querySelector('#rootPath'),

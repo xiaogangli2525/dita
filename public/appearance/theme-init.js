@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // Run before styles/first paint so a saved dark preference never flashes white.
 window.DitaTheme = window.DitaThemePreference.createPreference({

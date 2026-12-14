@@ -1,5 +1,10 @@
 export {};
 declare global {
+  var DitaAssetCore: typeof import('../public/asset-core');
+  var DitaDocumentTemplates: typeof import('../public/document-templates');
+  var DitaTableCore: typeof import('../public/table-core');
+  var DitaMapContext: typeof import('../public/map-context');
+  var DitaAppDom: typeof import('../public/app-dom');
   var fflate: Pick<typeof import('fflate'), 'deflateSync'>;
   var DitaKnowledgeSourceData: typeof import('../public/knowledge/knowledge-source-data');
   var DitaKnowledgeRetrieval: typeof import('../public/knowledge/knowledge-retrieval');
@@ -47,6 +52,7 @@ declare global {
   var DitaManualCore: typeof import('../public/manual-core');
   var DitaProfiling: typeof import('../public/profiling-core');
   var DitaConditionGroups: typeof import('../public/condition-groups');
+  var DitaTheme: ReturnType<typeof DitaThemePreference.createPreference>;
   var DitaThemePreference: typeof import('../public/appearance/theme-preference');
   var sax: typeof import('../public/vendor/sax');
   var DitaFeatureLoader: typeof import('../public/feature-loader');
@@ -72,6 +78,7 @@ declare global {
   interface Text { ditaSourceTextPath?: string; }
   interface ProcessingInstruction { oxyReviewIndex?: number; }
   interface Window {
+    DitaDocumentLabel: { documentLabel(file: import('../public/contracts').DocumentState): string };
     DitaInputHistory: typeof import('../public/editor/input-history');
     DitaGitCommit: { createController(ports: import('../public/data-contracts').GitCommitPorts, views: import('../public/data-contracts').GitCommitViews): object };
     DitaDocumentStore: typeof DitaDocumentStore; DitaSnapshotData: typeof DitaSnapshotData;

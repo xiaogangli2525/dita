@@ -1,35 +1,47 @@
+// @ts-check
 'use strict';
 (function (root) {
   const xmlSource = typeof module !== 'undefined' ? require('./xml-source') : root.DitaXmlSource;
 
+  /** @param {string} text */
   function stripDocType(text) {
     return text.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/i, '');
   }
 
   // Return both representations from one validation pass. Source edits use the
   // validated ranges while rendering uses the DOM; neither re-lexes the XML.
+  /** @param {string} text */
   function parseSource(text, Parser = globalThis.DOMParser) {
     const tree = xmlSource.inspectSource(text);
     const document = new Parser().parseFromString(stripDocType(text), 'application/xml');
     const parserError = document.querySelector('parsererror');
-    if (parserError) throw new Error(parserError.textContent.replace(/\s+/g, ' ').trim());
+    if (parserError) throw new Error((parserError.textContent || 'XML 解析失败').replace(/\s+/g, ' ').trim());
     return { document, tree };
   }
+  /** @param {string} text @param {typeof DOMParser} [Parser] */
   function parseXml(text, Parser) { return parseSource(text, Parser).document; }
 
+  /** @param {Node} node @returns {string} */
   function serializeXmlNode(node) {
-    if (node.localName === '#text') return node.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    if (node.nodeType === 3) return node.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    if (node.nodeType === 8) return `<!--${node.data}-->`;
-    if (node.nodeType === 7) return `<?${node.target} ${node.data}?>`;
+    if (node.nodeType === 3) return /** @type {Text} */ (node).data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (node.nodeType === 4) return '<![CDATA[' + /** @type {CDATASection} */ (node).data + ']]>';
+    if (node.nodeType === 8) return '<!--' + /** @type {Comment} */ (node).data + '-->';
+    if (node.nodeType === 7) {
+      const pi = /** @type {ProcessingInstruction} */ (node);
+      return '<?' + pi.target + ' ' + pi.data + '?>';
+    }
+    if (!isElement(node)) throw Error('无法序列化此 XML 节点');
     const attributes = Array.from(node.attributes || []).map(attribute => ` ${attribute.name}="${String(attribute.value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join('');
     if (!node.childNodes.length) return `<${node.localName}${attributes}/>`;
     return `<${node.localName}${attributes}>${Array.from(node.childNodes).map(serializeXmlNode).join('')}</${node.localName}>`;
   }
 
+  /** @overload @param {Element} node @param {Document} documentRef @returns {Element} */
+  /** @overload @param {Node} node @param {Document} documentRef @returns {Element | Text | null} */
+  /** @param {Node} node @param {Document} documentRef @returns {Element | Text | null} */
   function cloneDitaNode(node, documentRef) {
-    if (node.nodeType === 3) { const text = documentRef.createTextNode(node.data); text.localName = '#text'; return text; }
-    if (node.nodeType !== 1) return null;
+    if (node.nodeType === 3) return documentRef.createTextNode(/** @type {Text} */ (node).data);
+    if (!isElement(node)) return null;
     const clone = documentRef.createElement(node.localName);
     for (const attribute of Array.from(node.attributes || [])) clone.setAttribute(attribute.name, attribute.value);
     for (const child of node.childNodes) {
@@ -47,9 +59,10 @@
     return Array.from(node?.childNodes || []).filter(isElement);
   }
 
+  /** @param {Element | null | undefined} node */
   function xmlNodePath(node) {
     const indexes = [];
-    while (node?.parentNode?.nodeType === 1) {
+    while (node?.parentNode && isElement(node.parentNode)) {
       indexes.unshift(elementChildren(node.parentNode).indexOf(node));
       node = node.parentNode;
     }

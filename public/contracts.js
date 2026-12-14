@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // UI contracts; checked data contracts have one source in data-contracts.d.ts. This file is
 // type-only documentation: it is not a browser script or a second state store.
