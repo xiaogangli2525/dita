@@ -69,6 +69,8 @@ export interface WorkspaceState {
   readonly filesMap: ReadonlyMap<string, DocumentState>; readonly mapAuthorPaths: ReadonlySet<string>;
   readonly capabilities: { readonly persistence: string; readonly git: boolean; readonly pdf?: boolean; readonly remoteGit?: boolean; readonly gitWrites?: boolean };
 }
+export type WorkspaceDirectory = Pick<WorkspaceState, 'root'|'files'|'maps'> &
+  Partial<Pick<WorkspaceState, 'currentBranch'|'branches'|'capabilities'>> & {readonly workspaceToken: string};
 export interface CaptureContext { workspace: string; root: string; branch: string; project: ProjectConfig;
   projectContent: string | null | undefined; projectError?: string; buffers: ReadonlyMap<string, DocumentSnapshot> }
 export interface CapturePorts {
@@ -128,4 +130,15 @@ export interface SavePorts {
 export interface SaveElements {
   saveScopeDialog: HTMLDialogElement; saveScopeTitle: HTMLElement; saveScopeList: HTMLElement;
   saveScopeError: HTMLElement; saveScopeCancel: HTMLButtonElement; saveScopeConfirm: HTMLButtonElement; saveScopeForm: HTMLFormElement;
+}
+
+export interface CapturePublication {
+  readonly entries: readonly { readonly path: string }[];
+  readonly files: ManualSnapshot['files'];
+  readonly noteDefinitions: ReadonlyMap<string, { path: string; xml: string }>;
+  readonly report: DeliveryReport; readonly oxygenRevisions?: number;
+}
+export interface ExportInput {
+  map:ManualSnapshot['map']; files:ManualSnapshot['files']; title:string; model?:string; version?:string;
+  chapterSidebar?:boolean; loadImageBytes?:(path:string)=>Promise<string>; publicationData?:CapturePublication;
 }

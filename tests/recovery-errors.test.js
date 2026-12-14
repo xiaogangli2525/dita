@@ -15,3 +15,37 @@ test('damaged drafts remain stored alongside recoverable drafts and storage deni
  assert.equal(store.list(scope).length,1);assert.equal(store.warnings.length,1);assert.equal(raw.getItem('dita.draft.v1:damaged'),'{broken');
  assert.throws(()=>createDraftStore({length:1,key:()=> 'dita.draft.v1:a',getItem(){throw Error('blocked');}}).list(scope),/blocked/);
 });
+
+test('an empty damaged backup survives the next edit alongside the replacement', () => {
+  const raw = storage(), scope = { root: '/repo', branch: 'main' }, store = createDraftStore(raw);
+  const file = { path: 'a.dita', disk: 'before', current: 'after', dirty: true };
+  store.put(scope, file);
+  const [draft] = store.list(scope);
+  raw.setItem(draft.id, '');
+  store.put(scope, { ...file, current: 'latest' });
+  assert.equal(raw.getItem(draft.id), '');
+  assert.deepEqual(store.list(scope).map(entry => entry.current), ['latest']);
+  assert.equal(store.warnings.length, 1);
+});
+
+test('a missing note-rule baseline and delayed replies cannot replace the current rules', async () => {
+  const { createController } = require('../public/note-rule-store');
+  const events = require('../public/manual-core').createEvents();
+  const config = { schema: 1, rules: [] };
+  let reply = { config, expectedContent: 'valid' };
+  const api = { token: 'first', request: async () => ({ ok: true, json: () => reply }) };
+  const store = createController({ api, events });
+  const first = await store.read();
+  reply = { config };
+  await assert.rejects(store.read(), /响应无效/);
+  assert.equal(store.current(first), true);
+  let release;
+  reply = new Promise(resolve => { release = resolve; });
+  const pending = store.save(config, 'valid');
+  await Promise.resolve();
+  events.emit('workspace:willChange');
+  api.token = 'next';
+  release({ config, expectedContent: 'outdated' });
+  await assert.rejects(pending, /工作区已切换/);
+  assert.equal(store.current({ ...first, expectedContent: 'outdated' }), false);
+});

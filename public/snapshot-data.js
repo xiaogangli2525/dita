@@ -39,6 +39,6 @@
       files: readonlyMap(Array.from(input.files, ([path, file]) => [path, Object.freeze({ path, current: file.current })])),
       buffers: readonlyMap(Array.from(input.buffers, ([path, file]) => [path, store.snapshotDocument(file)])) });
   }
-  const api = { readonlyMap, createSnapshot };
+  const api = { readonlyMap, detached, createSnapshot };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaSnapshotData = api;
 })(typeof window === 'undefined' ? globalThis : window);

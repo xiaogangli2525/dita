@@ -250,6 +250,7 @@ async function loadPublicationImages(entries, prepared, files, ctx, loadImageByt
   if (issues.length) throw Object.assign(new Error('图片无法读取，请检查问题清单'), { issues });
 }
 
+/** @param {import('../data-contracts').ExportInput} options @returns {Promise<string>} */
 async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', version = '', publicationData, chapterSidebar = false }) {
   const prepared = publicationData || publication.preparePublication({ map, files, model }, collectPreviewPaths);
   files = prepared.files;
@@ -544,6 +545,7 @@ function mdDl(node, ctx) {
   return r;
 }
 
+/** @param {import('../data-contracts').ExportInput} options @returns {Promise<string>} */
 async function exportMapToMarkdown({ map, files, title, loadImageBytes, model = '', version = '', publicationData }) {
   const prepared = publicationData || publication.preparePublication({ map, files, model }, collectPreviewPaths);
   files = prepared.files;

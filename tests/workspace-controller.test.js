@@ -55,3 +55,20 @@ test('invalid adoption leaves the token, buffers and lifecycle subscribers untou
  await assert.rejects(f.controller.reloadWorkspace({root:'new',workspaceToken:'new',files:[],maps:[null]}),/响应无效/);
  assert.equal(changing,0);assert.equal(f.A.api.token,'old');assert.equal(f.A.state.filesMap.get('a.dita'),f.file);assert.equal(f.A.state.root,'old');assert.equal(f.controller.busy,false);
 });
+
+test('invalid directory children and branches cannot discard edits or switch workspace identity', async () => {
+  for (const invalid of [
+    { files: [null] }, { maps: [{ path: 'book.ditamap', children: [null] }] },
+    { files: [{ path: 'topics', children: 'not an array' }] }, { branches: [null] },
+    { maps: [{ path: 'book.ditamap', title: 10 }] }
+  ]) {
+    const f = fixture();
+    let changing = 0;
+    f.A.events.on('workspace:willChange', () => changing++);
+    await assert.rejects(f.controller.reloadWorkspace({ root: 'new', workspaceToken: 'new', files: [], maps: [], ...invalid }), /响应无效/);
+    assert.equal(changing, 0);
+    assert.equal(f.A.api.token, 'old');
+    assert.equal(f.A.state.filesMap.get('a.dita'), f.file);
+    assert.equal(f.controller.busy, false);
+  }
+});

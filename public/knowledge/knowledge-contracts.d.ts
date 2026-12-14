@@ -96,12 +96,7 @@ export type PublishMessage = { [K in keyof PublishJobs]: { id: number; action: K
 export interface PublishMetric { stage: string; milliseconds: number }
 
 type Snapshot = import('../data-contracts').ManualSnapshot;
-export interface CapturePublication {
-  readonly entries: readonly { readonly path: string }[];
-  readonly files: Snapshot['files'];
-  readonly noteDefinitions: ReadonlyMap<string, { path: string; xml: string }>;
-  readonly report: DeliveryReport; readonly oxygenRevisions?: number;
-}
+export type CapturePublication = import('../data-contracts').CapturePublication;
 export interface CapturePorts {
   api: import('../contracts').WorkspaceApi;
   manual: {
