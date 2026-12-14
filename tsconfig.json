@@ -53,7 +53,9 @@
     "public/xml-dom.js",
     "lib/template-routes.js",
     "lib/template-store.js",
-    "lib/ai-config-store.js"
+    "lib/ai-config-store.js",
+    "public/profiling-core.js",
+    "public/model-discovery.js"
   ],
   "include": [
     "public/ai/**/*.js",

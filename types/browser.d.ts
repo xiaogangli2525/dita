@@ -1,5 +1,12 @@
 export {};
 declare global {
+  var DitaKnowledgeBatch: typeof import('../public/knowledge/knowledge-batch');
+  var DitaKnowledgeCapture: typeof import('../public/knowledge/knowledge-capture');
+  var DitaKnowledgePlansUI: typeof import('../public/knowledge/knowledge-plans-ui');
+  var DitaModelDiscovery: typeof import('../public/model-discovery');
+  function importScripts(...urls:string[]): void;
+  var DitaKnowledgePublisher: typeof import('../public/knowledge/knowledge-publisher');
+  var DitaKnowledgeIndex: typeof import('../public/knowledge/knowledge-index');
   var DitaDocumentTabs: typeof import('../public/workspace/document-tabs');
   var DitaAssetCore: typeof import('../public/asset-core');
   var DitaDocumentTemplates: typeof import('../public/document-templates');

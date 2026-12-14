@@ -58,3 +58,63 @@ export interface PublishProgress {
   readonly stage: string; readonly done?: number; readonly total?: number;
   readonly bytes?: number; readonly limit?: number;
 }
+
+export interface VectorStats {
+  readonly reusedManuals: number; readonly rebuiltManuals: number;
+  readonly totalManuals: number; readonly totalChunks: number;
+}
+export interface VectorProgress extends Partial<VectorStats> {
+  readonly manual?: string; readonly position?: number; readonly source?: string;
+  readonly done?: number; readonly total?: number;
+}
+export interface VectorOptions {
+  readonly api: Pick<import('../contracts').WorkspaceApi, 'request' | 'error'>;
+  readonly manuals: readonly Pick<KnowledgeManual, 'id' | 'title' | 'entries'>[];
+  readonly model: string; readonly force?: boolean; readonly signal?: AbortSignal;
+  readonly current?: () => boolean; readonly onProgress?: (progress: VectorProgress) => void;
+}
+export interface PublishIndexOptions extends Omit<VectorOptions, 'onProgress'> {
+  readonly archiveOverhead: number; readonly compact?: boolean;
+  readonly onEstimate?: (estimate: SemanticEstimate) => void;
+  readonly onProgress?: (progress: PublishProgress & VectorProgress) => void;
+}
+export interface PublishOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: PublishProgress & VectorProgress) => void;
+}
+export interface DownloadRequest {
+  readonly semantic: boolean; readonly token: string; readonly compact?: boolean; readonly force?: boolean;
+}
+type Prepared = ReturnType<typeof import('./knowledge-package').preparePackage>;
+type Size = ReturnType<Prepared['measure']>;
+export interface PublishJobs {
+  prepare: { payload: KnowledgeRequest; result: Size & { title: string; model: string; sdkVersion: string; manuals: number; chapters: number } };
+  preview: { payload: null; result: Size & { html: string } };
+  download: { payload: DownloadRequest; result: Pick<ReturnType<Prepared['build']>, 'zip'|'filename'|'manifest'> & { stats?: VectorStats; warnings?: string[] } };
+}
+export type PublishMessage = { [K in keyof PublishJobs]: { id: number; action: K; payload: PublishJobs[K]['payload']; type?: never } }[keyof PublishJobs] | { type: 'cancel' };
+export interface PublishMetric { stage: string; milliseconds: number }
+
+type Snapshot = import('../data-contracts').ManualSnapshot;
+export interface CapturePublication {
+  readonly entries: readonly { readonly path: string }[];
+  readonly files: Snapshot['files'];
+  readonly noteDefinitions: ReadonlyMap<string, { path: string; xml: string }>;
+  readonly report: DeliveryReport; readonly oxygenRevisions?: number;
+}
+export interface CapturePorts {
+  api: import('../contracts').WorkspaceApi;
+  manual: {
+    capture(path:string, options:{filterPath:string; model:string; includeTopic:(path:string)=>boolean}):Promise<Snapshot>;
+    current(snapshot:Snapshot):boolean;
+    saveCandidates(snapshot:Snapshot):readonly {path:string}[];
+    prepare(snapshot:Snapshot, model:string, validateProject:true, options:{prefixes:boolean; requireNoteReview:true}):CapturePublication;
+    verifyRules(snapshot:Snapshot):Promise<void>;
+    verifyProject?(snapshot:Snapshot, signal?:AbortSignal):Promise<void>;
+  };
+  ditaCore: {
+    parseXml(content:string):Document;
+    exportMapToHtml(options:{ map:Snapshot['map']; files:Snapshot['files']; title:string; model:string; version:string;
+      publicationData:CapturePublication; loadImageBytes:(path:string)=>Promise<string> }):Promise<string>;
+  };
+}
