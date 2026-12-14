@@ -185,10 +185,15 @@
     if (index.profile.id === LEGACY_PROFILE.id) validateLegacyChunks(records, index.chunks); else validateStructuredChunks(records, index.chunks);
   }
 
-  function validate(records, index) {
-    validateChunks(records, index);
+  function vectorBytes(index) {
     const binary = atob(index.vectors || '');
     if (binary.length !== index.chunks.length * PROFILE.dimensions * bytesPerValue(index.schema)) throw Error('语义向量数据长度无效');
+    return binary;
+  }
+
+  function validate(records, index) {
+    validateChunks(records, index);
+    const binary = vectorBytes(index);
     if (index.schema === COMPACT_SCHEMA) return decodeCompact(binary);
     const vectors = new Float32Array(binary.length / 4);
     const bytes = new Uint8Array(vectors.buffer), view = new DataView(vectors.buffer);
@@ -205,15 +210,17 @@
     return vectors;
   }
 
-  function decodeCompact(binary) {
-    const vectors = new Float32Array(binary.length), dims = PROFILE.dimensions;
-    for (let offset = 0; offset < vectors.length; offset += dims) {
+  function decodeCompact(binary, expand = true) {
+    const vectors = expand ? new Float32Array(binary.length) : null, dims = PROFILE.dimensions;
+    for (let offset = 0; offset < binary.length; offset += dims) {
       let squareSum = 0, peak = 0;
       for (let i = offset; i < offset + dims; i++) {
         const byte = binary.charCodeAt(i), value = byte >= 128 ? byte - 256 : byte;
-        vectors[i] = value; squareSum += value * value; peak = Math.max(peak, Math.abs(value));
+        if (vectors) { vectors[i] = value; squareSum += value * value; }
+        peak = Math.max(peak, Math.abs(value));
       }
       if (peak !== 127) throw Error('Int8 向量未按约定编码，请重新生成');
+      if (!vectors) continue;
       const norm = Math.sqrt(squareSum);
       for (let i = offset; i < offset + dims; i++) vectors[i] /= norm;
     }
@@ -221,8 +228,18 @@
   }
 
   function compactIndex(records, index) {
+    if (index.schema === COMPACT_SCHEMA) {
+      // Rechecking an already quantized archive only requires the peak invariant,
+      // not an expanded Float32 matrix for every row in the collection.
+      validateChunks(records, index);
+      decodeCompact(vectorBytes(index), false);
+      return index;
+    }
     const vectors = validate(records, index);
-    if (index.schema === COMPACT_SCHEMA) return index;
+    return { ...index, schema: COMPACT_SCHEMA, vectors: encodeBytes(quantize(vectors)) };
+  }
+
+  function quantize(vectors) {
     const quantized = new Int8Array(vectors.length), dims = PROFILE.dimensions;
     for (let offset = 0; offset < vectors.length; offset += dims) {
       let peak = 0;
@@ -233,7 +250,7 @@
     }
     // Cosine search uses row direction. The decoder normalizes the integer
     // row, so the original row scale need not be carried in the archive.
-    return { ...index, schema: COMPACT_SCHEMA, vectors: encodeBytes(new Uint8Array(quantized.buffer)) };
+    return new Uint8Array(quantized.buffer);
   }
 
   function createIndex(chunks, vectors, profile = PROFILE) {
@@ -241,29 +258,49 @@
     return { schema: 1, profile, chunks, vectors: encodeVectors(vectors) };
   }
 
+  // Allocate the final payload once, after the archive budget has been checked.
+  // Incoming Float32 vectors are validated and released one manual at a time.
+  function createAssembly(count, compact = false, profile = PROFILE) {
+    if (!Number.isSafeInteger(count) || count < 0 || count > 12000) throw Error('语义索引片段数量无效');
+    const schema = compact ? COMPACT_SCHEMA : 1, stride = profile.dimensions * bytesPerValue(schema);
+    const bytes = new Uint8Array(count * stride), view = new DataView(bytes.buffer), chunks = [];
+    let position = 0;
+    function append(records, index) {
+      if (index?.profile?.id !== profile.id) throw Error('合并包的分片配置不一致，请统一重建');
+      if (!Array.isArray(index.chunks) || chunks.length + index.chunks.length > count) throw Error('语义索引片段超出预估数量');
+      const values = validate(records, index);
+      let offset = chunks.length * stride;
+      if (compact) bytes.set(quantize(values), offset);
+      else for (let j = 0; j < values.length; j++, offset += 4) view.setFloat32(offset, values[j], true);
+      for (const chunk of index.chunks) chunks.push({ ...chunk, position: chunk.position + position });
+      position += records.length;
+    }
+    function finish() {
+      if (chunks.length !== count) throw Error('语义索引片段数量与预估不一致');
+      return { schema, profile, chunks, vectors: encodeBytes(bytes) };
+    }
+    return { append, finish };
+  }
+
   function combineIndexes(groups, indexes) {
     if (!groups.length || groups.length !== indexes.length || groups.length > 30) throw Error('组合向量的手册数量无效');
     const profile = indexes[0]?.profile?.id === LEGACY_PROFILE.id ? LEGACY_PROFILE : PROFILE;
     const count = indexes.reduce((sum, index) => sum + (index?.chunks?.length || 0), 0);
     if (count > 12000) throw Error('语义索引超过 12000 个片段，请减少手册后重试');
-    let recordsOffset = 0, offset = 0;
     // Legacy input may omit padding or contain whitespace accepted by atob.
     // Normalize that case so capacity estimates still match canonical base64.
     const single = indexes.length === 1 && indexes[0].schema === 1 && typeof indexes[0].vectors === 'string' &&
       indexes[0].vectors.length === encodedVectorLength(count) && !/\s/.test(indexes[0].vectors);
-    const chunks = [], bytes = single ? null : new Uint8Array(count * profile.dimensions * 4), view = bytes && new DataView(bytes.buffer);
-    for (const [i, records] of groups.entries()) {
-      const index = indexes[i];
-      if (index?.profile?.id !== profile.id) throw Error('合并包的分片配置不一致，请统一重建');
-      const values = validate(records, index);
-      if (view) for (let j = 0; j < values.length; j++) { view.setFloat32(offset, values[j], true); offset += 4; }
-      chunks.push(...index.chunks.map(chunk => ({ ...chunk, position: chunk.position + recordsOffset })));
-      recordsOffset += records.length;
+    if (single) {
+      validate(groups[0], indexes[0]);
+      return { schema: 1, profile, chunks: indexes[0].chunks.map(chunk => ({ ...chunk })), vectors: indexes[0].vectors };
     }
-    return { schema: 1, profile, chunks, vectors: bytes ? encodeBytes(bytes) : indexes[0].vectors };
+    const assembly = createAssembly(count, false, profile);
+    groups.forEach((records, i) => assembly.append(records, indexes[i]));
+    return assembly.finish();
   }
 
   const api = { PROFILE, LEGACY_PROFILE, COMPACT_SCHEMA, sourceText, normalizeInput, compatible, chunksFor, legacyChunksFor, unitsFor,
-    createIndex, validateChunks, validate, compactIndex, encodedVectorLength, vectorEncoding, combineIndexes };
+    createIndex, validateChunks, validate, compactIndex, encodedVectorLength, vectorEncoding, combineIndexes, createAssembly };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSemantic = api;
 })(typeof window === 'undefined' ? globalThis : window);

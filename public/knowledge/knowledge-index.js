@@ -59,30 +59,34 @@
     active(signal, current); return { index: data.combineIndexes(groups, indexes), stats, warnings: [...new Set(warnings)] };
   }
   async function publish({ api, manuals, model, archiveOverhead, compact = false, force = false, signal, current = () => true, onProgress = () => {}, onEstimate = () => {} }) {
-    const groups = [], indexes = [], stats = { reusedManuals: 0, rebuiltManuals: 0, totalManuals: manuals.length, totalChunks: 0 };
-    let estimate;
+    const stats = { reusedManuals: 0, rebuiltManuals: 0, totalManuals: manuals.length, totalChunks: 0 };
+    let next = 0;
+    /** @type {ReturnType<typeof data.createAssembly> | undefined} */
+    let assembly;
     const result = await stream(api, '/api/knowledge/publish', { manuals: manuals.map(inputManual), model, force, archiveOverhead, profile: data.PROFILE.id, ...(compact ? { compact } : {}) }, {
       signal, current, onProgress,
       onEstimate(value) {
-        if (estimate || (value.schema ?? 1) !== (compact ? data.COMPACT_SCHEMA : 1) ||
+        if (assembly || (value.schema ?? 1) !== (compact ? data.COMPACT_SCHEMA : 1) ||
             JSON.stringify(value.profile) !== JSON.stringify(data.PROFILE) || !Number.isSafeInteger(value.chunks) || value.chunks < 0 ||
             value.chunks > 12000 || !Number.isSafeInteger(value.bytes) || value.bytes < 0) throw Error('语义容量核算结果无效');
-        onEstimate(value); estimate = value;
+        onEstimate(value);
+        active(signal, current);
+        assembly = data.createAssembly(value.chunks, compact);
       },
       onManual(value) {
-        const manual = manuals[indexes.length];
-        if (!estimate || !manual || value.manualId !== manual.id || !['cache', 'generated'].includes(value.source) ||
+        const manual = manuals[next];
+        if (!assembly || !manual || value.manualId !== manual.id || !['cache', 'generated'].includes(value.source) ||
             value.index?.schema !== 1 || value.index.profile?.id !== data.PROFILE.id) throw Error('向量生成响应与发布集合不一致');
         const records = manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title }));
-        data.validate(records, value.index);
+        assembly.append(records, value.index);
         stats[value.source === 'generated' ? 'rebuiltManuals' : 'reusedManuals']++; stats.totalChunks += value.index.chunks.length;
         if (stats.totalChunks > 12000) throw Error('语义索引超过 12000 个片段，请减少手册后重试');
-        groups.push(records); indexes.push(value.index);
+        next++;
       }
     });
-    if (!estimate || indexes.length !== manuals.length || stats.totalChunks !== estimate.chunks || Object.keys(stats).some(key => stats[key] !== result.stats?.[key]) || !Array.isArray(result.warnings) || result.warnings.some(value => typeof value !== 'string')) throw Error('向量生成中断或结果不完整，请重新导出');
+    if (!assembly || next !== manuals.length || Object.keys(stats).some(key => stats[key] !== result.stats?.[key]) || !Array.isArray(result.warnings) || result.warnings.some(value => typeof value !== 'string')) throw Error('向量生成中断或结果不完整，请重新导出');
     active(signal, current);
-    return { index: data.combineIndexes(groups, indexes), stats, warnings: result.warnings };
+    return { index: assembly.finish(), stats, warnings: result.warnings };
   }
   const api = { generate, estimate, publish };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeIndex = api;
