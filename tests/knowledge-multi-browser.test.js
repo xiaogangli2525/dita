@@ -172,8 +172,25 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     } finally { await fs.writeFile(path.join(http, support), original.get(support)); }
   });
   await stage('a failed source blocks delivery and retry only recaptures that source', async () => {
+    const query = page.locator('#knowledgeCollectionQuery'), attention = page.locator('#knowledgeNeedsAttention');
+    const visible = page.locator('.knowledge-part:visible');
+    await query.fill('HTTP文档库');
+    assert.equal(await visible.count(), 1);
+    assert.match(await visible.innerText(), /HTTP文档库/);
     await fs.rm(path.join(tcp, 'g.ditaval')); await check(); assert.match(await page.locator('#knowledgeStatus').innerText(), /1\/2/); assert.equal(await page.locator('.knowledge-part[data-source-state="error"]').count(), 1); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), true);
+    assert.match(await attention.innerText(), /待处理 1/);
+    await attention.click();
+    assert.equal(await visible.count(), 0);
+    assert.match(await page.locator('#knowledgeFilterSummary').innerText(), /没有匹配/);
+    await query.fill('tcp文档库');
+    assert.equal(await visible.count(), 1);
+    assert.equal(await visible.getAttribute('data-source-state'), 'error');
+    await query.fill('');
+    assert.equal(await visible.count(), 1);
     await fs.writeFile(path.join(tcp, 'g.ditaval'), filter); const previous = requests.length; await check('#knowledgeBatchRetry'); assert.deepEqual(requests.slice(previous), [tcp]); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
+    assert.equal(await attention.getAttribute('aria-pressed'), 'false');
+    assert.equal(await attention.isDisabled(), true);
+    assert.equal(await visible.count(), 2);
   });
   await stage('an unfiltered foreign-model span inside a referenced footnote blocks packaging', async () => {
     const selected = path.join(tcp, tcpPath);

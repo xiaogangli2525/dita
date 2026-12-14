@@ -65,8 +65,51 @@
 .knowledge-note-issues li small{display:block;color:var(--muted)}
 .knowledge-note-issues li button{position:static;font-size:11px;margin-top:6px;padding:4px 8px;border:1px solid var(--border);border-radius:5px}
 .knowledge-actions { flex-wrap:wrap; padding-block:12px; }
-.knowledge-export-summary { flex:1 0 100%; min-width:0; }
+.knowledge-export-summary { flex:1 1 320px; min-width:0; }
+@media(max-width:700px) { .knowledge-export-summary { flex-basis:100%; } }
 .knowledge-export-summary p { font-size:12px; overflow-wrap:anywhere; }
 #knowledgeExportSummary { color:var(--text); font-weight:600; margin-bottom:4px; }
 
 .knowledge-actions { justify-content:flex-end; }
+
+/* Keep more of the current source and publication list in view on laptop screens. */
+#knowledgeDialog .knowledge-heading { padding: 14px 22px; }
+#knowledgeDialog .knowledge-heading h2 { margin: 3px 0 2px; font-size: 20px; }
+#knowledgeDialog .knowledge-scroll { padding: 14px 22px; }
+#knowledgeDialog .knowledge-plan-bar { padding: 8px 10px; margin-bottom: 14px; font-size: 12px; }
+#knowledgeDialog .knowledge-fields { gap: 12px; margin-bottom: 16px; }
+#knowledgeDialog .knowledge-source-intro { padding: 10px 12px; margin-bottom: 16px; }
+#knowledgeDialog .knowledge-source-intro p { margin-top: 3px; font-size: 12px; }
+#knowledgeDialog .knowledge-panel-title h3 span { font-size: 12px; }
+.knowledge-collection-tools:not([hidden]) {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+#knowledgeCollectionQuery { flex: 1; min-width: 0; padding: 7px 10px; }
+#knowledgeNeedsAttention { border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; }
+#knowledgeNeedsAttention[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.knowledge-filter-summary { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+#knowledgeDialog .knowledge-part { padding: 11px 12px; background: var(--panel); }
+#knowledgeDialog .knowledge-part small, #knowledgeDialog .knowledge-part p { font-size: 12px; line-height: 1.55; margin-top: 4px; }
+.knowledge-source-policy { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.knowledge-source-policy summary { width: fit-content; cursor: pointer; }
+.knowledge-source-policy summary:hover { color: var(--accent); }
+#knowledgeDialog .knowledge-part-actions { gap: 6px; }
+#knowledgeDialog .knowledge-part-actions button { font-size: 12px; color: var(--text); }
+#knowledgeDialog .knowledge-part-actions button:hover { color: var(--accent); border-color: var(--accent); }
+.knowledge-part[data-source-state="success"] .knowledge-source-state { color: var(--success); }
+.knowledge-part[data-source-state="running"] .knowledge-source-state { color: var(--accent); }
+@media (max-width: 700px) {
+  #knowledgeDialog .knowledge-heading, #knowledgeDialog .knowledge-scroll { padding: 12px; }
+  #knowledgeDialog .knowledge-columns { grid-template-columns: minmax(0, 1fr); }
+  #knowledgeDialog .knowledge-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 960px) and (max-height: 820px) {
+  #knowledgeDialog .knowledge-heading > div { display: flex; gap: 12px; align-items: baseline; }
+  #knowledgeDialog .knowledge-heading h2 { order: -1; }
+  #knowledgeDialog .knowledge-heading { padding-block: 10px; }
+  #knowledgeDialog .knowledge-source-intro { padding-block: 8px; margin-bottom: 12px; }
+}
