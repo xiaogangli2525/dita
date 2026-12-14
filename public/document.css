@@ -99,3 +99,25 @@
 }
 .dita-preview table :is(td,th) pre { font-family:"Cascadia Mono","SFMono-Regular",Consolas,"DejaVu Sans Mono","Noto Sans Mono CJK SC",monospace; font-size:13px; }
 .dita-preview table th [data-dita-source="cmdname"] { font-family:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace; }
+
+/* A chapter must not create a second scrolling container for its tables. */
+#visualEditor .map-topic { overflow:clip; }
+#visualEditor:has(.pinned-heading) { scroll-padding-block-start:min(96px,25%); }
+#visualEditor table > thead.pinned-heading {
+  position:sticky; top:var(--heading-inset,0px); z-index:1;
+  background:var(--table-header);
+  box-shadow:0 2px 0 var(--doc-grid), 0 5px 8px -6px var(--shadow-color);
+}
+#visualEditor table > thead.pinned-heading th {
+  box-shadow:inset 0 -1px var(--doc-grid), inset -1px 0 var(--doc-grid);
+}
+#visualEditor table > thead.pinned-heading tr:first-child > th { box-shadow:inset 0 2px var(--accent),inset -1px 0 var(--doc-grid),inset 0 -1px var(--doc-grid); }
+#visualEditor table > tbody > tr:not([data-dita-outputclass~="has_bgc"]):hover > td:not(.author-selected) {
+  background-color:color-mix(in srgb,var(--accent) 5%,var(--paper));
+}
+#visualEditor table > tbody > tr:has(> td.author-selected, > td .author-selected) > td:first-child { box-shadow:inset 3px 0 var(--accent); }
+#visualEditor :is(h2,h3) { text-wrap:pretty; }
+#visualEditor h3 { padding-block-end:6px; border-bottom:1px solid var(--paper-grid); letter-spacing:.02em; }
+#visualEditor [data-dita-body] > h3:first-child { margin-top:8px; }
+#visualEditor :is(p,li,dd) { text-autospace:normal; }
+#visualEditor :is(pre,code) { text-autospace:no-autospace; }

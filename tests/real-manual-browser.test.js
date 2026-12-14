@@ -176,6 +176,30 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
     assert.deepEqual(await fs.readFile(path.join(repo, name)), name === editedPath ? Buffer.from(expected) : bytes, 'only the accepted source edit is saved: ' + name);
   }
   assert.deepEqual(errors, []);
+  await stage('long HTTP tables keep their real heading visible without changing source or pinning oversized headings', async () => {
+    const topic = 'topics/r_at_mhttpcfg.dita';
+    for (const path of [topic, mapPath]) {
+      await open(path);
+      const table = page.locator('#visualEditor table').filter({ has: page.locator('thead').filter({ hasText: 'AT+MHTTPCFG' }) }).first();
+      const head = table.locator('thead').first();
+      await head.waitFor();
+      const before = await page.evaluate(topic => window.DitaApp.state.filesMap.get(topic).current, topic);
+      await table.evaluate(element => {
+        const editor = document.getElementById('visualEditor');
+        editor.scrollTop += element.getBoundingClientRect().top - editor.getBoundingClientRect().top + 450;
+      });
+      await page.waitForFunction(element => {
+        const top = document.getElementById('visualEditor').getBoundingClientRect().top;
+        return element.getBoundingClientRect().top < top - 200 && Math.abs(element.tHead.getBoundingClientRect().top - top) < 3;
+      }, await table.elementHandle());
+      assert.equal(await table.locator('thead').count(), 1);
+      await head.evaluate(el => { el.style.height = '240px'; });
+      await page.waitForFunction(el => getComputedStyle(el).position !== 'sticky', await head.elementHandle());
+      await head.evaluate(el => { el.style.removeProperty('height'); });
+      await page.waitForFunction(el => getComputedStyle(el).position === 'sticky', await head.elementHandle());
+      assert.equal(await page.evaluate(topic => window.DitaApp.state.filesMap.get(topic).current, topic), before);
+    }
+  });
   await stage('the active document stays in the tab strip and the switcher filters by title or path', async () => {
     await open(mapPath);
     await page.locator('.map-topic-surface').first().waitFor();
