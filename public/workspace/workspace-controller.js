@@ -1,6 +1,14 @@
+// @ts-check
 'use strict';
 (function (root) {
   const reviewSession = typeof module !== 'undefined' ? require('../review/review-session') : root.DitaReviewSession;
+  /** @param {{state:import('../data-contracts').WorkspaceState & import('../review/review-contracts').ReviewUIState & {activeView:string,selectedVisualElement:Element|null},
+   * session:ReturnType<typeof root.DitaWorkspaceSession.createSession>, api:typeof root.DitaWorkspaceClient,
+   * dom:{rootPath:HTMLElement, editor:HTMLTextAreaElement, branchSelect:HTMLSelectElement, repositorySelect:HTMLSelectElement},
+   * saving:boolean, project:{load():Promise<unknown>}, events:{emit(name:string):void}, releaseExportPreview?:()=>void,
+   * footnotes?:{setScope(path:string):void}, setStatus:(text:string,error?:boolean)=>void, toast:(message:string,kind:string)=>void}} A
+   * @param {{renderWorkspaceSwitches():void,renderMapPicker():void,renderTabs():void,updateActivePanes():void,
+   * updateTree(filter:string):void,setActiveView(view:string):void,setSwitching?:(busy:boolean)=>void,confirmDiscard?:(message:string)=>boolean}} views */
   function createController(A, views) {
     const { state, session, dom, setStatus, toast } = A;
     const { renderWorkspaceSwitches, renderMapPicker, renderTabs, updateActivePanes,
@@ -13,11 +21,12 @@
       const dirty = [...state.filesMap.values()].filter(file => file.dirty);
       return !dirty.length || confirmDiscard(`以下文件尚未保存，切换将丢弃未保存内容：\n\n${dirty.map(file => file.path).join('\n')}\n\n继续吗？`);
     }
-    async function reloadWorkspace(result) {
+    /** @param {unknown} data */
+    async function reloadWorkspace(data) {
       const previouslyBusy = busy;
       busy = true; setSwitching(true);
       try {
-        session.validateWorkspace(result);
+        const result = session.validateWorkspace(data);
         A.events.emit('workspace:willChange');
         A.api.adopt(result.workspaceToken);
         A.releaseExportPreview?.();
@@ -40,6 +49,7 @@
       session.setRepositories((await response.json()).repositories);
       renderWorkspaceSwitches();
     }
+    /** @param {'branch'|'repository'} kind @param {string} [target] */
     async function switchWorkspace(kind, target) {
       if (busy || A.saving) {
         renderWorkspaceSwitches(); setStatus('当前操作尚未完成，请稍后切换'); return;
@@ -56,8 +66,9 @@
         await reloadWorkspace(await response.json());
         setStatus(label + '已切换' + (branch ? '：' + value : ''));
       } catch (error) {
-        renderWorkspaceSwitches(); setStatus('切换' + label + '失败：' + error.message, true);
-        if (branch) toast(error.message, 'error');
+        const message = error instanceof Error ? error.message : String(error);
+        renderWorkspaceSwitches(); setStatus('切换' + label + '失败：' + message, true);
+        if (branch) toast(message, 'error');
       } finally { busy = false; setSwitching(false); }
     }
     async function refreshWorkspaceTree() {
@@ -80,11 +91,11 @@
         session.setRepositories((await repositories.json()).repositories);
         await reloadWorkspace(result);
         setStatus('就绪');
-      } catch (error) { setStatus('初始化失败：' + error.message, true); }
+      } catch (error) { setStatus('初始化失败：' + (error instanceof Error ? error.message : String(error)), true); }
       finally { busy = false; setSwitching(false); }
     }
     return { reloadWorkspace, loadRepositories, refreshWorkspaceTree, initialize,
-      selectRepository: target => switchWorkspace('repository', target), selectBranch: () => switchWorkspace('branch'),
+      selectRepository: (/** @type {string|undefined} */ target) => switchWorkspace('repository', target), selectBranch: () => switchWorkspace('branch'),
       get busy() { return busy; } };
   }
   const api = { createController };

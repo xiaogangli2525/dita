@@ -1,5 +1,13 @@
 export {};
 declare global {
+  var DitaNoteRuleStore: typeof import('../public/note-rule-store');
+  var DitaVisualCore: typeof import('../public/app-core');
+  var DitaDeliveryCore: typeof import('../public/delivery/delivery-core');
+  var DitaNoteRulesCore: typeof import('../public/note-rules-core');
+  var DitaDraftStore: typeof import('../public/draft-store');
+  var DitaMenuController: typeof import('../public/menu-controller');
+  var DitaWorkspaceController: typeof import('../public/workspace/workspace-controller');
+  var DitaWorkspaceSession: typeof import('../public/workspace/workspace-session');
   var DitaAiScanStore: typeof import('../public/ai/ai-scan-store');
   var DitaAiScanCore: typeof import('../public/ai/ai-scan-core');
   var DitaAiConnection: typeof import('../public/ai/ai-connection');

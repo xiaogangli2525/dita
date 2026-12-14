@@ -1,41 +1,64 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @type {typeof import('./xml-dom')} */
   const xml = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
+  /** @type {typeof import('./author-renderer')} */
   const author = typeof module !== 'undefined' ? require('./author-renderer') : root.DitaAuthorRenderer;
+  /** @type {typeof import('./author-source')} */
   const source = typeof module !== 'undefined' ? require('./author-source') : root.DitaAuthorSource;
+  /** @type {typeof import('./oxygen-core')} */
   const oxygen = typeof module !== 'undefined' ? require('./oxygen-core') : root.DitaOxygenCore;
+  /** @type {typeof import('./asset-core')} */
   const assets = typeof module !== 'undefined' ? require('./asset-core') : root.DitaAssetCore;
+  /** @type {typeof import('./document-presentation')} */
   const presentation = typeof module !== 'undefined' ? require('./document-presentation') : root.DitaDocumentPresentation;
+  /** @type {typeof import('./delivery/delivery-core')} */
   const deliveryFactory = typeof module !== 'undefined' ? require('./delivery/delivery-core') : root.DitaDeliveryCore;
+  /** @type {typeof import('./diff-core')} */
   const diff = typeof module !== 'undefined' ? require('./diff-core') : root.DitaDiffCore;
+  /** @typedef {import('./data-contracts').ExportInput} ExportInput */
+  /** @type {{collectPreviewPaths:typeof import('./manual-core').collectPreviewPaths,
+   * exportMapToHtml:(options:ExportInput)=>Promise<string>, exportMapToMarkdown:(options:ExportInput)=>Promise<string>,
+   * ditaToMarkdown:(node:Node,context?:Parameters<ReturnType<typeof deliveryFactory.createDeliveryCore>['ditaToMarkdown']>[1])=>string, renderMarkdownToHtml:(md:string)=>string, highlightMarkdown:(md:string)=>string}} */
   const delivery = deliveryFactory.createDeliveryCore({ parseXml: xml.parseXml,
     normalizeOxyPIs: oxygen.normalizeOxyPIs, resolveAssetPath: assets.resolveAssetPath });
 
+  /** @typedef {{visualEditor:HTMLElement}} EditorDom */
   // Compatibility constants for existing integrations.
   const BODY_TAGS = presentation.bodies;
   const INLINE_TAGS = new Set(['p', 'li', 'entry', 'dt', 'dd', 'note', 'title']);
   const SKIP_TAGS = new Set(['topic', 'concept', 'reference', 'task', 'body', 'conbody', 'refbody', 'taskbody', 'shortdesc', 'section', 'example', 'fig', 'dl', 'dli']);
+  /** @param {string} content @param {Document} [documentRef] @param {boolean} [normalizeOxy] @param {string} [topicPath] @param {Document|null} [parsed] */
   function createAuthorTopic(content, documentRef = globalThis.document, normalizeOxy = false, topicPath = '', parsed = null) {
     return author.createAuthorTopic(content, documentRef, normalizeOxy, topicPath, parsed);
   }
+  /** @param {Node} node @param {Document} [documentRef] @param {{topicPath:string,fnCounter:number}} [context] */
   function renderDitaNode(node, documentRef = globalThis.document, context) {
     return author.renderDitaNode(node, documentRef, context);
   }
+  /** @param {unknown} _state @param {EditorDom} dom @param {string} content */
   function updateCurrentFromVisual(_state, dom, content, tracking = false) {
     return source.updateSource(content, dom.visualEditor, tracking);
   }
+  /** @param {unknown} _state @param {EditorDom} dom @param {string} content */
   function updateVisualFromXml(_state, dom, content, documentRef = dom.visualEditor.ownerDocument, normalizeOxy = false, topicPath = '') {
     const container = author.createAuthorTopic(content, documentRef, normalizeOxy, topicPath);
     dom.visualEditor.replaceChildren(...container.childNodes);
     dom.visualEditor.ditaSourceContent = content;
   }
+  /** @param {Pick<import('./data-contracts').WorkspaceState,'filesMap'|'activePath'>} state @param {EditorDom} dom */
   function createVisualApi(state, dom) {
     return {
+      /** @param {string} content @param {boolean} [normalizeOxy] */
       updateVisualFromXml(content, normalizeOxy) {
         updateVisualFromXml(state, dom, content, dom.visualEditor.ownerDocument, normalizeOxy, state.activePath || '');
       },
+      /** @param {string} [content] */
       visualToXml(content, tracking = false) {
-        return updateCurrentFromVisual(state, dom, content ?? state.filesMap.get(state.activePath).current, tracking);
+        const source = content ?? state.filesMap.get(state.activePath)?.current;
+        if (source == null) throw Error('当前文档已关闭，请重新打开后再编辑');
+        return updateCurrentFromVisual(state, dom, source, tracking);
       }
     };
   }
