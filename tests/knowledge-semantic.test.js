@@ -265,3 +265,15 @@ test('secondary authentication questions require the requested capability rather
     assert.deepEqual(hits.map(hit => hit.position), [1]);
   } finally { semantic.encoder.encode = original; }
 });
+
+test('a strong exact hit keeps its original row instead of jumping to a nearby paragraph', () => {
+  const { rank } = require('../public/knowledge/knowledge-ranking');
+  const records = [row('配置超时。请参照其他示例。')];
+  const chunks = [{ position: 0, text: '其他示例', unitId: 'example', sourceAnchor: 'example-anchor' }];
+  const exact = { position: 0, score: 1600, reason: '章节关键词匹配', matchedTerms: ['超时'],
+    chunk: { unitId: 'timeout-row', sourceAnchor: 'timeout-anchor' } };
+  const [match] = rank(records, chunks, () => 0.91, '超时', [exact]);
+  assert.deepEqual(match.chunk, exact.chunk);
+  const [chapter] = rank(records, chunks, () => 0.91, '超时', [{ ...exact, chunk: undefined }]);
+  assert.equal(chapter.chunk.sourceAnchor, 'example-anchor');
+});
