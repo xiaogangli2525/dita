@@ -339,7 +339,7 @@
         const invalid = snapshotError();
         if (invalid) throw new Error(invalid);
         compiled = { key, data }; lastExportReport = data.report;
-        if (preview === 'check') { view().complete(); get('deliveryCheckStatus').textContent = '发布检查通过，图片和链接已核对。预览与下载将使用这份快照。'; return; }
+        if (preview === 'check') { view().complete(data.template); get('deliveryCheckStatus').textContent = '发布检查通过，图片和链接已核对。预览与下载将使用这份快照。'; return; }
         const printing = format === 'pdf' && !nativePdf();
         if (preview || printing) {
           A.dom.editorPane.classList.remove('active'); A.dom.visualPane.classList.remove('active');
