@@ -176,5 +176,29 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
     assert.deepEqual(await fs.readFile(path.join(repo, name)), name === editedPath ? Buffer.from(expected) : bytes, 'only the accepted source edit is saved: ' + name);
   }
   assert.deepEqual(errors, []);
+  await stage('the active document stays in the tab strip and the switcher filters by title or path', async () => {
+    await open(mapPath);
+    await page.locator('.map-topic-surface').first().waitFor();
+    await open(editedPath);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => {
+      const tabs = document.getElementById('tabs'), current = tabs.querySelector('.active');
+      const box = tabs.getBoundingClientRect(), item = current.getBoundingClientRect();
+      return tabs.scrollWidth > tabs.clientWidth && item.left >= box.left && item.right <= box.right;
+    });
+    await page.click('#switchDocument');
+    await page.fill('#switchQuery', 'no-such-file');
+    await page.keyboard.press('Enter');
+    assert.ok(await page.locator('#switchDialog').isVisible());
+    await page.fill('#switchQuery', '参数设置');
+    assert.ok(await page.locator('#switchResults button').count() > 0);
+    await page.fill('#switchQuery', 'R_AT_MHTTPCFG.DITA');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.DitaApp.state.activePath === 'topics/r_at_mhttpcfg.dita');
+    await page.click('#switchDocument');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'switchDocument');
+  });
   if (output) await fs.writeFile(path.join(output, 'acceptance.json'), JSON.stringify({ sourceMap: mapPath, sourceFiles: chineseOriginals.size, topics: [...chineseOriginals.keys()].filter(name => name.endsWith('.dita')).length, edit: { path: editedPath, before: 'SSL相应参数设置', after: 'SSL相关参数设置', diskBefore: hash(original), diskAfter: hash(expected) }, deliveries, realModelExecuted: false, wordWpsExecuted: false }, null, 2) + '\n');
 });

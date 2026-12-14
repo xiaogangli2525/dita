@@ -28,6 +28,7 @@ function renderMapPicker() {
     describeSelection();
     operationGeneration++; busy = false;
     session.selectMap(select.value);
+    if (!state.activePath) renderTabs();
     updateTree();
   });
   const openButton = document.createElement('button');

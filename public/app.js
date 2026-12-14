@@ -123,7 +123,7 @@
     }
   });
   window.DitaAppActions.createController({
-    state, dom, setStatus, validateXml, setFileContent, setMode,
+    state, dom, setStatus, validateXml, setFileContent, setMode, openFile,
     undoFile: editor.undoFile,
     redoFile: editor.redoFile,
     markDirty: editor.markDirty,

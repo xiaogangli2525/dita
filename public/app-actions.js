@@ -39,6 +39,16 @@
       const tools = document.querySelector('.editing-tools');
       if (tools && !tools.contains(event.target)) tools.open = false;
     });
+    document.getElementById('welcomeOpen').addEventListener('click', () => {
+      if (state.selectedMap) A.openFile(state.selectedMap).catch(error => setStatus(error.message, true));
+    });
+    document.getElementById('welcomeDrafts').addEventListener('click', () => A.drafts.show());
+    document.getElementById('welcomeFind').addEventListener('click', () => {
+      setActiveView('search');
+      A.shell.sidebar(true);
+      dom.workspaceSearchInput.focus();
+      dom.workspaceSearchInput.select();
+    });
     document.getElementById('welcomeNewButton')?.addEventListener('click', createNewDocument);
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || document.querySelector('dialog[open]:not(.ai-docked)')) return;
