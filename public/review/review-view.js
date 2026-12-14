@@ -9,8 +9,94 @@
   /** @param {Event} event */
   const fromButton = event => Boolean(/** @type {Element | null} */ (event.target)?.closest?.('button'));
 
-  /** @param {{document: Document, inlineDiff?: InlineDiff}} options */
-  function createReviewView({ document: documentRef, inlineDiff }) {
+  // Both Git and Oxygen cards share the same order in Topic and Map views.
+  // Keep the cursor local to this rendering, never reuse a source offset as a DOM identity.
+  /** @param {HTMLElement} diff */
+  function createNavigation(diff) {
+    const doc = diff?.ownerDocument, bar = doc?.getElementById('reviewNavigation');
+    const previous = doc?.getElementById('reviewPrevious'), next = doc?.getElementById('reviewNext');
+    const position = doc?.getElementById('reviewPosition');
+    if (!bar || !previous || !next || !position) return null;
+    const more = doc.getElementById('reviewMore');
+    more?.addEventListener('click', () => more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true')));
+    const selector = '.diff-block, .oxy-change';
+    /** @type {HTMLElement[]} */
+    let cards = [];
+    /** @type {HTMLElement[]} */
+    let pending = [];
+    /** @type {HTMLElement | null} */
+    let current = null;
+    // A decision can replace the list synchronously. Keep the boundary where
+    // the reviewer left off even if the corresponding Oxygen card disappears.
+    let gap = -1;
+    /** @param {HTMLElement | null} card */
+    const mark = card => {
+      current?.removeAttribute('aria-current');
+      current = card; gap = -1;
+      current?.setAttribute('aria-current', 'true');
+      const index = card ? pending.indexOf(card) : -1;
+      position.textContent = index < 0 ? '待审 ' + pending.length + ' 处' : '待审 ' + (index + 1) + ' / ' + pending.length;
+    };
+    /** @param {number} step @param {boolean} [keyboard] */
+    function move(step, keyboard = false) {
+      if (!pending.length) return;
+      // Following an Oxygen decision the old card has gone. Start at
+      // the gap instead of marking an unrelated card as selected.
+      const from = current ? cards.indexOf(current) : gap;
+      const index = from < 0 ? (step > 0 ? 0 : cards.length - 1) : from + (step > 0 && !current ? 0 : step);
+      let i = (index + cards.length) % cards.length;
+      for (let skipped = 0; cards[i].matches('.decision-accept, .decision-reject'); skipped++) {
+        if (skipped >= cards.length) return;
+        i = (i + step + cards.length) % cards.length;
+      }
+      const card = cards[i];
+      card.click();
+      if (keyboard) card.focus({ preventScroll: true });
+      const box = diff.getBoundingClientRect(), rect = card.getBoundingClientRect();
+      diff.scrollTop += rect.top - box.top - Math.max(6, (diff.clientHeight - rect.height) / 2);
+    }
+    previous.addEventListener('click', () => move(-1));
+    next.addEventListener('click', () => move(1));
+    diff.addEventListener('click', event => {
+      if (!(event.target instanceof Element)) return;
+      const card = event.target.closest(selector);
+      if (!(card instanceof HTMLElement)) return;
+      if (!fromButton(event)) mark(card);
+    });
+    diff.addEventListener('keydown', event => {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          !(event.target instanceof HTMLElement) || !event.target.matches(selector)) return;
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      current?.removeAttribute('aria-current');
+      current = event.target;
+      move(event.key === 'ArrowDown' ? 1 : -1, true);
+    });
+    const refresh = () => {
+      cards = Array.from(diff.querySelectorAll(selector));
+      pending = cards.filter(card => !card.matches('.decision-accept, .decision-reject'));
+      bar.hidden = !pending.length;
+      mark(null);
+    };
+    /** @param {HTMLElement} card @param {()=>void} action */
+    function decideAt(card, action) {
+      const index = cards.indexOf(card);
+      action();
+      if (index < 0 || diff.contains(card)) return;
+      if (card.matches('.oxy-change')) gap = index;
+      else mark(cards[index] || null);
+    }
+    return { refresh, decideAt };
+  }
+
+  /** @param {{document: Document, diff: HTMLElement, inlineDiff?: InlineDiff}} options */
+  function createReviewView({ document: documentRef, inlineDiff, diff }) {
+    const navigation = createNavigation(diff);
+    /** @param {HTMLElement} card @param {()=>void} action */
+    function decideAt(card, action) {
+      if (navigation) navigation.decideAt(card, action);
+      else action();
+    }
     /** @param {string} value */
     function reviewRowLabel(value) {
       const raw = String(value || '').trim();
@@ -113,7 +199,7 @@
       });
       element.addEventListener('keydown', event => {
         if ((event.key === 'Enter' || event.key === ' ') && !fromButton(event)) {
-          event.preventDefault(); focus();
+          event.preventDefault(); element.click();
         }
       });
       const header = documentRef.createElement('div');
@@ -138,13 +224,13 @@
       for (const [value, text] of decisions) {
         const button = documentRef.createElement('button');
         button.type = 'button'; button.className = 'review-' + value; button.textContent = text; button.disabled = Boolean(decision);
-        button.addEventListener('click', () => decide(value));
+        button.addEventListener('click', () => decideAt(element, () => decide(value)));
         actions.append(button);
       }
       if (decision) {
         const reset = documentRef.createElement('button');
         reset.type = 'button'; reset.className = 'reset-review'; reset.textContent = '撤销决定';
-        reset.addEventListener('click', () => decide(null));
+        reset.addEventListener('click', () => decideAt(element, () => decide(null)));
         actions.append(reset);
       }
       element.append(actions);
@@ -160,7 +246,12 @@
         if (fromButton(event)) return;
         focus();
       });
-      block.style.cursor = 'pointer';
+      block.tabIndex = 0;
+      block.addEventListener('keydown', event => {
+        if (event.target === block && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault(); block.click();
+        }
+      });
       const typeLabel = documentRef.createElement('span');
       typeLabel.className = 'oxy-type ' + change.type;
       typeLabel.textContent = change.type === 'insert' ? '插入' : change.type === 'delete' ? '删除' : '批注';
@@ -185,16 +276,16 @@
       const accept = documentRef.createElement('button');
       accept.type = 'button'; accept.className = 'review-accept';
       accept.textContent = '接受';
-      accept.addEventListener('click', () => decide(true));
+      accept.addEventListener('click', () => decideAt(block, () => decide(true)));
       const reject = documentRef.createElement('button');
       reject.type = 'button'; reject.className = 'review-reject';
       reject.textContent = '拒绝';
-      reject.addEventListener('click', () => decide(false));
+      reject.addEventListener('click', () => decideAt(block, () => decide(false)));
       actions.append(accept, reject);
       block.append(actions);
       return block;
     }
-    return { context, block, oxygen };
+    return { context, block, oxygen, refreshNavigation: () => navigation?.refresh() };
   }
   const api = { createReviewView };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaReviewView = api;

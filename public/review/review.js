@@ -17,7 +17,7 @@
     const { inlineDiff } = ditaCore;
     const diskBaselineNote = 'Git 基线不可用，显示与覆盖前磁盘版本的差异';
     const REVIEW_CONTEXT_SIZE = 3;
-    const reviewView = views.createReviewView({ document: dom.visualEditor?.ownerDocument || root.document, inlineDiff });
+    const reviewView = views.createReviewView({ document: dom.visualEditor?.ownerDocument || root.document, diff: dom.diff, inlineDiff });
     let storage;
     try { storage = root.localStorage; }
     catch (error) { console.warn('无法读取审阅进度存储', error); }
@@ -212,6 +212,7 @@
       empty.className = 'review-empty';
       empty.textContent = message;
       dom.diff.replaceChildren(empty);
+      reviewView.refreshNavigation();
     }
 
     /** @param {DocumentState} file */
@@ -335,6 +336,7 @@
     }
     /** @param {boolean} git @param {boolean} oxygen */
     function updateBulkButtons(git, oxygen) {
+      reviewView.refreshNavigation();
       const scope = dom.reviewScope?.value || 'git';
       const available = scope === 'oxygen' ? oxygen : git;
       dom.acceptAllButton.disabled = !available;

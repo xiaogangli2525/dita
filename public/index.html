@@ -239,12 +239,20 @@
       <div id="reviewPane" class="review-pane" aria-label="审阅变更">
         <div class="review-toolbar">
           <span class="review-title">审阅变更</span>
-          <label>全部操作范围 <select id="reviewScope"><option value="git">Git 工作区变更</option><option value="oxygen">Oxygen 跟踪修订</option></select></label>
-          <button id="acceptAllButton" type="button" title="接受所有修订">接受全部</button>
-          <button id="rejectAllButton" type="button" title="拒绝所有修订">拒绝全部</button>
-          <button id="closeReviewButton" type="button" title="关闭审阅面板">关闭审阅</button>
+          <div id="reviewNavigation" class="review-navigation" role="group" aria-label="定位待审变更" hidden>
+            <span id="reviewPosition" role="status"></span>
+            <button id="reviewPrevious" type="button" aria-controls="diff" title="上一处待审变更（卡片内按 ↑）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>上一处</button>
+            <button id="reviewNext" type="button" aria-controls="diff" title="下一处待审变更（卡片内按 ↓）">下一处<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          </div>
+          <button id="reviewMore" type="button" aria-controls="reviewTools" aria-expanded="false">批量与详情</button>
+          <div id="reviewTools">
+            <label>全部操作范围 <select id="reviewScope"><option value="git">Git 工作区变更</option><option value="oxygen">Oxygen 跟踪修订</option></select></label>
+            <button id="acceptAllButton" type="button" title="接受所有修订">接受全部</button>
+            <button id="rejectAllButton" type="button" title="拒绝所有修订">拒绝全部</button>
+            <button id="closeReviewButton" type="button" title="关闭审阅面板">关闭审阅</button>
+            <span class="review-legend" hidden><span>绿色下划线：新增</span><span>红色删除线：删除</span><span>接受后清除标记</span></span>
+          </div>
           <span id="reviewMeta" class="review-meta" role="status"></span>
-          <span class="review-legend" hidden><span>绿色下划线：新增</span><span>红色删除线：删除</span><span>接受后清除标记</span></span>
         </div>
         <div id="diff" class="diff"></div>
       </div>
