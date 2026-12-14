@@ -31,6 +31,17 @@ test('workspace shell preserves editing state across panels and delivery steps',
   await page.goto('http://127.0.0.1:' + port);
   await page.waitForFunction(() => window.DitaApp?.state.root);
 
+  await t.test('the start page reflects the selected manual and brings file search into view on mobile', async () => {
+    assert.match(await page.locator('#welcomeTitle').innerText(), /MQTT 应用指南/);
+    assert.equal(await page.locator('#welcomePath').innerText(), await page.locator('#mapSelect').inputValue());
+    await page.setViewportSize({ width: 390, height: 720 });
+    await page.click('#welcomeFind');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'workspaceSearchInput');
+    assert.ok(await page.locator('#workspaceSearchInput').isVisible());
+    await page.click('[data-view=map]');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1366, height: 768 });
+  });
   await t.test('compact shell keeps titles readable and source mode directly reachable', async () => {
     assert.equal(await page.locator('#inspector').isVisible(), false);
     await page.click('[data-menu=dita]');
@@ -38,7 +49,7 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.locator('#reviewPane').waitFor();
     assert.match(await page.locator('#diff').innerText(), /请先从左侧打开/);
     await page.click('#inspectorCloseButton');
-    await page.click('.map-open-author'); await page.waitForSelector('.map-topic-surface');
+    await page.click('#welcomeOpen'); await page.waitForSelector('.map-topic-surface');
     assert.match(await page.locator('#documentTitle').innerText(), /MQTT 应用指南/);
     assert.match(await page.locator('#tree').innerText(), /MQTT 功能概述/);
     assert.ok((await page.locator('#visualEditor').boundingBox()).height >= 560);

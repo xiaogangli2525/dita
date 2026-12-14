@@ -68,7 +68,7 @@
       session.refreshDirectory(result);
       dom.rootPath.textContent = state.root;
       dom.rootPath.title = state.root;
-      renderWorkspaceSwitches(); renderMapPicker(); updateTree(''); setActiveView(state.activeView);
+      renderWorkspaceSwitches(); renderMapPicker(); if (!state.activePath) renderTabs(); updateTree(''); setActiveView(state.activeView);
     }
     async function initialize() {
       busy = true; setSwitching(true);

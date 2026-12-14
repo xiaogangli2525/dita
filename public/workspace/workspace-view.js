@@ -26,6 +26,13 @@
       workspaceDirty.textContent = dirty ? dirty + ' 个待保存' : '已保存';
       workspaceDirty.dataset.state = dirty ? 'dirty' : 'saved';
       if (empty) empty.hidden = Boolean(file);
+      if (empty && !file) {
+        const map = state.maps.find(item => item.path === state.selectedMap);
+        document.getElementById('welcomeContext').textContent = map ? '当前手册' : '当前文档库';
+        document.getElementById('welcomeTitle').textContent = map?.title?.trim() || map?.name || map?.path || dom.repositorySelect?.selectedOptions[0]?.textContent || '文档工作台';
+        document.getElementById('welcomePath').textContent = map?.path || '查找已有文件，或从模板新建一篇文档。';
+        document.getElementById('welcomeOpen').hidden = !map;
+      }
       for(const control of [dom.saveButton,dom.saveAsButton,dom.downloadButton,dom.validateButton,dom.sourceButton,dom.visualButton,dom.previewButton,dom.reviewButton,dom.exportMenuButton])if(control)control.disabled=!file;
       A.authorNotes?.syncMode();
       document.title = file ? `${fileNameFromPath(file.path)} · DITA Lite` : 'DITA Lite · 文档工作台';
@@ -158,55 +165,14 @@
       });
     }
 
-    function makeTab(file) {
-      const tab = document.createElement('div');
-      tab.className = 'tab active';
-      tab.dataset.path = file.path;
-      tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(file.path===state.activePath));tab.tabIndex=file.path===state.activePath?0:-1;
-      const label = document.createElement('span');
-      label.textContent = A.documentLabel(file);
-      tab.title = file.path;
-      const dirty = document.createElement('span');
-      dirty.className = 'dirty';
-      const mapDirty = /\.ditamap$/i.test(file.path) && Array.from(state.mapAuthorPaths || []).some(path => state.filesMap.get(path)?.dirty);
-      dirty.hidden = !(file.dirty || mapDirty);
-      tab.setAttribute('aria-label',label.textContent+(dirty.hidden?'':'，未保存'));
-      dirty.textContent = '\u25CF';
-      const close = document.createElement('button');
-      close.className = 'close';
-      close.textContent = '\u00D7';
-      close.addEventListener('click', event => {
-        event.stopPropagation();
-        closeFile(file.path);
-      });
-      tab.append(label, dirty, close);
-      tab.addEventListener('click', () => { Promise.resolve(openFile(file.path)).catch(error=>setStatus(error.message,true)); });
-      tab.addEventListener('keydown',event=>{
-        if(event.target!==tab)return;
-        const tabs=[...dom.tabs.children],index=tabs.indexOf(tab);let next;
-        if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
-          event.preventDefault();next=event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):tabs[(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
-        }else if(event.key==='Enter'||event.key===' '){event.preventDefault();next=tab;}
-        else if(event.key==='Delete'){event.preventDefault();closeFile(file.path);[...dom.tabs.children].find(node=>node.dataset.path===state.activePath)?.focus();return;}
-        if(next){const path=next.dataset.path;Promise.resolve(openFile(path)).then(()=>[...dom.tabs.children].find(node=>node.dataset.path===path)?.focus()).catch(error=>setStatus(error.message,true));}
-      });
-      close.setAttribute('aria-label', '关闭 ' + label.textContent);
-      return tab;
-    }
-
+    const tabs = root.DitaDocumentTabs.create({
+      state, tabs: dom.tabs, label: A.documentLabel, openFile, closeFile,
+      report: message => setStatus(message, true)
+    });
     function renderTabs() {
       updateDocumentChrome();
       A.footnotes?.scheduleRefresh();
-      const fragment = document.createDocumentFragment();
-      for (const file of state.filesMap.values()) {
-        if (/\.ditamap$/i.test(state.activePath) && state.mapAuthorPaths?.has(file.path)) continue;
-        const tab = makeTab(file);
-        tab.classList.toggle('active', file.path === state.activePath);
-        fragment.append(tab);
-      }
-      dom.tabs.replaceChildren(fragment);
-      dom.tabs.hidden = dom.tabs.children.length < 2;
-      dom.tabs.setAttribute('role','tablist');dom.tabs.setAttribute('aria-label','已打开的文档');
+      tabs.render();
       if(state.activeView==='outline')renderOutline();
     }
 
