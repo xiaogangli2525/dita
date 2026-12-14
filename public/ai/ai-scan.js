@@ -6,6 +6,21 @@
     const status = get('aiScanStatus'), results = get('aiScanResults');
     let controller = null, report = null, targets = null, shown = 30, refreshTimer, loading = false, opening = 0;
     const progress = root.DitaAiScanStore;
+    const filters = get('aiScanFilters'), query = get('aiScanQuery'), stateFilter = get('aiScanState');
+    function resetFilters() {
+      query.value = ''; stateFilter.value = 'all'; filters.hidden = true;
+    }
+    function filter() {
+      shown = 30;
+      results.scrollTop = 0;
+      render();
+    }
+    stateFilter.addEventListener('change', filter);
+    query.addEventListener('input', event => {
+      if (event.isComposing) return;
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(filter, 120);
+    });
     let storage;
     try { storage = root.localStorage; } catch (error) { console.warn('无法读取扫描进度存储', error); }
     const scanStore = progress.createScanStore(storage);
@@ -45,17 +60,27 @@
       get('aiScanCancel').hidden = !controller;
       results.setAttribute('aria-busy', String(busy));
     }
-    function render() {
+    function render(after) {
       clearTimeout(refreshTimer);
       const scroll = results.scrollTop;
       results.replaceChildren();
       controls();
-      if (!report) return;
+      if (!report) { filters.hidden = true; return; }
       const run = report;
       const editableBlocks = new Map();
       const findings = [...run.findings.entries()].sort(([, a], [, b]) => Number(a.category === 'wording') - Number(b.category === 'wording'))
         .map(([key, finding]) => ({ key, finding, state: findingState(run, key, finding) }));
       const count = state => findings.filter(entry => entry.state === state).length;
+      filters.hidden = !findings.length;
+      const queue = root.DitaAiScanQueue.select(findings, {
+        query: query.value, state: stateFilter.value, shown, after,
+        text: ({ finding }) => [core.categories[finding.category], finding.summary, finding.suggestion,
+          ...finding.evidence.flatMap(ref => {
+            const input = run.records.get(ref.id).input;
+            return [ref.quote, input.path, ...input.conditions];
+          })].join(' ')
+      });
+      shown = queue.limit;
       const heading = document.createElement('h3');
       heading.textContent = run.snapshot.path + ' · ' + findings.length + ' 条建议';
       results.append(heading);
@@ -67,6 +92,7 @@
       if (findings.length) {
         const summary = document.createElement('p'); summary.className = 'ai-muted ai-scan-summary';
         summary.textContent = count('pending') + ' 条待核对 · ' + count('applied') + ' 条已处理 · ' + count('stale') + ' 条需重扫';
+        if (queue.total !== findings.length) summary.textContent += ' · 匹配 ' + queue.total + ' 条';
         results.append(summary);
       }
       const warnings = [...report.warnings, ...report.errors];
@@ -81,7 +107,14 @@
         }
         details.append(summary, list); results.append(details);
       }
-      for (const { key, finding, state } of findings.slice(0, shown)) {
+      if (findings.length && !queue.total) {
+        const empty = document.createElement('p'); empty.className = 'ai-muted'; empty.setAttribute('role', 'status');
+        empty.textContent = '没有匹配的建议，请调整筛选条件。';
+        const reset = document.createElement('button'); reset.type = 'button'; reset.textContent = '显示全部建议';
+        reset.addEventListener('click', () => { resetFilters(); filter(); query.focus(); });
+        results.append(empty, reset);
+      }
+      for (const { key, finding, state } of queue.items) {
         const card = document.createElement('article'); card.className = 'ai-scan-card'; card.dataset.finding = key;
         const category = document.createElement('span'), title = document.createElement('h4'), suggestion = document.createElement('p');
         category.className = 'ai-eyebrow'; category.textContent = core.categories[finding.category];
@@ -160,10 +193,7 @@
                   },
                   applied() {
                     run.applied.set(key, ref);
-                    render();
-                    const cards = [...results.querySelectorAll('.ai-scan-card')], index = cards.findIndex(item => item.dataset.finding === key);
-                    const next = [...cards.slice(index + 1), ...cards.slice(0, index)].find(item => item.querySelector('button:not(:disabled)'));
-                    next?.querySelector('button:not(:disabled)').focus();
+                    render(key);
                   }
                 });
               } catch (error) { status.textContent = error.message; }
@@ -174,12 +204,19 @@
         }
         results.append(card);
       }
-      if (findings.length > shown) {
+      if (queue.total > shown) {
         const more = document.createElement('button'); more.type = 'button'; more.textContent = '显示更多建议';
         more.addEventListener('click', () => { shown += 30; render(); });
         results.append(more);
       }
       results.scrollTop = scroll;
+      if (after !== undefined) {
+        const target = results.querySelectorAll('.ai-scan-card')[queue.next];
+        if (target) {
+          target.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest' });
+        } else stateFilter.focus({ preventScroll: true });
+      }
     }
     function updateReport(run) {
       run.errors = []; run.findings = new Map();
@@ -235,7 +272,7 @@
       if (!target) return null;
       const ticket = ++opening, workspace = A.api.token;
       loading = true; controls(); activity(); status.textContent = '正在读取手册快照…';
-      if (reset || report?.snapshot.path !== target) results.replaceChildren();
+      if (reset || report?.snapshot.path !== target) { resetFilters(); results.replaceChildren(); }
       try {
         const snapshot = await A.manual.capture(target);
         if (ticket !== opening || workspace !== A.api.token) return null;
@@ -342,7 +379,7 @@
     for (const event of ['file:closed', 'project:changed', 'note-rules:changed']) {
       A.events.on(event, () => { if (report && !panel.hidden && !controller) render(); });
     }
-    A.events.on('workspace:willChange', () => { stop(); clearTimeout(refreshTimer); report = null; status.textContent = ''; results.replaceChildren(); });
+    A.events.on('workspace:willChange', () => { stop(); clearTimeout(refreshTimer); resetFilters(); report = null; status.textContent = ''; results.replaceChildren(); });
     return { open, running: () => Boolean(controller) || loading };
   }
   root.DitaAiScan = { createController };

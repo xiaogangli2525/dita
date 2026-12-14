@@ -97,7 +97,9 @@
       get('aiUseCurrent').hidden = !targetChanged();
       get('aiUseCurrent').disabled = locked;
       get('aiLocate').disabled = locked; get('aiCancel').hidden = !busy;
-      get('aiChanges').querySelectorAll('input,button').forEach(node => { node.disabled = locked || Boolean(recoveryBlocked); });
+      get('aiChanges').querySelectorAll('input,button').forEach(node => {
+        node.disabled = locked || Boolean(recoveryBlocked) || (node.dataset.applyOne !== undefined && !checked.has(node.dataset.applyOne));
+      });
       get('aiApply').textContent = '应用已选 ' + checked.size + ' 处';
       get('aiApply').disabled = locked || !checked.size || !proposal || Boolean(recoveryBlocked); get('aiInputs').disabled = locked; get('aiSettingsButton').disabled = locked || scanner.running();
       get('aiScanButton').disabled = locked || !filePath || !configuration;
@@ -314,6 +316,15 @@
           } catch (error) { restoreReview(); say(error.message, true); }
         });
         location.append(jump);
+        if (result.changes.length > 1) {
+          const one = document.createElement('button'), original = proposal;
+          one.type = 'button'; one.dataset.applyOne = change.id; one.textContent = '只应用此处';
+          one.title = '仅应用已勾选的这一处，其余修改保留在提案中';
+          one.addEventListener('click', () => {
+            if (original === proposal && input.checked) void apply('', change.id);
+          });
+          location.append(one);
+        }
         for (const [label, value, name] of [['原文', change.text, 'before'], ['修改后', change.after, 'after']]) {
           const cell = document.createElement('div'), heading = document.createElement('strong'), text = document.createElement('pre');
           cell.className = 'ai-' + name; heading.textContent = label; highlight(text, value, name === 'before' ? change.after : change.text); cell.append(heading, text); row.append(cell);
@@ -352,13 +363,14 @@
         if (id === generation) { controller = null; busy = false; controls(); scheduleSave(); if (get('aiConversation').children.length) { get('aiReply').focus({ preventScroll: true }); dialog.scrollTop = dialog.scrollHeight; } }
       }
     }
-    async function apply(command = '') {
+    async function apply(command = '', only) {
       if (!proposal || busy || connection.saving) return;
       if (!checked.size) { get('aiDiff').open = true; say('请先核对原文并勾选需要应用的修改。'); return; }
       const captured = selected, history = thread.context(), id = ++generation;
       try {
         fresh(); busy = true; controls();
-        const split = core.partition(captured, history.previousResult, checked);
+        if (only !== undefined && !checked.has(only)) throw Error('请先核实并勾选这处修改。');
+        const split = core.partition(captured, history.previousResult, only === undefined ? checked : new Set([only]));
         const bind = (before, content) => store.createProposal({ file: store.createDocument({ path: captured.path, content: before }), workspaceToken: token, content }, A.validateXml);
         const pending = bind(captured.source, split.accepted.content);
         const remaining = split.remaining && bind(pending.after, split.result.content);
