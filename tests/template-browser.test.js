@@ -150,6 +150,8 @@ test('replaceable enterprise delivery templates', async t => {
     assert.equal(await page.locator('#exportTemplatePanel').isVisible(), true);
     assert.equal(await page.locator('#exportTemplate').inputValue(), 'enterprise-blue@1.2.0');
     assert.match(await page.locator('#exportTemplateInfo').innerText(), /Word/);
+    await page.click('#modelExportForm [value=check]'); await page.locator('[data-delivery-step=export]:enabled').waitFor();
+    assert.match(await page.locator('#deliveryReadySummary').innerText(), /v1\.2\.0/);
     const bytes = await download(); assert.equal(bytes.subarray(0, 2).toString(), 'PK');
     const record = await page.evaluate(() => window.DitaApp.lastDeliveryRecord);
     assert.equal(record.template.id, 'enterprise-blue'); assert.equal(record.template.version, '1.2.0');
@@ -165,6 +167,8 @@ test('replaceable enterprise delivery templates', async t => {
     await start(); await delivery('docx');
     assert.equal(await page.locator('#exportTemplate').inputValue(), '');
     assert.equal(await page.locator('#exportTemplateFields').isVisible(), false);
+    await page.click('#modelExportForm [value=check]'); await page.locator('[data-delivery-step=export]:enabled').waitFor();
+    assert.match(await page.locator('#deliveryReadySummary').innerText(), /基础版式/);
     const bytes = await download(); assert.equal(bytes.subarray(0, 2).toString(), 'PK');
     assert.equal(await page.evaluate(() => window.DitaApp.lastDeliveryRecord.template), null);
   });

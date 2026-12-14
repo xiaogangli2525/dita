@@ -277,6 +277,36 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     assert.equal(await frame.locator('#kbArticle .export-footnotes > ol > li').count(), 25);
     await page.click('#knowledgePreviewClose'); await page.click('#knowledgeClose');
   });
+  await stage('chapter symbols support keyboard selection, temporary drafts and explicit application on narrow screens', async () => {
+    await page.click('#knowledgeButton');
+    await page.locator('.knowledge-part').first().getByRole('button', { name: '检索属性' }).click();
+    const chapter = page.locator('#knowledgeEntry'), path = 'topics/r_at_mhttpcfg.dita';
+    await chapter.selectOption(path);
+    const original = await page.locator('#knowledgeDefinitions').inputValue();
+    const symbol = page.getByRole('button', { name: 'header_len', exact: true });
+    await symbol.focus(); await page.keyboard.press('Space');
+    assert.equal(await symbol.getAttribute('aria-pressed'), 'true');
+    const edited = await page.locator('#knowledgeDefinitions').inputValue();
+    assert.ok(edited.split('\n').includes('header_len'));
+    await page.setViewportSize({ width: 390, height: 720 });
+    await page.click('#knowledgeSymbolsMore');
+    assert.equal(await page.locator('#knowledgeSymbolsMore').getAttribute('aria-expanded'), 'true');
+    assert.ok(await page.locator('#knowledgeSymbolChoices button:visible').count() > 8);
+    assert.equal(await page.locator('#knowledgeMetadataDialog .knowledge-scroll').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    assert.ok(await page.locator('#knowledgeMetadataSave').evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+    await page.fill('#knowledgeAliases', '通信参数设置');
+    await chapter.selectOption({ index: 0 }); await chapter.selectOption(path);
+    assert.equal(await page.locator('#knowledgeAliases').inputValue(), '通信参数设置');
+    assert.equal(await page.locator('#knowledgeDefinitions').inputValue(), edited);
+    await symbol.click();
+    assert.equal(await page.locator('#knowledgeDefinitions').inputValue(), original);
+    await page.click('#knowledgeMetadataClose');
+    await page.setViewportSize({ width: 1440, height: 1020 });
+    await page.locator('.knowledge-part').first().getByRole('button', { name: '检索属性' }).click();
+    await chapter.selectOption(path);
+    assert.notEqual(await page.locator('#knowledgeAliases').inputValue(), '通信参数设置');
+    await page.click('#knowledgeMetadataClose'); await page.click('#knowledgeClose');
+  });
   await stage('closing during filter loading cannot erase remembered publication conditions on a workspace change', async () => {
     const initial = await page.evaluate(() => window.DitaApp.state.currentBranch), endpoint = '**/api/filters'; let release;
     const hold = new Promise(resolve => { release = resolve; });

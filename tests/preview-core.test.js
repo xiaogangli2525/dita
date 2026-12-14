@@ -93,3 +93,13 @@ test('HTML and Markdown include full inline footnotes with unique references acr
   assert.match(md, /\[\^1\]: .*Note 0 with \*\*format\*\*/);
   assert.match(md, /\[\^2\]: .*Note 1 with \*\*format\*\*/);
 });
+
+test('Markdown preview keeps pipe-led command output and only consumes a matching delimiter row', () => {
+  const { renderMarkdownToHtml } = require('../public/delivery/markdown-preview');
+  const text = renderMarkdownToHtml('|+HTTP: 0,200\n\n|UART|TX|\n|GPIO|RX|\n\n|A|B|\n|---|');
+  for (const literal of ['|+HTTP: 0,200', '|UART|TX|', '|GPIO|RX|', '|A|B|', '|---|']) assert.ok(text.includes(literal));
+  assert.doesNotMatch(text, /<table>/);
+  const table = renderMarkdownToHtml('|接口|含义|\n|:---|---:|\n|UART|串口\\|串行口|');
+  assert.match(table, /<th>接口<\/th><th>含义<\/th>/);
+  assert.match(table, /<td>UART<\/td><td>串口\|串行口<\/td>/);
+});

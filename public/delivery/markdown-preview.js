@@ -1,18 +1,23 @@
+// @ts-check
 'use strict';
 (function (root) {
   const assets = typeof module !== 'undefined' ? require('../asset-core') : root.DitaAssetCore;
 
+  /** @param {string} text */
   function escapeHtmlAttr(text) {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   const codeSpan = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g;
+  /** @param {string} value */
   function codeContent(value) {
     const text = value.replace(/[\r\n]+/g, ' ');
     return text.startsWith(' ') && text.endsWith(' ') && /[^ ]/.test(text) ? text.slice(1, -1) : text;
   }
 
+  /** @param {string} md */
   function highlightMarkdown(md) {
+    /** @param {unknown} t */
     function esc(t) { return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
     const lines = esc(md).split(/\n/);
     let out = [];
@@ -43,24 +48,31 @@
     }
     return out.join('\n');
   }
+  /** @param {string} md @returns {string} */
   function renderMarkdownToHtml(md) {
+    /** @param {unknown} value */
     const esc = value => escapeHtmlAttr(String(value));
     // Decode exported text entities once, then escape for the HTML output.
+    /** @type {Record<string,string>} */
     const entities = { amp: '&', lt: '<', gt: '>' };
+    /** @param {string} value */
     const plain = value => esc(value.replace(/&(amp|lt|gt|#(?:42|91|92|93|95|96|124|126));/g,
       (_, name) => name[0] === '#' ? String.fromCharCode(Number(name.slice(1))) : entities[name]));
+    /** @param {string} src */
     function imgSrc(src) {
       if (/^data:image\/(?:png|jpe?g|gif|bmp|webp|svg\+xml);base64,[a-z\d+/=]+$/i.test(src)) return src;
       if (!assets.safeLinkHref(src) || /^[a-z][a-z\d+.-]*:/i.test(src) && !/^https?:/i.test(src)) return '';
       if (/^https?:/i.test(src) || src.startsWith('/')) return src;
       return '/api/asset?path=' + encodeURIComponent(src);
     }
+    /** @param {string} text @param {boolean} inCell */
     function textStyle(text, inCell) {
       const escaped = inCell ? text.replace(/\\\\/g, '\\').split(/<br\s*\/?>/i).map(plain).join('<br>') : plain(text);
       return escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
         .replace(/~~([^~]+)~~/g, '<del>$1</del>').replace(/\*([^*]+)\*/g, '<em>$1</em>')
         .replace(/\[\^(\d+)\]/g, '<sup class="fn-ref">[$1]</sup>');
     }
+    /** @param {string} value */
     function literalCellCode(value) {
       // Only the exact generated wrapper is accepted; decoded content is
       // escaped again, so arbitrary HTML in a code sample remains inert.
@@ -69,6 +81,7 @@
         return cp <= 0x10ffff ? String.fromCodePoint(cp) : entity;
       }));
     }
+    /** @param {string} text */
     function inline(text, inCell = false) {
       // Parse source tokens once. Formatting must never run over generated tags
       // or their attribute values, which could turn nested Markdown into HTML.
@@ -79,7 +92,7 @@
         result += textStyle(text.slice(cursor, match.index), inCell);
         // Recognise only publication-generated empty anchors, never arbitrary
         // authored HTML or event attributes.
-        if (match.groups.anchor !== undefined) result += '<a id="' + esc(match.groups.anchor) + '"></a>';
+        if (match.groups?.anchor !== undefined) result += '<a id="' + esc(match.groups.anchor) + '"></a>';
         else if (inCell && match[6] !== undefined) result += '<pre><code>' + literalCellCode(match[6]) + '</code></pre>';
         else if (inCell && match[7] !== undefined) result += '<code>' + plain(match[7]) + '</code>';
         else if (match[1] !== undefined) result += '<code>' + esc(codeContent(match[2])) + '</code>';
@@ -93,6 +106,7 @@
       }
       return result + textStyle(text.slice(cursor), inCell);
     }
+    /** @param {string} line */
     function tableCells(line) {
       const cells = [];
       let cell = '', backslashes = 0;
@@ -127,8 +141,8 @@
         html += '<pre><code' + (lang ? ' class="language-' + esc(lang) + '"' : '') + '>' + esc(code.replace(/\n$/,'')) + '</code></pre>\n';
         continue;
       }
-      if (/^(#{1,3})\s+/.test(line)) {
-        const m = line.match(/^(#{1,3})\s+(.*)/);
+      const m = line.match(/^(#{1,3})\s+(.*)/);
+      if (m) {
         const level = m[1].length;
         html += '<h' + level + '>' + inline(m[2]) + '</h' + level + '>\n';
         i++; continue;
@@ -140,31 +154,32 @@
         html += '<blockquote>' + renderMarkdownToHtml(bq) + '</blockquote>\n';
         continue;
       }
-      if (/^\|/.test(line)) {
-        let tableLines = [];
-        while (i < lines.length && /^\|/.test(lines[i])) { tableLines.push(lines[i]); i++; }
-        if (tableLines.length >= 2) {
-          const header = tableCells(tableLines[0]);
+      if (line.startsWith('|') && lines[i + 1]?.startsWith('|')) {
+        const header = tableCells(line), separator = tableCells(lines[i + 1]);
+        // A literal pipe at the start of a CLI example is ordinary text.
+        if (header.length && header.length === separator.length && separator.every(cell => /^:?-+:?$/.test(cell))) {
+          i += 2;
           html += '<table><thead><tr>';
           header.forEach(h => html += '<th>' + inline(h, true) + '</th>');
           html += '</tr></thead><tbody>';
-          for (let r = 2; r < tableLines.length; r++) {
-            const cells = tableCells(tableLines[r]);
+          while (i < lines.length && lines[i].startsWith('|')) {
+            const cells = tableCells(lines[i++]);
             html += '<tr>';
             header.forEach((_, col) => html += '<td>' + inline(cells[col] || '', true) + '</td>');
             html += '</tr>';
           }
           html += '</tbody></table>\n';
+          continue;
         }
-        continue;
       }
       const item = /^(?:[-*]|\d+\.)( +)/.exec(line);
       if (item) {
         const ordered = /^\d/.test(line), tag = ordered ? 'ol' : 'ul';
         const marker = ordered ? /^\d+\. +/ : /^[-*] +/;
         html += '<' + tag + '>';
-        while (i < lines.length && marker.test(lines[i])) {
-          const prefix = lines[i].match(marker)[0];
+        while (i < lines.length) {
+          const prefix = marker.exec(lines[i])?.[0];
+          if (!prefix) break;
           const content = [lines[i].slice(prefix.length)];
           i++;
           while (i < lines.length) {

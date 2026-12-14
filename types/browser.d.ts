@@ -1,5 +1,8 @@
 export {};
 declare global {
+  var DitaKnowledgeMetadataUI: typeof import('../public/knowledge/knowledge-metadata-ui');
+  var DitaDeliveryView: typeof import('../public/delivery/delivery-view');
+  var DitaMarkdownPreview: typeof import('../public/delivery/markdown-preview');
   var DitaKnowledgeRanking: typeof import('../public/knowledge/knowledge-ranking');
   var DitaNoteRuleStore: typeof import('../public/note-rule-store');
   var DitaVisualCore: typeof import('../public/app-core');
