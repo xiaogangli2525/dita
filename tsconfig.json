@@ -60,7 +60,9 @@
     "lib/map-reader.js",
     "lib/knowledge-structure.js",
     "lib/knowledge-module-reader.js",
-    "lib/document-files.js"
+    "lib/document-files.js",
+    "lib/ai-settings.js",
+    "lib/ai-routes.js"
   ],
   "include": [
     "public/ai/**/*.js",

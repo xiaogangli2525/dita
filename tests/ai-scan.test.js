@@ -262,3 +262,24 @@ test('review continues across pages, filtered-out receipts and the end of a scan
   assert.equal(select(rows, { ...options, query: 'HTTP' }).next, -1);
   assert.equal(select(rows, { ...options, state: 'stale' }).next, -1);
 });
+
+test('a damaged cached outcome is isolated and incomplete comparisons remain retryable', () => {
+  const { storage, run } = progressFixture();
+  createScanStore(storage).save(run);
+  const read = () => createScanStore(storage).load(run.snapshot, run.batches, run.profile);
+  const key = 'dita.ai-scan.v1:' + JSON.stringify([run.snapshot.root, run.snapshot.branch, run.snapshot.path]);
+  const saved = JSON.parse(storage.getItem(key));
+  saved.outcomes[1] = null;
+  storage.setItem(key, JSON.stringify(saved));
+  assert.equal(read().outcomes.get(0).status, 'done');
+  assert.equal(read().discarded, 1);
+  saved.sources = [];
+  run.snapshot.files.clear();
+  storage.setItem(key, JSON.stringify(saved));
+  assert.equal(read().outcomes.size, 0);
+  const batch = { phase: 'cross', command: 'AT+TEST', evidence: run.batches.flatMap(b => b.evidence) };
+  const partial = mergeResult(batch, { findings: [], covered: ['e0'] });
+  assert.equal(partial.failures.length, 1);
+  assert.equal(mergeResult(batch, { findings: [], covered: ['e1'] }, partial).failures.length, 1);
+  assert.equal(mergeResult(batch, { findings: [] }, partial).failures.length, 0);
+});
