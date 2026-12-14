@@ -169,3 +169,38 @@ test('repository discovery and branch switching respect nested repositories and 
   assert.equal(git(root, 'branch', '--show-current'), 'main');
   assert.equal(await fs.readFile(sibling, 'utf8'), '<main/>');
 });
+
+test('knowledge scheduling caps concurrency, drains active work and respects cancellation', async () => {
+  const { forEachSource } = require('../public/knowledge/knowledge-operations');
+  const seen = [];
+  let release, current = true, active = 0, peak = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const done = forEachSource([1, 2, 3, 4], () => current, async (value, index) => {
+    assert.equal(value, index + 1);
+    seen.push(value);
+    peak = Math.max(peak, ++active);
+    if (value === 1) await gate;
+    if (value === 3) current = false;
+    active--;
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.equal(peak, 2);
+  assert.equal(active, 1);
+  release();
+  await done;
+  assert.equal(active, 0);
+  assert.deepEqual(seen, [1, 2, 3]);
+});
+
+test('unexpected knowledge errors stop scheduling and settle both active requests before retry', async () => {
+  const { forEachSource } = require('../public/knowledge/knowledge-operations');
+  const events = [];
+  await assert.rejects(forEachSource([1, 2, 3], () => true, async value => {
+    events.push(value);
+    if (value === 1) throw Error('failed');
+    await new Promise(resolve => setImmediate(resolve));
+    events.push('finished');
+  }), /failed/);
+  assert.deepEqual(events, [1, 2, 'finished']);
+});

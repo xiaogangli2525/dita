@@ -44,6 +44,25 @@
       }
     };
   }
-  const api = { createOperations };
+  /** The server admits two knowledge requests. Drain both lanes before
+   * verifying any receipt, returning on cancellation, or reporting a failure.
+   * @template T
+   * @param {readonly T[]} items
+   * @param {() => boolean} current
+   * @param {(item: T, index: number) => Promise<void>} visit
+   */
+  async function forEachSource(items, current, visit) {
+    let next = 0, stopped = false;
+    async function worker() {
+      while (!stopped && next < items.length && current()) {
+        const index = next++;
+        try { await visit(items[index], index); }
+        catch (error) { stopped = true; throw error; }
+      }
+    }
+    const results = await Promise.allSettled([worker(), worker()]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  }
+  const api = { createOperations, forEachSource };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeOperations = api;
 })(typeof window === 'undefined' ? globalThis : window);

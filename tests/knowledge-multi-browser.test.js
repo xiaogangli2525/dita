@@ -115,10 +115,34 @@ test('one publication plan captures real HTTP and a separate Git manual without 
   await stage('configure both libraries once, check them together, and preserve the active unsaved editor', async () => {
     await configure(http, map, 'filters/filter_tbd.ditaval', 'HTTP'); await configure(tcp, 'tcp.ditamap', 'g.ditaval', 'TCP');
     assert.equal(await page.locator('.knowledge-part').count(), 2); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), true);
-    await check(); assert.match(await page.locator('#knowledgeStatus').innerText(), /2\/2/); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
+    // Force TCP to finish first. The first card and every receipt must wait for HTTP.
+    const endpoint = '**/api/knowledge/capture', verifications = [];
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    const onRequest = request => { if (request.url().endsWith('/api/knowledge/verify')) verifications.push(request.postDataJSON().repositoryRoot); };
+    page.on('request', onRequest);
+    await page.route(endpoint, async route => {
+      if (route.request().postDataJSON().repositoryRoot === http) await hold;
+      await route.continue();
+    });
+    try {
+      await page.click('#knowledgeBatchCheck');
+      await page.locator('.knowledge-part[data-source-state="success"]').filter({ hasText: 'TCP文档库' }).waitFor();
+      assert.equal(await page.locator('.knowledge-part').first().getAttribute('data-source-state'), 'running');
+      assert.deepEqual(verifications, []);
+      assert.equal(await page.locator('#knowledgeDownload').isDisabled(), true);
+      release();
+      await page.locator('#knowledgeStatus').filter({ hasText: '核对完成' }).waitFor();
+    } finally {
+      release();
+      await page.unroute(endpoint);
+      page.off('request', onRequest);
+    }
+    assert.deepEqual(verifications.sort(), [http, tcp].sort());
+    assert.match(await page.locator('#knowledgeStatus').innerText(), /2\/2/); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
     assert.deepEqual(await page.evaluate(() => ({ root: window.DitaApp.state.root, branch: window.DitaApp.state.currentBranch, token: window.DitaApp.api.token, content: window.DitaApp.state.filesMap.get('scratch.dita').current })), identity);
     assert.equal(git(tcp, 'branch', '--show-current'), 'main');
-    const files = await archive(), manifest = JSON.parse(strFromU8(files['docs/manifest.json'])); assert.equal(manifest.manuals.length, 2);
+    const files = await archive(), manifest = JSON.parse(strFromU8(files['docs/manifest.json'])); assert.deepEqual(manifest.manuals.map(item => item.source.repository), ['HTTP文档库', 'TCP文档库']);
     const html = strFromU8(files['docs/index.html']); assert.match(html, /TCP_G_NOTE/); assert.match(html, /TCP_SHARED_G/);
     const manual = manifest.manuals.find(item => item.source.repository === 'TCP文档库');
     const standalone = strFromU8(files['docs/' + manual.file]); assert.match(standalone, /TCP_SHARED_G/); assert.doesNotMatch(standalone, /PRIVATE_TCP_N/); assert.doesNotMatch(html, /PRIVATE_TCP_N|UNSAVED_BUFFER_KEPT/);

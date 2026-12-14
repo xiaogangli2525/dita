@@ -34,8 +34,12 @@ async function processTreeKiB(roots) {
 async function measure(page, roots, plan, file, zip) {
   await page.waitForFunction(() => window.DitaApp?.state.root);
   await page.click('#knowledgeButton');
+  await page.locator('#knowledgeDialog[open]').waitFor();
   await page.setInputFiles('#knowledgePlanImport', file);
-  await page.waitForFunction(n => document.querySelectorAll('.knowledge-part').length === n, plan.sources.length);
+  await page.waitForFunction(n => document.getElementById('knowledgeError').textContent ||
+    (document.querySelectorAll('.knowledge-part').length === n && !document.getElementById('knowledgeBatchCheck').disabled), plan.sources.length);
+  const importError = await page.locator('#knowledgeError').textContent();
+  if (importError) throw Error(importError);
   let peak = 0, sampling, memoryError;
   async function sample() {
     try { peak = Math.max(peak, await processTreeKiB(roots)); }
@@ -44,6 +48,14 @@ async function measure(page, roots, plan, file, zip) {
   await sample();
   const timer = setInterval(() => { if (!sampling) sampling = sample().finally(() => { sampling = null; }); }, 1000);
   try {
+    const tasks = await page.evaluateHandle(() => {
+      const durations = [];
+      const observer = new window.PerformanceObserver(list => {
+        for (const entry of list.getEntries()) durations.push(entry.duration);
+      });
+      observer.observe({ type: 'longtask' });
+      return { durations, observer };
+    });
     const start = performance.now();
     await page.click('#knowledgeBatchCheck');
     await page.waitForFunction(() => document.getElementById('knowledgeStatus').textContent.startsWith('核对完成'), null, { timeout });
@@ -58,24 +70,31 @@ async function measure(page, roots, plan, file, zip) {
     const [download] = await Promise.all([Promise.race([downloaded, failed]), page.click('#knowledgeDownload')]);
     await download.saveAs(zip);
     const finished = performance.now();
+    const mainThread = await tasks.evaluate(({ durations, observer }) => {
+      for (const entry of observer.takeRecords()) durations.push(entry.duration);
+      observer.disconnect();
+      return { longTasks: durations.length, longestTaskMs: Math.round(Math.max(0, ...durations)),
+        blockingMs: Math.round(durations.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0)) };
+    });
+    await tasks.dispose();
     await sample();
     const archive = await fs.readFile(zip);
     const files = unzipSync(archive, { filter: entry => entry.name === 'docs/manifest.json' });
     const manifest = JSON.parse(strFromU8(files['docs/manifest.json']));
     if (manifest.manuals.length !== plan.sources.length || !!manifest.semantic !== !!plan.semantic) throw Error('导出手册数量或语义索引与方案不符');
-    return { manuals: manifest.manuals.length, chapters: manifest.manuals.reduce((sum, item) => sum + item.chapters, 0),
+    return { ...mainThread, manuals: manifest.manuals.length, chapters: manifest.manuals.reduce((sum, item) => sum + item.chapters, 0),
       chunks: manifest.semantic?.chunks || 0, zipBytes: archive.length, verifyMs: Math.round(checked - start),
       exportMs: Math.round(finished - checked), totalMs: Math.round(finished - start), peakRssMiB: peak ? Math.round(peak / 1024) : null,
       ...(memoryError ? { memoryWarning: memoryError } : {}), ...(plan.semantic ? { vectors: await page.locator('#knowledgeVectorStatus').innerText() } : {}) };
   } finally { clearInterval(timer); await sampling; }
 }
 
-async function benchmark(file, plan, cache) {
+async function benchmark(file, plan, cache, repositoriesRoot) {
   const socket = net.createServer(); socket.listen(0, '127.0.0.1'); await once(socket, 'listening');
   const port = socket.address().port; await new Promise(resolve => socket.close(resolve));
   const docRoot = plan.sources[0].repositoryRoot;
   const server = fork(__filename, ['--serve'], { silent: true, env: { ...process.env, HOST: '127.0.0.1', PORT: String(port),
-    DOCS_ROOT: docRoot, REPOSITORIES_ROOT: process.env.REPOSITORIES_ROOT || path.dirname(docRoot),
+    DOCS_ROOT: docRoot, REPOSITORIES_ROOT: repositoriesRoot || process.env.REPOSITORIES_ROOT || path.dirname(docRoot),
     DITA_SEMANTIC_CACHE_DIR: cache, PUBLIC_ORIGIN: '', DITA_DEMO_MODE: '0' } });
   server.stderr.pipe(process.stderr); server.stdout.resume();
   const closed = once(server, 'exit'); let launcher;
@@ -91,20 +110,27 @@ async function benchmark(file, plan, cache) {
     finally { if (server.exitCode == null && server.signalCode == null) server.kill(); await closed; }
   }
 }
-async function main() {
-  const [file] = process.argv.slice(2);
-  if (!file || process.argv.length !== 3) throw Error('用法：node scripts/benchmark-knowledge-plan.js <本机知识库发布方案.json>');
+async function runPlan(file, { changeFixture, repositoriesRoot } = {}) {
   const plan = normalizePlan(JSON.parse(await fs.readFile(file, 'utf8')));
   if (!plan.sources.length) throw Error('发布方案没有手册来源');
   const cache = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-plan-benchmark-'));
   try {
-    for (const pass of plan.semantic ? ['cold', 'warm'] : ['cold']) {
-      const stats = await benchmark(path.resolve(file), plan, cache);
+    const passes = plan.semantic ? ['cold', 'warm'] : ['cold'];
+    if (changeFixture) passes.push('changed');
+    for (const pass of passes) {
+      if (pass === 'changed') await changeFixture();
+      const stats = await benchmark(path.resolve(file), plan, cache, repositoriesRoot);
       console.log(JSON.stringify({ pass, model: plan.model, sdkVersion: plan.sdkVersion, platform: process.platform, ...stats }));
     }
   } finally { await fs.rm(cache, { recursive: true, force: true }); }
 }
-if (process.argv[2] === '--serve' && process.send) {
+async function main() {
+  if (process.argv.length !== 3) throw Error('用法：node scripts/benchmark-knowledge-plan.js <本机知识库发布方案.json>');
+  await runPlan(process.argv[2]);
+}
+
+if (require.main !== module) module.exports = { runPlan };
+else if (process.argv[2] === '--serve' && process.send) {
   const { server } = require('../server');
   process.once('disconnect', () => { server.close(); server.closeAllConnections(); });
   server.listen(Number(process.env.PORT), '127.0.0.1', () => process.send('ready'));

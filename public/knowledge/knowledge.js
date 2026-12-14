@@ -149,6 +149,7 @@
       details.append(summary, list); parent.append(details);
     }
     function renderCollection() {
+      const cards = new Map();
       const list = get('knowledgeCollection'); list.replaceChildren();
       get('knowledgeCount').textContent = parts.size + '/' + recipes.size + ' 份已核对';
       if (!recipes.size) { const p = document.createElement('p'); p.className = 'knowledge-empty'; p.textContent = '从左侧选择功能手册，加入本次发布。\n切换文档库后，可以继续加入其它仓库的手册。'; list.append(p); }
@@ -176,10 +177,12 @@
         action('移除', () => { parts.delete(key); recipes.delete(key); sourceStates.delete(key); if (!recipes.size) chosenModel = ''; invalidate(); renderCollection(); });
         const progress = document.createElement('p'); progress.className = 'knowledge-source-state'; progress.textContent = sourceStates.get(key)?.message || '';
         card.append(title, source, details, policy, progress);
+        cards.set(key, { card, progress });
         renderNoteIssues(card, sourceStates.get(key)?.noteIssues, recipe, related => batch([key, ...related]));
         actions.className = 'knowledge-part-actions'; card.append(actions); list.append(card);
       }
       controls();
+      return cards;
     }
     function quickFields(pref) {
       get('knowledgeVersion').value = pref.version || ''; get('knowledgePrefixes').checked = !!pref.prefixes;
@@ -295,28 +298,44 @@
       const task = operations.begin('checking'), staged = new Map();
       error(''); invalidate();
       for (const key of keys) { parts.delete(key); sourceStates.set(key, { state: 'pending', message: '等待核对' }); }
-      renderCollection();
+      const cards = renderCollection();
+      function progress(key, state, message, noteIssues) {
+        sourceStates.set(key, { state, message, noteIssues });
+        const item = cards.get(key);
+        item.card.dataset.sourceState = state;
+        item.progress.textContent = message;
+      }
+      const { forEachSource } = root.DitaKnowledgeOperations;
       try {
-        for (const [index, key] of keys.entries()) {
-          if (!task.current()) return;
-          const recipe = recipes.get(key); sourceStates.set(key, { state: 'running', message: '正在读取与检查来源…' }); renderCollection();
+        await forEachSource(keys, task.current, async (key, index) => {
+          const recipe = recipes.get(key);
+          progress(key, 'running', '正在读取与检查来源…');
           status('正在核对 ' + (index + 1) + '/' + keys.length + ' · ' + recipe.repository + ' / ' + recipe.title);
           try {
-            const result = await batchCapture.collect(recipe, chosenModel, task.signal); if (!task.current()) return;
-            staged.set(key, result); sourceStates.set(key, { state: 'success', message: '内容检查通过，等待整批来源复核' });
-          } catch (cause) {
+            const result = await batchCapture.collect(recipe, chosenModel, task.signal);
             if (!task.current()) return;
-            sourceStates.set(key, { state: 'error', message: cause.message, noteIssues: cause.noteIssues });
+            staged.set(key, result);
+            progress(key, 'success', '内容检查通过，等待整批来源复核');
+          } catch (cause) {
+            if (task.current()) progress(key, 'error', cause.message, cause.noteIssues);
           }
-          renderCollection();
-        }
-        for (const [key, result] of staged) {
-          if (!task.current()) return;
-          try { await result.verify(); if (!task.current()) return; }
-          catch (cause) { if (!task.current()) return; sourceStates.set(key, { state: 'error', message: cause.message }); staged.delete(key); }
-        }
+        });
         if (!task.current()) return;
-        for (const [key, result] of staged) {
+        const captured = keys.filter(key => staged.has(key));
+        if (captured.length) status('正在复核 ' + captured.length + ' 份手册的来源版本…');
+        await forEachSource(captured, task.current, async key => {
+          try { await staged.get(key).verify(); }
+          catch (cause) {
+            if (!task.current()) return;
+            progress(key, 'error', cause.message);
+            staged.delete(key);
+          }
+        });
+        if (!task.current()) return;
+        // Commit in plan order even when captures and verifications finish out of order.
+        for (const key of captured) {
+          const result = staged.get(key);
+          if (!result) continue;
           if (!result.current()) {
             sourceStates.set(key, { state: 'error', message: '编辑内容已变化，请保存后重新核对' });
             staged.delete(key); continue;
