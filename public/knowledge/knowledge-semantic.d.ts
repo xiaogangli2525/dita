@@ -19,3 +19,8 @@ export function vectorEncoding(schema:SemanticIndex['schema']):'float32'|'int8';
 export function legacyChunksFor(records:readonly SearchRecord[], countTokens:(text:string)=>Promise<number>|number):Promise<SemanticChunk[]>;
 
 export function combineIndexes(groups:readonly (readonly SearchRecord[])[], indexes:readonly SemanticIndex[]):SemanticIndex;
+
+export function createAssembly(count:number, compact?:boolean): {
+  append(records:readonly SearchRecord[], index:SemanticIndex):void;
+  finish():SemanticIndex;
+};

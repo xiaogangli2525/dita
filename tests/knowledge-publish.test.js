@@ -250,3 +250,28 @@ test('stale worker replies cannot complete a later job and worker errors are ret
   created[2].onmessage({ data: { id: 4, type: 'result', value: { bytes: 43 } } });
   assert.equal((await retry).bytes, 43);
 });
+
+test('stream assembly preserves exact Float32 and Int8 payloads, including cross-manual offsets', async () => {
+  const groups = ['HTTP', '网络', 'UART'].map((name, i) => Array.from({ length: i + 1 }, (_, j) =>
+    ({ manualId: 'm' + i, manualTitle: name, anchor: 'ch' + j, title: name, text: '配置 ' + name + ' ' + j })));
+  const chunks = await Promise.all(groups.map(group => data.chunksFor(group, text => text.length + 2)));
+  const rows = chunks.map((group, i) => group.map((_, j) => {
+    const v = Array(512).fill(0); v[i] = -0.6; v[300 + j] = 0.8; return v;
+  }));
+  const expected = data.createIndex(await data.chunksFor(groups.flat(), text => text.length + 2), rows.flat());
+  for (const compact of [true, false]) {
+    const assembly = data.createAssembly(expected.chunks.length, compact);
+    assert.throws(() => assembly.finish(), /数量/);
+    for (const [i, group] of groups.entries()) {
+      const index = data.createIndex(chunks[i], rows[i]);
+      assembly.append(group, index);
+      index.vectors = ''; // previously streamed input is no longer needed
+    }
+    const output = assembly.finish();
+    assert.deepEqual(output, compact ? data.compactIndex(groups.flat(), expected) : expected);
+    assert.equal(output.vectors.length, data.encodedVectorLength(expected.chunks.length, output.schema));
+    assert.throws(() => assembly.append(groups[0], data.createIndex(chunks[0], rows[0])), /超出/);
+    if (compact) assert.throws(() => data.compactIndex(groups.flat(), { ...output, vectors: output.vectors.slice(4) }), /长度/);
+  }
+  assert.throws(() => data.createAssembly(12001), /数量/);
+});
