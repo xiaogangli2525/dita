@@ -49,6 +49,19 @@ jobs:
       - name: Verify document saving and Git commit on Windows
         run: node --test tests/atomic-write.test.js tests/api-save-acknowledgement.test.js tests/document-batch.test.js tests/git-commit.test.js
       - run: npx playwright-core install chromium
+      - name: Verify tracked Chinese input and Office exports in Windows Chromium
+        run: node --test --test-concurrency=1 tests/oxygen-tracking-browser.test.js tests/office-browser.test.js
+        env:
+          DITA_OFFICE_QA_DIR: dist/office-qa
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/master'
+        with:
+          name: Windows-office-fixtures
+          path: |
+            dist/office-qa/main-*.docx
+            dist/office-qa/main-*.pdf
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify repeated native PDF generation on Windows
         run: npm run check:pdf -- --repeat 3
       - run: npm run prepare:semantic

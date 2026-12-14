@@ -103,7 +103,26 @@ test('PDF and editable Word delivery', async t => {
       assert.match(footer, /PAGE/); assert.match(footer, /NUMPAGES/);
       assert.match(xml, /UNSAVED_BINARY/); assert.match(xml, /<w:tbl>/); assert.match(xml, /<w:gridSpan w:val="2"/); assert.match(xml, /<w:vMerge/);
       assert.match(xml, /中文|参数范围/); assert.match(strFromU8(zip['word/styles.xml']), /<w:keepNext\/>/); assert.match(xml, /<w:tblHeader\/>/);
-      assert.match(xml, /MERGED_CELL/); assert.match(xml, /AT\+TEST41/);
+      assert.match(xml, /MERGED_CELL/);
+      const rows = await page.evaluate(xml => {
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        const table = [...doc.getElementsByTagName('w:tbl')].find(item => item.textContent.includes('AT+TEST0'));
+        return [...table.getElementsByTagName('w:tr')].map(row => ({
+          repeat: row.getElementsByTagName('w:tblHeader').length > 0,
+          cells: [...row.getElementsByTagName('w:tc')].map(cell => cell.textContent)
+        }));
+      }, xml);
+      assert.equal(rows.length, 46);
+      assert.deepEqual(rows[0], { repeat: true, cells: ['命令', '说明'] });
+      assert.ok(rows.slice(1).every(row => !row.repeat));
+      assert.deepEqual(rows[1].cells, ['合并单元格 MERGED_CELL']);
+      assert.deepEqual(rows[2].cells, ['连接参数', '第一项']);
+      assert.deepEqual(rows[3].cells, ['', '第二项']);
+      for (const [index, row] of rows.slice(4).entries()) {
+        assert.equal(row.cells.length, 2);
+        assert.equal(row.cells[0], 'AT+TEST' + index);
+        assert.ok(row.cells[1].includes('参数范围 ' + index + ' 到 ' + (index + 16)));
+      }
       assert.ok(Object.keys(zip).some(key => /^word\/media\/.*\.png$/.test(key)), 'SVG has a PNG in Word');
       assert.equal((xml.match(/AB_SHARED/g) || []).length, model === 'M100' ? 1 : 0);
       if (model === 'M100') { assert.match(xml, /A_CONREF/); assert.match(xml, /INHERITED_AB/); assert.doesNotMatch(xml, /C_ONLY|INHERITED_B|ANCESTOR_EXCLUDED/); }
