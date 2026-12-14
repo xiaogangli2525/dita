@@ -1,5 +1,8 @@
 export {};
 declare global {
+  var DitaAiScanStore: typeof import('../public/ai/ai-scan-store');
+  var DitaAiScanCore: typeof import('../public/ai/ai-scan-core');
+  var DitaAiConnection: typeof import('../public/ai/ai-connection');
   var DitaNoteReuseCore: typeof import('../public/note-reuse-core');
   var DitaFootnotesCore: typeof import('../public/footnotes-core');
   var DitaReferencePaths: typeof import('../public/reference-paths');

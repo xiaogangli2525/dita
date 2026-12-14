@@ -20,3 +20,13 @@ test('closing the HTTP response aborts the provider request; malformed input nev
   const res = response(), pending = handler(request(input), res, '/api/ai/propose'); await ready; res.emit('close');
   await assert.rejects(pending, /cancel/); assert.equal(signal.aborted, true); assert.equal(res.listenerCount('close'), 0);
 });
+
+test('malformed edits stop at the HTTP boundary before calling the model', async () => {
+  let calls = 0;
+  const handler = createAiHandler({ workspace: { token: 'same' }, provider: { generate: () => { calls++; } } });
+  for (const invalid of [null, [], { start: '0' }, { targetKind: 'topic' }, { targetModel: [] }, { instruction: 0 }, { query: {} }]) {
+    const data = invalid && !Array.isArray(invalid) ? { ...input, ...invalid } : invalid;
+    await assert.rejects(handler(request(data), response(), '/api/ai/propose'), error => error.status === 400);
+  }
+  assert.equal(calls, 0);
+});

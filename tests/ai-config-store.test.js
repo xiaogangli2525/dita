@@ -27,3 +27,18 @@ test('a failed persistent save leaves the existing connection unchanged and reda
   const settings = createAiSettings({ env, store: { load: () => null, save: () => { throw Error('save failed'); } } });
   assert.throws(() => settings.update({ ...input, baseUrl: 'https://new.example.test/v1' })); assert.equal(settings.configuration().baseUrl, input.baseUrl);
 });
+
+test('escaped connection values round-trip on restart and rejected writes keep the valid connection', t => {
+  const { file } = fixture(t), env = { DITA_AI_CONFIG_FILE: file };
+  const original = { ...input, key: '"'.repeat(8192) };
+  createAiSettings({ env }).update(original);
+  assert.ok(fs.statSync(file).size > 16000);
+  assert.equal(createAiSettings({ env }).configuration().available, true);
+  const saved = fs.readFileSync(file);
+  const store = createAiConfigStore(env);
+  assert.throws(() => store.save({ ...input, key: 'x'.repeat(8193) }), error => error.status === 400);
+  assert.deepEqual(fs.readFileSync(file), saved);
+  assert.equal(store.load().key.length, 8192);
+  fs.writeFileSync(file, ' '.repeat(65537));
+  assert.throws(() => store.load(), /无法读取/);
+});
