@@ -55,7 +55,12 @@
     "lib/template-store.js",
     "lib/ai-config-store.js",
     "public/profiling-core.js",
-    "public/model-discovery.js"
+    "public/model-discovery.js",
+    "lib/xml-tree.js",
+    "lib/map-reader.js",
+    "lib/knowledge-structure.js",
+    "lib/knowledge-module-reader.js",
+    "lib/document-files.js"
   ],
   "include": [
     "public/ai/**/*.js",
