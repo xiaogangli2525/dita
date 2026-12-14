@@ -374,3 +374,49 @@
   .authoring-actions { gap:2px; }
   .authoring-toolbar { padding-inline:8px; }
 }
+
+/* Navigation acts on pending cards, independently of the bulk action scope. */
+.inspector > .review-pane { container:review / size; }
+.inspector > .review-pane .review-toolbar { padding:10px 12px; gap:6px; }
+.review-navigation:not([hidden]) {
+  flex:1 0 100%; display:flex; align-items:center; gap:5px; padding-bottom:7px;
+  border-bottom:1px solid var(--border); color:var(--accent); font-size:12px; font-weight:600;
+}
+#reviewPosition { margin-right:auto; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.inspector > .review-pane .review-navigation button {
+  display:inline-flex; flex:none; align-items:center; justify-content:center;
+  gap:3px; padding:4px 8px; color:var(--text);
+}
+.review-navigation svg { width:15px; height:15px; stroke:currentColor; stroke-width:1.7; fill:none; }
+.inspector .review-navigation button:hover { background:var(--accent-soft); color:var(--accent); }
+.inspector .diff-section-header { padding:10px 12px 7px; font-size:12px; color:var(--muted); }
+.inspector .oxy-change {
+  margin:8px 12px; padding:11px 12px 0; border-radius:7px; cursor:pointer;
+  background:var(--panel); border-block:1px solid var(--border); border-right:1px solid var(--border);
+}
+.inspector .oxy-change .diff-actions { margin:10px -12px 0; }
+.inspector .oxy-change .oxy-context { font-style:normal; line-height:1.55; color:var(--muted); margin-top:6px; }
+.inspector .diff :is(.diff-block,.oxy-change):is(:focus-visible,[aria-current="true"]) {
+  outline:2px solid var(--accent); outline-offset:1px;
+}
+.inspector .diff [aria-current="true"] .diff-block-header { background:var(--accent-soft); color:var(--accent); }
+.inspector > .review-pane .review-meta { font-weight:500; font-size:12px; color:var(--muted); }
+@container review (min-width:560px) {
+  .inspector > .review-pane .review-toolbar label { flex:1 1 246px; }
+  .inspector > .review-pane #reviewTools button { flex:none; }
+  .review-navigation:not([hidden]) { flex:0 0 230px; border-bottom:0; padding-bottom:0; }
+  .inspector > .review-pane .review-meta { flex:1 1 200px; }
+}
+
+#reviewTools { display:contents; }
+#reviewMore { display:none; }
+@container review (max-height:350px) {
+  .inspector > .review-pane .review-toolbar {
+    padding:6px 10px; max-height:55cqh; overflow:auto; align-content:flex-start;
+  }
+  .review-navigation:not([hidden]) { flex:1; padding:0; border:0; gap:3px; }
+  .inspector > .review-pane .review-navigation button { padding-inline:4px; gap:1px; }
+  .inspector > .review-pane #reviewMore { display:block; flex:none; margin-left:auto; padding-inline:5px; }
+  #reviewMore[aria-expanded="false"] + #reviewTools { display:none; }
+  #reviewMore[aria-expanded="true"] { color:var(--accent); background:var(--accent-soft); }
+}

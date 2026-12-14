@@ -246,6 +246,11 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.click('#panelPlacement');
     const bottom=await page.locator('#inspector').boundingBox(), short=await page.locator('#visualPane').boundingBox();
     assert.ok(short.y+short.height<=bottom.y+1);
+    assert.ok(await page.locator('#reviewNext').isVisible());
+    assert.ok((await page.locator('#diff').boundingBox()).height > 90);
+    await page.click('#reviewMore');
+    assert.ok(await page.locator('#reviewScope').isVisible());
+    await page.click('#reviewMore');
     await page.click('#panelPlacement'); await page.click('#inspectorCloseButton');
     assert.ok(await page.locator('#workspaceSidebar').isVisible());
     await page.click('#sidebarToggleButton'); assert.equal(await page.locator('#workspaceSidebar').isVisible(),false);
