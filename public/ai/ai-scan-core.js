@@ -2,15 +2,13 @@
 (function (root) {
   const xml = typeof module !== 'undefined' ? require('../xml-source') : root.DitaXmlSource;
   const { decode } = typeof module !== 'undefined' ? require('../manual-core') : root.DitaManualCore;
-  const categories = Object.freeze({ wording: '术语与表述', technical: '参数或示例待核对', applicability: '型号范围待核对', missing: '步骤或条件待核对' });
+  /** @type {typeof import("./ai-scan-evidence")} */
+  const evidenceCore = typeof module !== 'undefined' ? require('./ai-scan-evidence') : root.DitaAiScanEvidence;
+  const { commands, categories, validateFindings } = evidenceCore;
   const limits = Object.freeze({ text: 1600, items: 56, batch: 14000, sections: 72, comparisons: 20 });
   const inline = new Set('b i u tt sup sub ph keyword term codeph cmdname msgph varname parmname apiname cite q xref uicontrol option userinput systemoutput filepath menucascade wintitle tm'.split(' '));
   const skip = new Set(['prolog', 'foreign', 'unknown', 'indexterm', 'draft-comment', 'required-cleanup']);
   const conditionNames = ['product', 'platform', 'audience', 'otherprops', 'props'];
-  const commands = value => [...new Set([
-    ...(value.match(/\bAT\+[A-Z][A-Z0-9_]*/gi) || []).map(text => text.toUpperCase()),
-    ...(value.match(/\bcm_[a-zA-Z]\w*\b/g) || [])
-  ].filter(text => text.length <= 67))];
   const line = (source, offset) => source.slice(0, offset).split(/\r\n?|\n/).length;
   const size = item => item.text.length + item.path.length + item.kind.length + item.conditions.join('').length + 80;
   const conditionsOf = node => conditionNames.filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]));
@@ -120,7 +118,15 @@
       }
       const labels = noteScopes(file, config, warnings);
       const title = tree.children.find(node => node.name === 'title');
-      const primary = title ? commands(source.slice(title.end, title.close?.start ?? title.end)) : [];
+      function visible(node) {
+        if (skip.has(node.name) || node.name === 'fn') return '';
+        return node.children.map(child => {
+          if (child.kind === 'text') return decode(source.slice(child.start, child.end));
+          if (child.kind === 'cdata') return source.slice(child.start + 9, child.end - 3);
+          return child.kind === 'element' ? (inline.has(child.name) ? visible(child) : ' ' + visible(child) + ' ') : '';
+        }).join('');
+      }
+      const primary = title ? commands(visible(title)) : [];
       let pending = null, unsupported = false, oversized = false;
       const before = records.length;
       function flush() {
@@ -144,7 +150,8 @@
           if (file.path.length > 512 || kind.length > 64 || conditions.length > 20 || conditions.some(value => value.length > 1024) || size(input) > limits.batch) {
             oversized = true; continue;
           }
-          records.push({ input, ...sourceRange(runs, offset, part.length), runs, offset, split: value.length > limits.text, xmlPath, commands: [...new Set([...pending.symbols, ...commands(part)])] });
+          const explicit = commands(part);
+          records.push({ input, ...sourceRange(runs, offset, part.length), runs, offset, split: value.length > limits.text, xmlPath, commands: explicit.length ? explicit : pending.symbols });
         }
         pending = null;
       }
@@ -158,7 +165,7 @@
           const heading = node.children.find(child => child.name === 'title');
           const anchor = heading || (['table', 'simpletable'].includes(node.name) ? node : null);
           if (anchor) {
-            const local = commands(source.slice(anchor.end, anchor.close?.start ?? anchor.end)).filter(name => name.startsWith('cm_'));
+            const local = commands(visible(anchor));
             if (local.length) symbols = local.length === 1 ? local : [];
           }
         }
@@ -248,45 +255,6 @@
     });
     if (total > limits.batch || batch.phase === 'cross' && new Set(evidence.map(item => item.path)).size < 2) fail();
     return { phase: batch.phase, ...(batch.phase === 'cross' ? { command: batch.command } : {}), evidence };
-  }
-
-  // Only exclude a conflict for unambiguous, explicit model lists. Grouped
-  // conditions, mixed notes and model families require manual interpretation.
-  function modelSet(item) {
-    const sets = item.conditions.map(value => value.replace(/^Map 引用（任选其一）=/, ''))
-      .filter(value => /^(?:product|注脚规则)=/.test(value))
-      .map(value => value.slice(value.indexOf('=') + 1).trim().split(/\s+/))
-      .filter(names => names.every(name => /^(?:ML|MR|MN|M)\d{2,5}[A-Z0-9-]*$/.test(name)));
-    return sets.length === 1 ? sets[0] : null;
-  }
-  function validateFindings(result, batch) {
-    if (!result || !Array.isArray(result.findings) || result.findings.length > 10) {
-      throw Object.assign(new Error('模型返回的扫描结果格式无效'), { status: 502 });
-    }
-    const source = new Map(batch.evidence.map(item => [item.id, item])), findings = [];
-    for (const entry of result.findings) {
-      if (!entry || typeof entry.category !== 'string' || !Object.hasOwn(categories, entry.category) ||
-        typeof entry.summary !== 'string' || !entry.summary.trim() || entry.summary.length > 300 ||
-        typeof entry.suggestion !== 'string' || !entry.suggestion.trim() || entry.suggestion.length > 600 ||
-        !Array.isArray(entry.evidence) || entry.evidence.length < 1 || entry.evidence.length > 4) continue;
-      const refs = new Set();
-      const evidence = entry.evidence.filter(ref => {
-        if (!ref || refs.has(ref.id) || typeof ref.quote !== 'string' || !ref.quote.trim() || ref.quote.length > 240 ||
-          !source.get(ref.id)?.text.includes(ref.quote)) return false;
-        refs.add(ref.id); return true;
-      }).map(({ id, quote }) => ({ id, quote }));
-      if (evidence.length !== entry.evidence.length || (['technical', 'applicability'].includes(entry.category) && evidence.length < 2)) continue;
-      if (batch.phase === 'cross' && new Set(evidence.map(ref => source.get(ref.id).path)).size < 2) continue;
-      const cited = evidence.map(ref => source.get(ref.id));
-      let category = entry.category;
-      if (category === 'technical') {
-        const sets = cited.map(modelSet).filter(Boolean);
-        if (sets.length > 1 && !sets[0].some(model => sets.every(set => set.includes(model)))) continue;
-        if (cited.some(item => item.conditions.some(value => value.startsWith('注脚规则待核对=')))) category = 'applicability';
-      }
-      findings.push({ category, summary: entry.summary.trim(), suggestion: entry.suggestion.trim(), evidence });
-    }
-    return { findings, omitted: result.findings.length - findings.length };
   }
 
   // Match the exact source and model conditions again. Repeated passages need

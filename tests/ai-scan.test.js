@@ -283,3 +283,46 @@ test('a damaged cached outcome is isolated and incomplete comparisons remain ret
   assert.equal(mergeResult(batch, { findings: [], covered: ['e1'] }, partial).failures.length, 1);
   assert.equal(mergeResult(batch, { findings: [] }, partial).failures.length, 0);
 });
+
+test('AT command evidence follows visible section titles and explicit commands, without leaking the topic command', () => {
+  const files = [
+    file('a.dita', '<topic><title>AT+OPEN</title><body><section><title outputclass="AT+FAKE">at+<b>SEND</b></title><p>超时30秒</p><p>AT+CLOSE 超时10秒</p></section><p>默认值1</p></body></topic>'),
+    file('b.dita', '<topic><title>示例</title><body><p>AT+SEND 超时60秒</p><p>AT+OPEN 默认值0</p></body></topic>')
+  ];
+  const { records } = core.collect(files);
+  const commands = text => records.find(r => r.input.text === text).commands;
+  assert.deepEqual(commands('超时30秒'), ['AT+SEND']);
+  assert.deepEqual(commands('AT+CLOSE 超时10秒'), ['AT+CLOSE']);
+  assert.deepEqual(commands('默认值1'), ['AT+OPEN']);
+  const batches = core.plan(records, true).batches;
+  assert.ok(batches.find(b => b.command === 'AT+SEND').evidence.some(e => e.text === '超时30秒'));
+  assert.ok(!batches.find(b => b.command === 'AT+OPEN').evidence.some(e => e.text.includes('超时')));
+});
+
+test('cross checks refuse unrelated command quotes and ambiguous fragments in multi-command examples', () => {
+  const batch = { phase: 'cross', command: 'AT+OPEN', evidence: [
+    { id: 'e1', path: 'a.dita', kind: 'p', text: '默认超时30秒', conditions: [] },
+    { id: 'e2', path: 'b.dita', kind: 'codeblock', text: 'AT+OPEN 超时60秒，AT+CLOSE 超时10秒', conditions: [] }
+  ] };
+  const check = quote => core.validateFindings({ findings: [{ category: 'technical', summary: '超时差异', suggestion: '核对超时',
+    evidence: [{ id: 'e1', quote: '超时30秒' }, { id: 'e2', quote }] }] }, batch).omitted;
+  assert.equal(check('AT+CLOSE 超时10秒'), 1);
+  assert.equal(check('超时10秒'), 1);
+  assert.equal(check('AT+OPEN 超时60秒'), 0);
+  batch.evidence[1].text = 'AT+CLOSE 超时10秒';
+  assert.equal(check('超时10秒'), 1);
+});
+
+test('technical checks intersect map alternatives, topic product and confirmed note scopes', () => {
+  const check = conditions => core.validateFindings({ findings: [{ category: 'technical', summary: '超时差异', suggestion: '核对超时',
+    evidence: [{ id: 'e1', quote: '30秒' }, { id: 'e2', quote: '60秒' }] }] }, { phase: 'section', evidence: [
+    { id: 'e1', path: 'a.dita', kind: 'p', text: '超时30秒', conditions },
+    { id: 'e2', path: 'a.dita', kind: 'p', text: '超时60秒', conditions: ['product=ML307G'] }
+  ] }).omitted;
+  const map = 'Map 引用（任选其一）=product=ML307G | product=ML307B';
+  assert.equal(check([map, 'product=ML307G ML307B', '注脚规则=ML307B']), 1);
+  assert.equal(check([map, 'product=ML307G ML307B', '注脚规则=ML307G']), 0);
+  assert.equal(check(['Map 引用（任选其一）=product=MR380R | product=ML307B']), 1);
+  assert.equal(check(['Map 引用（任选其一）=product=MR380R | 无条件']), 0);
+  assert.equal(check(['product=系列A']), 0);
+});
