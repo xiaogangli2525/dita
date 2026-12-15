@@ -118,7 +118,7 @@
         results.append(empty, reset);
       }
       for (const { key, finding, state } of queue.items) {
-        const { node: card, comparison } = view.card({ key, state, label: core.categories[finding.category],
+        const { node: card, comparison } = view.card(results.ownerDocument, { key, state, label: core.categories[finding.category],
           command: finding.command, summary: finding.summary, suggestion: finding.suggestion });
         const check = () => {
           if (report !== run || findingState(run, key, finding) !== 'pending') throw Error('这条建议的证据已变化，请重新扫描。');
@@ -128,7 +128,7 @@
           const live = resolve(run, ref), record = live || original;
           const source = live?.source ?? run.snapshot.files.get(path).current;
           const line = core.line(source, core.quoteRange(record, ref.quote).start);
-          const { row, actions } = view.evidence(record.input, line, ref.quote, finding.category === 'technical');
+          const { row, actions } = view.evidence(results.ownerDocument, record.input, line, ref.quote, finding.category === 'technical');
           const locate = document.createElement('button'); locate.type = 'button'; locate.textContent = '定位原文';
           locate.disabled = state !== 'pending';
           locate.addEventListener('click', async () => {

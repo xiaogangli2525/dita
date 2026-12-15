@@ -1,5 +1,11 @@
+// @ts-check
 'use strict';
 (function (root) {
+/* Shared contracts are also consumed by review, Oxygen tracking and AI proposals. */
+/** @typedef {import('./review/review-contracts').DiffRow} DiffRow */
+/** @typedef {import('./review/review-contracts').DiffGroup} DiffGroup */
+/** @typedef {Pick<DiffRow,'type'|'text'>} InlinePart */
+/** @param {string} oldText @param {string} newText @returns {DiffRow[]} */
 function lineDiff(oldText, newText) {
   const oldLines = String(oldText).split(/\r?\n/);
   const newLines = String(newText).split(/\r?\n/);
@@ -16,6 +22,7 @@ function lineDiff(oldText, newText) {
           : Math.max(table[oldIndex + 1][newIndex], table[oldIndex][newIndex + 1]);
       }
     }
+    /** @type {DiffRow[]} */
     const rows = [];
     let oldIndex = 0;
     let newIndex = 0;
@@ -42,12 +49,15 @@ function lineDiff(oldText, newText) {
   // replacements bounded; those fall back to the conservative block below.
   const maxEditDistance = Math.min(oldLines.length + newLines.length, 2048);
   const offset = maxEditDistance + 1;
+  /** @type {Int32Array[]} */
   const trace = [];
   let frontier = new Int32Array(offset * 2 + 3);
   frontier.fill(-1);
   frontier[offset + 1] = 0;
 
+  /** @param {number} distance */
   function rowsFromPath(distance) {
+    /** @type {DiffRow[]} */
     const path = [];
     let oldIndex = oldLines.length;
     let newIndex = newLines.length;
@@ -119,6 +129,7 @@ function lineDiff(oldText, newText) {
 
   // A very large replacement is intentionally represented as one changed
   // block. This path is only used once the bounded Myers search is exhausted.
+  /** @type {DiffRow[]} */
   const rows = [];
   let oldIndex = 0;
   let newIndex = 0;
@@ -146,6 +157,7 @@ function lineDiff(oldText, newText) {
 // Character-level LCS gives useful precision for short rows.  Very long rows
 // are handled with a common-prefix/suffix fallback to keep the review panel
 // responsive and bounded in memory.
+/** @param {string} oldText @param {string} newText @returns {InlinePart[]} */
 function inlineDiff(oldText, newText) {
   const oldValue = String(oldText ?? '');
   const newValue = String(newText ?? '');
@@ -158,6 +170,7 @@ function inlineDiff(oldText, newText) {
   const newChars = Array.from(newValue);
   const maxCells = 1000000;
 
+  /** @param {InlinePart[]} result @param {InlinePart['type']} type @param {string[]} chars */
   function append(result, type, chars) {
     if (!chars.length) return;
     const text = chars.join('');
@@ -180,13 +193,14 @@ function inlineDiff(oldText, newText) {
   ) suffix++;
   const oldMiddle = oldChars.slice(prefix, oldChars.length - suffix);
   const newMiddle = newChars.slice(prefix, newChars.length - suffix);
+  /** @type {InlinePart[]} */
   const result = [];
   append(result, 'same', oldChars.slice(0, prefix));
 
   // Keep a bounded algorithm for large rows.  The unchanged prefix and
   // suffix are still useful context while the middle replacement is kept as
   // two precise old/new fragments.
-  if (oldMiddle.length * newMiddle.length > maxCells) {
+  if (!oldMiddle.length || !newMiddle.length || oldMiddle.length * newMiddle.length > maxCells) {
     append(result, 'old', oldMiddle);
     append(result, 'new', newMiddle);
     append(result, 'same', oldChars.slice(oldChars.length - suffix));
@@ -225,11 +239,15 @@ function inlineDiff(oldText, newText) {
   return result;
 }
 
+/** @param {readonly DiffRow[]} rows @returns {DiffGroup[]} */
 function groupDiffRows(rows, contextSize = 3) {
+  /** @type {DiffGroup[]} */
   const groups = [];
+  /** @type {DiffRow[]} */
   const pending = [];
   let afterChange = false;
 
+  /** @param {DiffRow[]} rows */
   function emit(rows) {
     if (rows.length) groups.push({ type: 'same', rows });
   }
@@ -254,6 +272,9 @@ function groupDiffRows(rows, contextSize = 3) {
   return groups;
 }
 
+/** @param {string} oldText @param {string} newText
+ * @param {ReadonlyMap<number,import('./data-contracts').ReviewDecision>} decisions
+ * @param {number} [_contextSize] @param {import('./data-contracts').ReviewDecision} [defaultDecision] */
 function applyDiffGroups(oldText, newText, decisions, _contextSize = 0, defaultDecision = 'reject') {
   // `groupDiffRows` may trim unchanged context between review blocks for a
   // compact display.  That projection must never be used to rebuild the
@@ -274,7 +295,7 @@ function applyDiffGroups(oldText, newText, decisions, _contextSize = 0, defaultD
       output.push(ending + row.text);
       // Existing lines keep their exact delimiter. Restored lines use the
       // working document's convention, falling back to the Git baseline.
-      ending = currentEndings[row.newIndex - 1] ?? defaultEnding;
+      ending = row.newIndex === undefined ? defaultEnding : currentEndings[row.newIndex - 1] ?? defaultEnding;
     }
   }
   return output.join('');

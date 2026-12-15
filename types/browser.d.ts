@@ -1,5 +1,7 @@
 export {};
 declare global {
+  var DitaAiScanView: typeof import('../public/ai/ai-scan-view');
+  var DitaAiProposalView: typeof import('../public/ai/ai-proposal-view');
   var DitaPublicationResources: typeof import('../public/delivery/publication-resources');
   var DitaMarkdownLiterals: typeof import('../public/delivery/markdown-literals');
   var DitaKnowledgeHighlights: typeof import('../public/knowledge/knowledge-highlights');
@@ -109,10 +111,6 @@ declare global {
   interface Text { ditaSourceTextPath?: string; }
   interface ProcessingInstruction { oxyReviewIndex?: number; }
   interface Window {
-    DitaAiScanView: {
-      card(info: {key:string, label:string, command?:string, summary:string, suggestion:string, state:string}): {node:HTMLElement, comparison:HTMLDivElement};
-      evidence(input: {path:string, kind:string, conditions:readonly string[]}, line:number, text:string, technical:boolean): {row:HTMLDivElement, actions:HTMLDivElement};
-    };
     DitaDocumentLabel: { documentLabel(file: import('../public/contracts').DocumentState): string };
     DitaInputHistory: typeof import('../public/editor/input-history');
     DitaGitCommit: { createController(ports: import('../public/data-contracts').GitCommitPorts, views: import('../public/data-contracts').GitCommitViews): object };

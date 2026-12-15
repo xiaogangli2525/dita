@@ -29,6 +29,7 @@
     "lib/ai-provider.js",
     "public/document-store.js",
     "public/xml-source.js",
+    "public/diff-core.js",
     "public/oxygen-core.js",
     "public/oxygen-tracking.js",
     "public/author-source.js",

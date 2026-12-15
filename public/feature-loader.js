@@ -17,6 +17,7 @@
       '/ai/ai-scan-queue.js',
       '/ai/ai-scan-view.js',
       '/ai/ai-scan.js',
+      '/ai/ai-proposal-view.js',
       '/ai/ai-authoring.js'
     ]),
     knowledge: Object.freeze([

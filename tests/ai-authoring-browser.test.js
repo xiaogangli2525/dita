@@ -524,6 +524,9 @@ test('AI authoring runs through the local provider, review and shared document h
     const page = await fresh(st); await select(page, '发送请求，然后检查返回值。'); await page.fill('#aiReply', '润色并保留技术术语'); await page.click('#aiSend'); await page.waitForSelector('.ai-change', {state:'attached'});
     await page.fill('#aiReply', '再简短些'); await page.locator('#aiReply').press('Control+Enter');
     await page.waitForFunction(() => document.querySelector('.ai-after pre')?.textContent === '发起请求，检查返回值。');
+    assert.deepEqual(await page.locator('.ai-before mark').allTextContents(), ['送', '然后']);
+    assert.deepEqual(await page.locator('.ai-after mark').allTextContents(), ['起']);
+    assert.equal(await page.locator('.ai-before pre').textContent(), '发送请求，然后检查返回值。');
     assert.deepEqual(received.at(-1).conversation.instructions, ['润色并保留技术术语']);
     assert.equal(received.at(-1).conversation.previousResult.edits[0].after, '发起请求，然后检查返回值。');
     assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original);
