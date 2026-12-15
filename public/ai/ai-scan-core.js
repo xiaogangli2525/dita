@@ -5,12 +5,13 @@
   /** @type {typeof import("./ai-scan-evidence")} */
   const evidenceCore = typeof module !== 'undefined' ? require('./ai-scan-evidence') : root.DitaAiScanEvidence;
   const { commands, categories, validateFindings } = evidenceCore;
-  const limits = Object.freeze({ text: 1600, items: 56, batch: 14000, sections: 72, comparisons: 20 });
+  /** @type {typeof import('./ai-scan-plan')} */
+  const planner = typeof module !== 'undefined' ? require('./ai-scan-plan') : root.DitaAiScanPlan;
+  const { limits, plan, size } = planner;
   const inline = new Set('b i u tt sup sub ph keyword term codeph cmdname msgph varname parmname apiname cite q xref uicontrol option userinput systemoutput filepath menucascade wintitle tm'.split(' '));
   const skip = new Set(['prolog', 'foreign', 'unknown', 'indexterm', 'draft-comment', 'required-cleanup']);
   const conditionNames = ['product', 'platform', 'audience', 'otherprops', 'props'];
   const line = (source, offset) => source.slice(0, offset).split(/\r\n?|\n/).length;
-  const size = item => item.text.length + item.path.length + item.kind.length + item.conditions.join('').length + 80;
   const conditionsOf = node => conditionNames.filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]));
 
   function mapScopes(map) {
@@ -161,10 +162,13 @@
         if (node.attrs.conref || node.name === 'xref' && decode(node.attrs.type) === 'fn') return; // Dependency sources are captured once.
         const next = conditionsOf(node);
         if (node.name === 'fn' && labels.has(path)) next.push(labels.get(path));
-        if (['section', 'example', 'table', 'simpletable'].includes(node.name)) {
-          const heading = node.children.find(child => child.name === 'title');
-          const anchor = heading || (['table', 'simpletable'].includes(node.name) ? node : null);
-          if (anchor) {
+        // A mention in a data row (e.g. a revision log) only belongs to
+        // that fragment. Only headings can scope the whole section or table.
+        if (['section', 'example', 'table', 'simpletable', 'tgroup'].includes(node.name)) {
+          const title = node.children.find(child => child.name === 'title');
+          const header = node.children.find(child => child.name === 'thead' || child.name === 'sthead');
+          for (const anchor of [title, header]) {
+            if (!anchor) continue;
             const local = commands(visible(anchor));
             if (local.length) symbols = local.length === 1 ? local : [];
           }
@@ -197,45 +201,6 @@
       if (before === records.length) warnings.push(file.path + ' · 无可扫描正文');
     }
     return { records, warnings };
-  }
-
-  function plan(records, compare, { all = false } = {}) {
-    const sections = [];
-    let group = [], length = 0;
-    for (const { input } of records) {
-      if (group.length && (group[0].path !== input.path || group.length === limits.items || length + size(input) > limits.batch)) {
-        sections.push({ phase: 'section', evidence: group }); group = []; length = 0;
-      }
-      group.push(input); length += size(input);
-    }
-    if (group.length) sections.push({ phase: 'section', evidence: group });
-
-    const byCommand = new Map();
-    if (compare) for (const record of records) for (const command of record.commands) {
-      if (!byCommand.has(command)) byCommand.set(command, new Map());
-      const paths = byCommand.get(command), evidence = paths.get(record.input.path) || [];
-      evidence.push(record.input); paths.set(record.input.path, evidence);
-    }
-    const comparisons = [];
-    for (const [command, paths] of byCommand) {
-      if (paths.size < 2) continue;
-      const relevance = input => Number(/超时|毫秒|默认|范围|返回|失败|秒|不支持|参数|成功|return|timeout|\bms\b/i.test(input.text)) * 4 +
-        Number(commands(input.text).includes(command)) * 2 + Number(input.kind === 'fn');
-      const queues = [...paths.values()].map(items => items.sort((a, b) => relevance(b) - relevance(a)));
-      const evidence = []; let budget = 0;
-      for (let row = 0; row < limits.items && evidence.length < limits.items; row++) {
-        if (!queues.some(queue => queue.length > row)) break;
-        for (const queue of queues) {
-          const item = queue[row];
-          if (!item || evidence.length === limits.items || budget + size(item) > limits.batch) continue;
-          budget += size(item); evidence.push(item);
-        }
-      }
-      if (new Set(evidence.map(item => item.path)).size > 1) comparisons.push({ phase: 'cross', command, evidence });
-    }
-    if (all) return { batches: [...sections, ...comparisons], skipped: 0 };
-    return { batches: [...sections.slice(0, limits.sections), ...comparisons.slice(0, limits.comparisons)],
-      skipped: Math.max(0, sections.length - limits.sections) + Math.max(0, comparisons.length - limits.comparisons) };
   }
 
   function validateBatch(batch) {

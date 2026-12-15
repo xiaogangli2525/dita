@@ -266,7 +266,8 @@
         const snapshot = await A.manual.capture(target);
         if (ticket !== opening || workspace !== A.api.token) return null;
         const { records, warnings } = core.collect(snapshot.files.values(), snapshot.map, snapshot.noteRules?.config);
-        const { batches } = core.plan(records, scope.value === 'manual', { all: true });
+        const { batches, warnings: planWarnings } = core.plan(records, scope.value === 'manual', { all: true });
+        warnings.push(...planWarnings);
         const model = profile();
         const cached = reset ? { outcomes: new Map(), restored: false } : scanStore.load(snapshot, batches, model);
         const byPath = new Map();
