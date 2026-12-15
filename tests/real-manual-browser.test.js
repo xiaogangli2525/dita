@@ -119,13 +119,23 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
         const offset = [...text.matchAll(/^\s*注脚\s*$/gm)].at(-1)?.index; assert.ok(offset != null); notes = text.slice(offset);
       } else {
         const zip = unzipSync(bytes), xml = strFromU8(zip['word/document.xml']);
+        assert.match(strFromU8(zip['word/settings.xml']), /<w:updateFields(?: w:val="(?:true|1)")?\s*\/>/, 'request field refresh on open');
         ({ text, notes } = await page.evaluate(xml => {
           const doc = new DOMParser().parseFromString(xml, 'application/xml'), children = [...doc.getElementsByTagName('w:body')[0].children];
           const text = node => [...node.getElementsByTagName('w:t')].map(item => item.textContent).join('');
           const start = children.findIndex(node => text(node) === '注脚'); if (start < 0) throw Error('Missing endnote heading');
           return { text: text(doc), notes: children.slice(start + 1).map(text).join('\n') };
         }, xml));
-        assert.match(xml, /TOC .*\\h/); assert.match(xml, /PAGEREF _Toc\d+/);
+        assert.match(xml, /TOC .*\\h/);
+        const targets = [...xml.matchAll(/PAGEREF (_Toc\d+) /g)].map(match => match[1]);
+        const bookmarks = [...xml.matchAll(/w:name="(_Toc\d+)"/g)].map(match => match[1]);
+        const anchors = new Set([...xml.matchAll(/w:anchor="(_Toc\d+)"/g)].map(match => match[1]));
+        assert.ok(targets.length > 10, 'real manual has a multi-entry native TOC');
+        assert.equal(new Set(targets).size, targets.length);
+        for (const id of targets) {
+          assert.ok(anchors.has(id), 'missing TOC link ' + id);
+          assert.equal(bookmarks.filter(name => name === id).length, 1, 'expected one heading for ' + id);
+        }
       }
       assert.match(compact(text), /SSL相关参数设置/); assert.doesNotMatch(compact(text), /SSL相应参数设置/);
       for (const command of expectedCommands) assert.ok(compact(text).includes(command), 'preserves ' + command);

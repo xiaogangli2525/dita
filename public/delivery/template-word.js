@@ -371,6 +371,9 @@
     const documentFile = new D.Document({
       title: fields['manual.title'] || doc.title,
       creator: fields['company.name'] || 'DITA 文档工作台',
+      // Ask compatible clients to paginate the native TOC. Never copy page
+      // numbers from Chromium: client fonts and wrapping can change them.
+      ...(frontChildren.length ? { features: { updateFields: true } } : {}),
       styles: documentStyles(pack),
       sections
     });
