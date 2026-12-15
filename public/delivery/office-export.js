@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 (function (root) {
   // PDF, print and Word share the already resolved publication HTML. They never
@@ -28,14 +29,17 @@
     .export-footnotes li { margin-bottom: 6pt; }
     hr { border: 0; margin: 12pt 0; }
   `;
+  /** @param {string} html */
   function printable(html) {
     return html.replace('</head>', '<style>' + printCSS + '</style></head>');
   }
+  /** @type {Promise<void>|null} */
   let libraries;
+  /** @param {string} src @returns {Promise<void>} */
   function script(src) {
     return new Promise((resolve, reject) => {
       const element = document.createElement('script'); element.src = src;
-      element.onload = resolve; element.onerror = () => { element.remove(); reject(new Error('Word 组件加载失败，请刷新后重试')); };
+      element.onload = () => resolve(); element.onerror = () => { element.remove(); reject(new Error('Word 组件加载失败，请刷新后重试')); };
       document.head.append(element);
     });
   }
@@ -45,19 +49,25 @@
     })().catch(error => { libraries = null; throw error; });
     await libraries;
   }
+  /** @param {AbortSignal} [signal] */
   function cancelled(signal) { if (signal?.aborted) throw new Error('已取消'); }
+  /** @param {string} html @param {Record<string,string>} [styleMap] */
   function convertContent(html, styleMap = { 'h1': 'Title' }, maxImageWidth = 624) {
+    /** @type {import('docx/html').HtmlWarning[]} */
     const warnings = [];
     const children = root.docxHtml.htmlToContent(html, {
       maxImageWidth, styleMap, onWarning: warning => warnings.push(warning)
     });
     return { children, warnings };
   }
+  /** @param {import('docx/html').HtmlWarning[]} warnings */
   function assertWarnings(warnings) {
     if (!warnings.length) return;
+    /** @type {Record<string,string>} */
     const labels = { 'unsupported-element': '包含不支持的媒体内容', 'missing-image': '图片缺失', 'unsupported-image': '图片格式不支持', 'unsafe-link': '链接不安全', 'invalid-math': '公式无法转换', 'too-deep': '内容嵌套过深', 'table-in-note': '注脚中的表格无法保留原排版' };
     throw new Error('Word 无法完整保留当前内容：' + [...new Set(warnings.map(w => labels[w.code] || '存在不支持的结构'))].join('、') + '。请使用 HTML 交付并检查原文。');
   }
+  /** @param {string} html @param {AbortSignal} [signal] @param {ReturnType<typeof DitaTemplateCore.capture>|null} [publication] */
   async function word(html, signal, publication = null) {
     await Promise.all([loadWord(), publication && root.DitaFeatureLoader.load('word')]); cancelled(signal);
     const doc = new DOMParser().parseFromString(printable(html), 'text/html');
@@ -67,7 +77,7 @@
       const paragraph = doc.createElement('p');
       if (caption.id) paragraph.id = caption.id;
       paragraph.append(...caption.childNodes);
-      caption.parentNode.before(paragraph);
+      caption.parentElement?.before(paragraph);
       caption.remove();
     }
     // Keep one numbered definition and all repeat links, as in HTML/PDF. The
@@ -84,7 +94,9 @@
         const scale = Math.min(1, 1600 / Math.max(picture.naturalWidth, picture.naturalHeight));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
-        canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+        const context = canvas.getContext('2d');
+        if (!context) throw Error('无法创建图片画布，请检查浏览器可用内存后重试');
+        context.drawImage(picture, 0, 0, canvas.width, canvas.height);
         image.src = canvas.toDataURL('image/png');
       }
       // The converter clamps this intrinsic size to the selected page's content width.

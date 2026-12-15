@@ -68,7 +68,9 @@
     "lib/semantic-encoder.js",
     "lib/knowledge-semantic.js",
     "lib/knowledge-vector-cache.js",
-    "lib/knowledge-reader-server.js"
+    "lib/knowledge-reader-server.js",
+    "public/ai/ai-edit-core.js",
+    "public/note-rules-core.js"
   ],
   "include": [
     "public/ai/**/*.js",

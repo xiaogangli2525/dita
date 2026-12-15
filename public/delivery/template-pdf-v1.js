@@ -1,14 +1,21 @@
+// @ts-check
 'use strict';
 (function (root) {
   const core = typeof module !== 'undefined' ? require('./template-core') : root.DitaTemplateCore;
-  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-  const cssText = value => '"' + String(value).replace(/["\\\n\r<>]/g, character => '\\' + character.codePointAt(0).toString(16) + ' ') + '"';
+  /** @param {string} value */
+  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
+  /** @param {string} value */
+  const cssText = value => '"' + String(value).replace(/["\\\n\r<>]/g, character => '\\' + character.charCodeAt(0).toString(16) + ' ') + '"';
+  /** @type {Record<string,string>} */
   const labels = { 'manual.model': '适用型号', 'manual.version': '文档版本', 'manual.releaseDate': '发布日期', 'manual.documentId': '文档编号', 'manual.classification': '文档级别' };
+  /** @param {string} html @param {{package:unknown,fields:unknown}} value */
   function render(html, value) {
     const snapshot = core.capture(value.package, value.fields), pack = snapshot.package, fields = snapshot.fields;
     const [width, height] = core.sizes[pack.page.size], margins = pack.page.marginsMm;
     const dense = Object.values(fields).reduce((sum, text) => sum + text.length, 0) > 350;
+    /** @param {string | null} name */
     const image = name => name ? pack.assets[name] : '';
+    /** @param {string} field */
     const slot = field => field === 'page.current' ? 'counter(page)' : field === 'page.total' ? 'counter(pages)' : field === 'page.currentTotal' ? 'counter(page) " / " counter(pages)' : cssText(fields[field] || '');
     // Full-page intrinsic SVG dimensions avoid Chromium's @page percentage
     // background positioning issues. Only escaped text and validated raster
@@ -21,9 +28,10 @@
       return 'url("data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27') + '")';
     }
     const water = watermark();
+    /** @param {string} name @param {{header:boolean,footer:boolean,watermark:boolean}} region */
     function page(name, region) {
       const headerRule = region.header && pack.header.rule ? `border-bottom:0.7pt solid ${pack.colors.primary};` : '';
-      const cells = ['left', 'center', 'right'].flatMap(position => [
+      const cells = /** @type {const} */ (['left', 'center', 'right']).flatMap(position => [
         `@top-${position}{width:33.333%;content:${region.header ? slot(pack.header[position]) : 'none'};${headerRule}font:8pt ${cssText(pack.typography.bodyFont)},sans-serif;color:${pack.colors.primary};vertical-align:middle;}`,
         `@bottom-${position}{width:33.333%;content:${region.footer ? slot(pack.footer[position]) : 'none'};font:8pt ${cssText(pack.typography.bodyFont)},sans-serif;color:#5b6670;}`
       ]).join('');
