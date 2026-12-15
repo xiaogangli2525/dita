@@ -1,5 +1,13 @@
 export {};
 declare global {
+  var DitaKnowledgeBulkSources: typeof import('../public/knowledge/knowledge-bulk-sources');
+  var DitaFootnotePresentation: typeof import('../public/footnote-presentation');
+  var DitaAuthorCommands: typeof import('../public/editor/author-commands');
+  var DitaNoteScope: typeof import('../public/note-scope');
+  var DitaAppearance: typeof import('../public/appearance/appearance-controller');
+  var DitaMapController: typeof import('../public/map-controller');
+  var DitaBodyNavigation: typeof import('../public/body-navigation');
+  var DitaSearch: typeof import('../public/search');
   // docx 9.15 references the bundler's glob type in its layout test declarations.
   // The workbench does not supply a runtime glob loader.
   interface ImportGlobFunction {
