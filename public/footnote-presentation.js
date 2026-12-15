@@ -1,19 +1,37 @@
+// @ts-check
 'use strict';
 (function (root) {
   // One presentation snapshot supplies Author markers, the list and edit labels.
   // Updating a number never edits XML or creates a document history entry.
+  /** @typedef {import('./contracts').ManualSnapshot} Snapshot
+   * @typedef {{path:string,xmlPath:string,origin?:boolean,number:number,note:{label:string,text:string,common:boolean,conditions:string[]}}} Call
+   * @typedef {{calls:Call[]}} Data
+   * @param {{state:Pick<import('./contracts').WorkspaceState,'activePath'|'filesMap'|'maps'>,dom:{visualEditor:HTMLElement},
+   * manual:Pick<import('./contracts').ManualService,'capture'|'current'> & {listNotes(snapshot:Snapshot):Data},
+   * events:{on(name:string,callback:(file:import('./contracts').DocumentState)=>void):void,emit(name:string,payload:unknown):void}}} A */
   function createController(A) {
-    let scope = '', snapshot = null, data = null, generation = 0, pending = null, timer;
+    let scope = '', generation = 0;
+    /** @type {Snapshot|null} */
+    let snapshot = null;
+    /** @type {Data|null} */
+    let data = null;
+    /** @type {{generation:number,promise:Promise<Data>}|null} */
+    let pending = null;
+    /** @type {ReturnType<typeof setTimeout>|undefined} */
+    let timer;
+    /** @param {string} path @param {string} [xmlPath] */
     const key = (path, xmlPath) => path + '\n' + xmlPath;
+    /** @type {Map<string,Call[]>} */
     let locations = new Map();
     function current() { return snapshot && data && snapshot.path === scope && A.manual.current(snapshot); }
+    /** @param {Call[]} calls */
     function labels(calls) { return [...new Set(calls.map(call => call.note.label))].join('、'); }
     function apply() {
-      const valid = current(), surfaces = A.dom.visualEditor.classList.contains('map-author-editor') ? A.dom.visualEditor.querySelectorAll('.map-topic-surface') : [A.dom.visualEditor];
+      const valid = current(), surfaces = A.dom.visualEditor.classList.contains('map-author-editor') ? /** @type {NodeListOf<HTMLElement>} */ (A.dom.visualEditor.querySelectorAll('.map-topic-surface')) : [A.dom.visualEditor];
       for (const surface of surfaces) {
         const path = surface.dataset.mapTopicPath || A.state.activePath, file = A.state.filesMap.get(path);
         const fresh = valid && file && surface.ditaSourceContent === file.current;
-        for (const marker of surface.querySelectorAll('.fn-ref[data-dita-source]')) {
+        for (const marker of /** @type {NodeListOf<HTMLElement>} */ (surface.querySelectorAll('.fn-ref[data-dita-source]'))) {
           const calls = fresh ? locations.get(key(path, marker.ditaSourcePath)) || [] : [];
           const label = calls.length ? labels(calls) : marker.dataset.fnDefinition === 'true' && fresh ? '定义' : '?';
           const definition = marker.dataset.fnDefinition === 'true';
@@ -25,6 +43,7 @@
         }
       }
     }
+    /** @param {Snapshot} next @param {Data} value */
     function publish(next, value) {
       snapshot = next; data = value; locations = new Map();
       // A visible occurrence takes precedence over its reusable source origin.
@@ -46,10 +65,11 @@
       if (!A.manual.current(next)) return null;
       try { return publish(next, A.manual.listNotes(next)); } catch { return null; }
     }
+    /** @returns {Promise<Data>} */
     async function ready() {
       if (!scope) scope = A.state.activePath;
       if (!scope) throw new Error('请先打开功能手册');
-      if (current()) { apply(); return data; }
+      if (data && current()) { apply(); return data; }
       const local = fromBuffers(); if (local) return local;
       if (pending?.generation === generation) return pending.promise;
       const started = generation, path = scope;
@@ -62,6 +82,7 @@
     }
     function hasMarkers() { return Boolean(A.dom.visualEditor.querySelector('.fn-ref')); }
     function schedule() { clearTimeout(timer); timer = setTimeout(() => { if (hasMarkers()) ready().catch(() => {}); }, 40); }
+    /** @param {string} path */
     function setScope(path) {
       if (scope !== path) { scope = path; snapshot = data = null; locations.clear(); generation++; }
       apply(); if (scope) schedule();
@@ -71,10 +92,13 @@
     A.events.on('project:changed', () => { generation++; schedule(); });
     A.events.on('file:closed', () => { generation++; snapshot = data = null; if (!A.state.filesMap.has(scope) && !A.state.maps.some(map => map.path === scope)) scope = A.state.activePath; schedule(); });
     A.events.on('workspace:willChange', () => { generation++; scope = ''; snapshot = data = null; locations.clear(); clearTimeout(timer); });
-    return { setScope, ready, apply, get scope() { return scope; }, async resolve(path, xmlPath) {
+    return { setScope, ready, apply, get scope() { return scope; },
+      /** @param {string} path @param {string} xmlPath */
+      async resolve(path, xmlPath) {
       await ready(); const calls = locations.get(key(path, xmlPath));
       return calls?.length ? { ...calls[0].note, displayLabel: labels(calls) } : null;
     } };
   }
-  root.DitaFootnotePresentation = { createController };
-})(window);
+  const api = { createController };
+  if (typeof module !== 'undefined') module.exports = api; else root.DitaFootnotePresentation = api;
+})(typeof window === 'undefined' ? globalThis : window);

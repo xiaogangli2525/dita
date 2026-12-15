@@ -1,5 +1,14 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @typedef {import('./data-contracts').MapEntry} Entry
+   * @typedef {import('./data-contracts').DocumentState} FileState
+   * @param {{state:import('./data-contracts').WorkspaceState,api:import('./contracts').WorkspaceApi,
+   * session:{selectMap(path:string):void,selectMapSource(path:string):void,upsertMap(entry:Entry):void,setHistoryTarget(path:string):void},
+   * dom:{mapPicker:HTMLElement,tree:HTMLElement,search:HTMLInputElement} & Record<'moveMapUpButton'|'moveMapDownButton'|'promoteMapButton'|'demoteMapButton'|'removeMapButton'|'addTopicrefButton'|'addTopicheadButton',HTMLButtonElement>,
+   * setStatus(message:string,error?:boolean):void, setFileContent(file:FileState,text:string):void,
+   * openFile(path:string):Promise<unknown>,events:{on(name:string,fn:()=>void):void}}} A
+   * @param {{ensureMapAuthorFile(path:string):Promise<FileState>,renderTabs():void,documentLabel(file:FileState):string}} views */
   function createMapController(A, { ensureMapAuthorFile, renderTabs, documentLabel }) {
     const { state, session, dom, setStatus, setFileContent, openFile } = A;
     const fetch = A.api.request, responseError = A.api.error;
@@ -43,10 +52,14 @@ function renderMapPicker() {
   dom.mapPicker.append(label);
 }
 
+/** @param {readonly Entry[]} nodes */
 function renderTree(nodes, filter = '') {
+  /** @type {HTMLElement[]} */
   const result = [];
   const term = filter.trim().toLowerCase();
+  /** @type {Map<string,string>} */
   const titles = new Map();
+  /** @param {readonly Entry[]} nodes */
   function index(nodes) {
     for (const node of nodes || []) {
       if (node.type === 'file' && node.title) titles.set(node.path, node.title);
@@ -56,11 +69,12 @@ function renderTree(nodes, filter = '') {
   index(state.files);
   const containerLabels = new Map([['frontmatter', '前置章节'], ['backmatter', '后置章节'], ['booklists', '目录']]);
 
+  /** @param {readonly Entry[]} items @param {boolean} [parentMatched] @param {HTMLElement[]} [output] @returns {HTMLElement[]} */
   function walk(items, parentMatched = false, output = result) {
     for (const node of Array.from(items || [])) {
       const file = state.filesMap.get(node.path);
       const title = file ? documentLabel(file)
-        : titles.get(node.path) || (node.type === 'container' ? containerLabels.get(node.title) : '') || node.title || node.name || '';
+        : titles.get(node.path) || (node.type === 'container' ? containerLabels.get(node.title || '') : '') || node.title || node.name || '';
       const matched = !term || title.toLowerCase().includes(term) || node.path?.toLowerCase().includes(term);
       const children = node.children ? walk(node.children, parentMatched || matched, []) : [];
       if (!matched && !parentMatched && !children.length) continue;
@@ -71,7 +85,7 @@ function renderTree(nodes, filter = '') {
       const text = document.createElement('span'); text.className = 'map-node-label'; text.textContent = title; nodeButton.append(text);
       nodeButton.title = node.path && node.path !== title ? title + '\n' + node.path : title;
       nodeButton.dataset.path = node.path || '';
-      nodeButton.dataset.kind = node.type;
+      nodeButton.dataset.kind = node.type || '';
       if (node.children?.length) nodeButton.classList.add('map-node-parent');
       nodeButton.addEventListener('click', () => {
         session.selectMapSource(node.sourcePath || '');
@@ -120,6 +134,7 @@ function updateMapToolbar() {
   dom.addTopicheadButton.disabled = busy || !hasMap;
 }
 
+/** @param {string} operation @param {{sourcePath?:string,href?:string,title?:string}} [details] */
 async function applyMapOperation(operation, details = {}) {
   if (!state.selectedMap || busy) return null;
   const mapPath = state.selectedMap, workspace = A.api.token, sourcePath = details.sourcePath !== undefined ? details.sourcePath : state.selectedMapSourcePath;
@@ -135,6 +150,7 @@ async function applyMapOperation(operation, details = {}) {
         ...details, sourcePath })
     });
     if (!response.ok) throw new Error(await responseError(response));
+    /** @type {{map:Entry,content:string,selectedSourcePath?:string}} */
     const result = await response.json();
     if (!current()) return null;
     if (file.current !== before) throw new Error('Map 已修改，请重新执行结构操作');
@@ -148,7 +164,7 @@ async function applyMapOperation(operation, details = {}) {
     setStatus('Map 结构已更新；可撤销，按 Ctrl/Cmd+S 保存');
     return result;
   } catch (error) {
-    if (current()) setStatus(`Map 结构操作失败：${error.message}`, true);
+    if (current()) setStatus(`Map 结构操作失败：${(error instanceof Error ? error.message : String(error))}`, true);
     return null;
   } finally { if (generation === operationGeneration) { busy = false; updateMapToolbar(); } }
 }
@@ -168,5 +184,6 @@ function promptMapTarget() {
 
     return { renderPicker: renderMapPicker, updateTree, applyOperation: applyMapOperation, promptTarget: promptMapTarget };
   }
-  root.DitaMapController = { createMapController };
-})(window);
+  const api = { createMapController };
+  if (typeof module !== 'undefined') module.exports = api; else root.DitaMapController = api;
+})(typeof window === 'undefined' ? globalThis : window);

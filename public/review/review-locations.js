@@ -1,8 +1,16 @@
+// @ts-check
 'use strict';
 (function (root) {
   const markup = typeof module !== 'undefined' ? require('./review-markup') : root.DitaReviewMarkup;
+  /** @typedef {import('../data-contracts').ReviewKey} Key
+   * @typedef {import('../data-contracts').XmlSourceElement} XmlNode
+   * @param {{visualEditor:HTMLElement,legend?:HTMLElement|null,inspectSource:typeof DitaXmlSource.inspectSource,
+   * ditaCore:{inlineDiff:typeof DitaDiffCore.inlineDiff,createAuthorTopic?:typeof DitaVisualCore.createAuthorTopic},
+   * decisionFor(key:Key):import('../data-contracts').ReviewDecision|undefined,setStatus(message:string):void}} ports */
   function createReviewLocations({ visualEditor, legend, inspectSource, ditaCore, decisionFor, setStatus }) {
-    const dom = { visualEditor }, locations = new Map();
+    const dom = { visualEditor };
+    /** @type {Map<Key,HTMLElement[]>} */
+    const locations = new Map();
     const { inlineDiff } = ditaCore;
     const reviewBlocks = 'h1,h2,h3,h4,h5,h6,p,li,pre,td,th,dt,dd,figcaption,img,blockquote,[data-dita-source="fn"],[data-dita-source="note"],[data-dita-source="stentry"]';
     function clear() {
@@ -10,13 +18,16 @@
       if (legend) legend.hidden = true;
       markup.clear(dom.visualEditor);
       dom.visualEditor.querySelectorAll('[data-review-change],[data-review-deletion]').forEach(node => {
+        if (!(node instanceof HTMLElement)) return;
         delete node.dataset.reviewChange;
         delete node.dataset.reviewDeletion;
       });
     }
 
+    /** @param {import('../data-contracts').DocumentState} file @param {Element|null|undefined} surface
+     * @param {readonly import('./review-contracts').DiffGroup[]} groups @param {(index:number)=>Key} keyFor @param {string} baseline */
     function mark(file, surface, groups, keyFor, baseline) {
-      if (surface?.ditaSourceContent !== file.current || !groups.some(group => group.type === 'changed')) return;
+      if (!(surface instanceof HTMLElement) || surface.ditaSourceContent !== file.current || !groups.some(group => group.type === 'changed')) return;
       const source = file.current;
       let tree;
       try { tree = inspectSource(source); }
@@ -24,13 +35,17 @@
 
       const projected = new Map(Array.from(surface.querySelectorAll('*'), node => [node.ditaSourcePath, node]));
       projected.delete(undefined);
+      /** @type {{start:number,end:number,target:HTMLElement}[]} */
       const spans = [];
+      /** @param {number} start @param {number} end @param {HTMLElement|null} target */
       const add = (start, end, target) => {
         if (target && start < end) spans.push({ start, end, target });
       };
+      /** @param {XmlNode} item @param {string} path @param {HTMLElement|null} owner */
       function visit(item, path, owner) {
         const node = projected.get(path);
-        const target = node?.closest(reviewBlocks) || owner;
+        const block = node?.closest(reviewBlocks);
+        const target = block instanceof HTMLElement ? block : owner;
         add(item.start, item.end, target);
         let index = 0;
         for (const child of item.children) {
@@ -40,7 +55,8 @@
         if (item.close) add(item.close.start, item.close.end, target);
       }
       if (surface.hasAttribute('data-map-title')) {
-        const child = (item, name) => item?.children.find(node => node.kind === 'element' && node.name.split(':').at(-1) === name);
+        /** @param {XmlNode|undefined} item @param {string} name */
+        const child = (item, name) => item?.children.filter(node => node.kind === 'element').find(node => node.name.split(':').at(-1) === name);
         const title = child(child(tree, 'booktitle'), 'mainbooktitle') || child(tree, 'title');
         if (title) add(title.start, title.close?.end ?? title.end, surface);
         else if (Object.hasOwn(tree.attrs, 'title')) {
@@ -54,20 +70,22 @@
       for (const match of source.matchAll(/\n/g)) lines.push(match.index + 1);
       const oldLines = [0];
       for (const match of baseline.matchAll(/\n/g)) oldLines.push(match.index + 1);
+      /** @type {ReturnType<typeof markup.create>|undefined} */
       let decorations;
-      try { decorations = markup.create({ source, baseline, surface, createAuthorTopic: ditaCore.createAuthorTopic }); }
+      try { if (ditaCore.createAuthorTopic) decorations = markup.create({ source, baseline, surface, createAuthorTopic: ditaCore.createAuthorTopic }); }
       catch { /* Invalid/unsupported baseline XML keeps source-level review and locations. */ }
       let originalShift = 0, rejectedShift = 0, spanIndex = 0;
       groups.forEach((group, index) => {
         if (group.type !== 'changed') return;
         const oldRows = group.rows.filter(row => row.type === 'old');
         const newRows = group.rows.filter(row => row.type === 'new');
-        const line = newRows[0]?.newIndex ?? oldRows[0].oldIndex + originalShift;
+        const line = newRows[0]?.newIndex ?? (oldRows[0]?.oldIndex ?? 1) + originalShift;
         const count = newRows.length - oldRows.length;
         originalShift += count;
         const key = keyFor(index), decision = decisionFor(key);
         if (decision === 'reject') { rejectedShift -= count; return; }
 
+        /** @type {Set<HTMLElement>} */
         const targets = new Set();
         let offset = lines[line - 1 + rejectedShift] ?? source.length;
         let oldOffset = oldLines[(oldRows[0]?.oldIndex ?? 1) - 1] ?? baseline.length;
@@ -117,6 +135,7 @@
       decorations?.finish();
     }
 
+    /** @param {Key} key */
     function focus(key) {
       const target = locations.get(key)?.[0];
       if (!target) {

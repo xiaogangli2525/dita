@@ -112,3 +112,33 @@ test('concurrent feature opens share one install and resume after the first fail
   assert.deepEqual(calls, [manifest.ai[0], manifest.ai[1], ...manifest.ai.slice(1)]);
   assert.deepEqual(released, [manifest.ai.length, manifest.ai.length - 1]);
 });
+
+test('editing the search query invalidates the in-flight response before the debounce fires', async t => {
+  const { createSearchController } = require('../public/search');
+  const previous = globalThis.document;
+  t.after(() => { if (previous) globalThis.document = previous; else delete globalThis.document; });
+  const nodes = new Map();
+  globalThis.document = { getElementById(id) {
+    if (!nodes.has(id)) nodes.set(id, Object.assign(new EventTarget(), { replaceChildren() {} }));
+    return nodes.get(id);
+  } };
+  let resolveReply;
+  const reply = new Promise(resolve => { resolveReply = resolve; });
+  let calls = 0;
+  const controller = createSearchController({
+    state: { filesMap: new Map() }, events: { on() {} },
+    api: { token: 'test', request() { calls++; return reply; } }
+  });
+  const input = nodes.get('contentSearchInput'), meta = globalThis.document.getElementById('contentSearchMeta');
+  input.value = 'old';
+  const pending = controller.search();
+  input.value = 'new';
+  input.dispatchEvent(new Event('input'));
+  resolveReply({ ok: true, json: async () => ({ matches: [] }) });
+  await pending;
+  assert.doesNotMatch(meta.textContent, /0 个结果/);
+  input.value = '';
+  await controller.search();
+  assert.match(meta.textContent, /搜索当前/);
+  assert.equal(calls, 1);
+});

@@ -1,11 +1,26 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @typedef {{current:string,file:{current:string},surface:HTMLElement}} Target
+   * @param {{theme:typeof DitaTheme, authorSelection:{capture():Target,connected(target:Target):boolean,restoreTarget(target:Target):void}}} A */
   function createController(A) {
     const { theme } = A;
-    const document = root.document, dialog = document.getElementById('appearanceDialog');
-    const choices = document.getElementById('appearanceChoices'), hint = document.getElementById('appearanceHint');
-    const button = document.getElementById('appearanceButton');
-    let opener, writing = null, source = null;
+    const document = root.document;
+    /** @param {string} id */
+    const required = id => {
+      const node = document.getElementById(id);
+      if (!node) throw Error('缺少外观设置控件 ' + id);
+      return node;
+    };
+    const dialog = /** @type {HTMLDialogElement} */ (required('appearanceDialog'));
+    const choices = required('appearanceChoices'), hint = required('appearanceHint');
+    const button = required('appearanceButton');
+    /** @type {HTMLElement|null} */
+    let opener = null;
+    /** @type {Target|null} */
+    let writing = null;
+    /** @type {{element:HTMLTextAreaElement,value:string,start:number,end:number,direction:"forward"|"backward"|"none",top:number,left:number}|null} */
+    let source = null;
     for (const preset of theme.themes) {
       const label = document.createElement('label'); label.className = 'theme-choice'; label.dataset.option = preset.id;
       const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'appearance'; radio.value = preset.id;
@@ -22,21 +37,22 @@
       for (const radio of choices.querySelectorAll('input')) radio.checked = radio.value === theme.value;
       const selected = theme.themes.find(preset => preset.id === theme.value);
       const resolved = theme.themes.find(preset => preset.id === theme.resolved);
+      if (!selected || !resolved) return;
       button.title = '界面外观 · ' + selected.label + (theme.value === 'system' ? '（当前：' + resolved.label + '）' : '');
-      document.getElementById('appearanceCurrent').textContent = theme.value === 'system' ? '系统 · ' + resolved.label : '当前 · ' + resolved.label;
+      required('appearanceCurrent').textContent = theme.value === 'system' ? '系统 · ' + resolved.label : '当前 · ' + resolved.label;
       hint.textContent = theme.stored ? '选择立即生效，自动记住此浏览器的偏好。' : '选择已生效；此浏览器未允许保存设置，仅本次打开有效。';
     }
     theme.subscribe(sync); sync();
     function show() {
       if (document.querySelector('dialog[open]:not(.ai-docked)')) return;
-      opener = document.activeElement;
-      source = opener?.id === 'editor' ? { element: opener, value: opener.value,
+      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      source = opener instanceof HTMLTextAreaElement && opener.id === 'editor' ? { element: opener, value: opener.value,
         start: opener.selectionStart, end: opener.selectionEnd, direction: opener.selectionDirection,
         top: opener.scrollTop, left: opener.scrollLeft } : null;
       try { writing = A.authorSelection.capture(); }
       catch { writing = null; /* Appearance also opens without an Author caret. */ }
       sync(); dialog.showModal();
-      choices.querySelector('input:checked')?.focus({ preventScroll: true });
+      (/** @type {HTMLInputElement|null} */ (choices.querySelector('input:checked')))?.focus({ preventScroll: true });
     }
     // Keep a writer as the dialog's focus return target when using the rail.
     button.addEventListener('mousedown', event => {
@@ -52,15 +68,16 @@
         input.element.scrollTop = input.top; input.element.scrollLeft = input.left;
       }
       const target = writing; writing = null;
-      if (A.authorSelection.connected(target) && target.current === target.file.current && target.surface.ditaSourceContent === target.current) A.authorSelection.restoreTarget(target);
+      if (target && A.authorSelection.connected(target) && target.current === target.file.current && target.surface.ditaSourceContent === target.current) A.authorSelection.restoreTarget(target);
     }
     function close() { dialog.close(); restoreWriting(); }
-    document.getElementById('appearanceClose').addEventListener('click', close);
+    required('appearanceClose').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     // Native close events are queued: an older event must not consume a newly
     // opened dialog's writing bookmark or focus target.
     dialog.addEventListener('close', () => { if (!dialog.open) restoreWriting(); });
     return { show };
   }
-  root.DitaAppearance = { createController };
-})(window);
+  const api = { createController };
+  if (typeof module !== 'undefined') module.exports = api; else root.DitaAppearance = api;
+})(typeof window === 'undefined' ? globalThis : window);
