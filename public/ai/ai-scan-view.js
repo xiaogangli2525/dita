@@ -4,6 +4,7 @@
   // Emphasize literal values only. The author decides whether two values differ.
   /** @param {HTMLElement} node @param {string} text */
   function parameters(node, text) {
+    const document = node.ownerDocument;
     const number = /[-+]?\d+(?:\.\d+)?(?:\s*[~～–]\s*\d+(?:\.\d+)?)?/;
     const unit = /毫秒|微秒|秒|分钟|小时|(?:ms|us|s|kHz|MHz|Hz|Mbps|kbps|bps|KB|MB|GB|mV|mA)\b/;
     const pattern = new RegExp('(?<!\\w)' + number.source + '(?:\\s*(?:' + unit.source + ')|\\b)|(?<![A-Za-z])(?:' + unit.source + ')', 'g');
@@ -16,8 +17,8 @@
     node.append(text.slice(start));
   }
 
-  /** @param {{key:string, label:string, command?:string, summary:string, suggestion:string, state:string}} info */
-  function card({ key, label, command, summary, suggestion, state }) {
+  /** @param {Document} document @param {{key:string, label:string, command?:string, summary:string, suggestion:string, state:string}} info */
+  function card(document, { key, label, command, summary, suggestion, state }) {
     const node = document.createElement('article'); node.className = 'ai-scan-card'; node.dataset.finding = key;
     const header = document.createElement('div'), category = document.createElement('span');
     header.className = 'ai-scan-labels'; category.className = 'ai-eyebrow'; category.textContent = label;
@@ -39,9 +40,9 @@
     return { node, comparison };
   }
 
-  /** @param {{path:string, kind:string, conditions:readonly string[]}} input
+  /** @param {Document} document @param {{path:string, kind:string, conditions:readonly string[]}} input
    * @param {number} line @param {string} text @param {boolean} technical */
-  function evidence(input, line, text, technical) {
+  function evidence(document, input, line, text, technical) {
     const row = document.createElement('div'), location = document.createElement('strong');
     const quote = document.createElement('pre'), actions = document.createElement('div');
     row.className = 'ai-scan-evidence'; actions.className = 'ai-scan-actions';
@@ -57,5 +58,7 @@
     row.append(actions);
     return { row, actions };
   }
-  root.DitaAiScanView = { card, evidence };
-})(window);
+  const api = { card, evidence };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.DitaAiScanView = api;
+})(typeof window === 'undefined' ? globalThis : window);

@@ -114,7 +114,7 @@ The application remains a local Node server and buildless browser client. This c
 | Manual service | `manual-service.js` | Capture workspace/model identities before IO, read a Map or Topic and its dependencies, verify freshness and expose domain operations through the existing service contract |
 | Rendering compatibility | `app-core.js` | Explicit compatibility exports and state/DOM binding; assembles Author, source, Oxygen, diff and delivery modules |
 | XML/Author adapters | `xml-dom.js`, `author-renderer.js`, `author-source.js`, `oxygen-core.js` | XML validation/DOM/ranges, explicit-document projection, source writes and document-local Oxygen processing |
-| Delivery rendering | `delivery/delivery-core.js`, `delivery/delivery-document.js`, `delivery/markdown-preview.js`, `delivery/delivery-data.js` | DITA-to-output conversion, HTML layout and Markdown preview |
+| Delivery rendering | `delivery/delivery-core.js`, `delivery/publication-resources.js`, `delivery/delivery-document.js`, `delivery/markdown-literals.js`, `delivery/markdown-preview.js`, `delivery/delivery-data.js` | DITA-to-output conversion, HTML layout and Markdown preview |
 | Diff algorithms | `diff-core.js` | Pure comparison/grouping and review application algorithms |
 | Review workflow | `review/` | Git and Oxygen review, Topic and Map decision sessions, body decorations, change location and scoped progress storage |
 | Knowledge publication | `knowledge/` | Publication plans, chapter extraction, Worker, indexing, reader and retrieval shared with `blink-cli` |
@@ -132,7 +132,9 @@ The application remains a local Node server and buildless browser client. This c
 
 `public/editor/` groups the controllers used by the editing surface. The Map authoring controller, Map title patcher and shared XML scanner use strict JavaScript type checking. The controller uses shared document state, history edit and workspace request types, and the title patcher consumes the scanner's typed source ranges.
 
-Review views and decorations, delivery HTML and release records, and knowledge chapter extraction and retrieval metadata also use strict JavaScript type checking. The TypeScript project includes the editor, review, delivery, knowledge, AI and workspace directories, where each module enables checks with `@ts-check`. Workspace requests, document loading and navigation, AI source selection and task recovery, and XML text search use the same strict checks. The knowledge Worker resolves shared scripts relative to its own directory. The portable package includes the shared retrieval modules at the same relative paths used by the CLI and local reader.
+HTML and Markdown share a chapter rendering loop. `publication-resources` collects anchors and image paths together, then loads up to four distinct images concurrently. Failed reads are reported in document order. The renderer releases the temporary chapter DOM between files. Only shared note definitions survive the preparation pass. `markdown-literals` handles inline spans and block fences separately so a soft line break in a code span cannot turn into a literal table break tag.
+
+The diff algorithms, review views, delivery resource preparation, Markdown literals, knowledge highlights and AI proposal and scan views also use strict JavaScript type checking. The TypeScript project includes the editor, review, delivery, knowledge, AI and workspace directories, where each module enables checks with `@ts-check`. Workspace requests, document loading and navigation, AI source selection and task recovery, and XML text search use the same strict checks. The knowledge Worker resolves shared scripts relative to its own directory. The portable package includes the shared retrieval modules at the same relative paths used by the CLI and local reader.
 
 `app-core.js` is a compatibility facade with explicit exports; existing `DitaVisualCore`/CommonJS callers retain their public API. It binds editor state/DOM only in compatibility methods, and assembles delivery using explicit parser, Oxygen and asset-path functions. New lower-level code imports its actual owner instead of depending on the facade.
 
@@ -400,6 +402,8 @@ Appearance detail checks resolve the real inherited/translucent background of re
 
 ## AI authoring adapter
 
+`ai-scan-core` groups source fragments by command and chapter. `ai-scan-evidence` checks literal quotes, command identity and applicable models on the server and during browser recovery. A Map reference can provide several alternative scopes. Within each branch, explicit product and confirmed note conditions narrow the model set. Unknown model families are left for review. `ai-scan-view` builds the evidence cards. `ai-proposal-view` projects both sides of the same inline diff. The controller retains responsibility for selection, approvals, undo and applying edits.
+
 `ai-context` locates local candidates or maps a unique Author selection to source. `ai-edit-core` owns bounded source text fragments and validates exact original text, fragment IDs, duplicate edits, pending questions and XML validity. It preserves all markup and bytes outside edited text ranges. `ai-authoring` owns its dialog, async lifecycle and review state, using declared composition ports and the existing document proposal/history commands. `app.js` only passes the new capability to the menu.
 
 `ai-provider` implements compatible Chat Completions using the local service connection configuration and the versioned `ai-writing-rules` document on every request. It has no workspace IO and exposes only nonsecret configuration. `ai-routes` sits behind the usual Host/Origin/token guard; it does not hold the workspace lock over upstream latency and verifies the token after completion. Both browser and server validate model results. Provider implementation and boundary fixtures participate in strict type checks.
@@ -465,4 +469,4 @@ Knowledge publication supplies an explicit Topic predicate to the shared capture
 
 `public/workspace/git-commit.js` presents the selected saved document versions. The server validates the workspace token, branch, baseline and Git's actual commit index before writing a commit. Remote push reuses the remote-update check and sends the verified local commit to its configured upstream.
 
-The browser knowledge reader can load from a static export or from `lib/knowledge-reader-server.js`. The loopback reader uses the existing Node semantic index and model. Both modes share the browser navigation and lexical search.
+The browser knowledge reader can load from a static export or from `lib/knowledge-reader-server.js`. The loopback reader uses the existing Node semantic index and model. Both modes share browser navigation and lexical search. `knowledge-highlights` supplies the same identifier boundaries for result excerpts and source navigation. It is included in the static HTML and loaded before the reader by the Worker, browser, Python and portable Node bundles.

@@ -19,6 +19,7 @@
       const regex = parts.length ? new RegExp(parts.join('|'), 'giu') : null;
       /** @param {HTMLElement} node @param {string} text */
       return function highlight(node, text) {
+        const document = node.ownerDocument;
         if (!regex) { node.textContent = text; return; }
         let last = 0;
         for (const match of text.matchAll(regex)) {
@@ -32,7 +33,7 @@
     function clearHit(article) {
       for (const mark of article.querySelectorAll('mark.kb-hit')) {
         const parent = mark.parentNode;
-        mark.replaceWith(document.createTextNode(mark.textContent || '')); parent?.normalize();
+        mark.replaceWith(article.ownerDocument.createTextNode(mark.textContent || '')); parent?.normalize();
       }
       article.querySelector('.kb-hit-context')?.classList.remove('kb-hit-context');
     }
@@ -40,6 +41,7 @@
     /** @param {HTMLElement} article @param {HTMLElement} target
      * @param {readonly {anchor:string}[]} toc @param {string} query */
     function revealHit(article, target, toc, query) {
+      const document = article.ownerDocument;
       const patterns = terms(query).filter(Boolean).map(term => new RegExp(pattern(term), 'iu'));
       if (!patterns.length) return null;
       const chapter = toc.findIndex(entry => entry.anchor === target.id);

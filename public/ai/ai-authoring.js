@@ -1,6 +1,7 @@
 'use strict';
 (function (root) {
   function createController(A) {
+    const view = root.DitaAiProposalView;
     const core = root.DitaAiEditCore, store = root.DitaDocumentStore, conversationCore = root.DitaAiConversation;
     const context = root.DitaAiContext.createContext(A), get = id => document.getElementById(id), dialog = get('aiDialog');
     let selected = null, proposal = null, selection = null, filePath = '', token = '', manual = null, thread = null, scanTask = null;
@@ -237,20 +238,7 @@
     }
     function appendTurn(instruction, result, record = true) {
       if (record) transcript.push({ kind: 'turn', instruction, summary: result.summary, questions: [...result.questions], blockedReason: result.blockedReason || '' });
-      const log = get('aiConversation'); log.hidden = false;
-      get('aiQuestions')?.removeAttribute('id');
-      for (const [who, text] of [['user', instruction], ['assistant', result.summary]]) {
-        const item = document.createElement('article'), heading = document.createElement('strong'), message = document.createElement('p');
-        item.className = 'ai-turn ai-turn-' + who; heading.textContent = who === 'user' ? '你' : 'AI'; message.textContent = text;
-        item.append(heading, message);
-        if (who === 'assistant') {
-          const questions = document.createElement('ul'); questions.id = 'aiQuestions';
-          for (const question of result.questions) { const li = document.createElement('li'); li.textContent = question; questions.append(li); }
-          item.append(questions);
-          if (result.blockedReason) { const note = document.createElement('p'); note.textContent = result.blockedReason; item.append(note); }
-        }
-        log.append(item);
-      }
+      view.turn(get('aiConversation'), instruction, result);
     }
     function appendActivity(text, record = true) {
       if (record) transcript.push({ kind: 'applied', text });
@@ -268,15 +256,6 @@
       preview = null;
     }
     back.addEventListener('click', restoreReview);
-    function highlight(node, value, other) {
-      const a = Array.from(value), b = Array.from(other);
-      let first = 0, last = 0;
-      while (first < Math.min(a.length, b.length) && a[first] === b[first]) first++;
-      while (last < Math.min(a.length, b.length) - first && a.at(-1-last) === b.at(-1-last)) last++;
-      const mark = document.createElement('mark');
-      mark.textContent = a.slice(first, a.length-last).join('') || (value ? '' : '（删除文字）');
-      node.append(a.slice(0, first).join(''), mark, a.slice(a.length-last).join(''));
-    }
     function renderResult(result, restored) {
       const blocks = result.changes.length ? core.inspect(selected.source) : [];
       get('aiDiff').open = result.changes.length > 1 || result.changes.some(change => change.reviewFlags.length);
@@ -285,19 +264,13 @@
       const flags = [...new Set(result.changes.flatMap(change => change.reviewFlags))];
       get('aiTechnicalReview').hidden = !flags.length; get('aiTechnicalReview').textContent = '请核对技术信息：' + flags.join('、') + '。请逐项核实后勾选。未选修改会保留。';
       for (const change of result.changes) {
-        const row = document.createElement('div'); row.className = 'ai-change';
-        const location = document.createElement('p'); location.className = 'ai-change-location'; location.textContent = '第 ' + selected.source.slice(0, change.start).split('\n').length + ' 行' + (change.conditions?.length ? ' · ' + change.conditions.join('；') : ''); row.append(location);
-        const label = document.createElement('label'), input = document.createElement('input');
-        input.type = 'checkbox';
+        const { row, input, jump, one } = view.changeRow(dialog.ownerDocument, change, selected.source, result.changes.length > 1);
         input.checked = !change.reviewFlags.length && (!restored || restored.includes(change.id));
         if (input.checked) checked.add(change.id);
-        label.append(input, change.reviewFlags.length ? '已核实 · ' + change.reviewFlags.join('、') : '采纳此处');
-        location.append(label);
         input.addEventListener('change', () => {
           if (input.checked) checked.add(change.id); else checked.delete(change.id);
           controls(); saveTask();
         });
-        const jump = document.createElement('button'); jump.type = 'button'; jump.textContent = '定位原文';
         jump.addEventListener('click', async () => {
           const captured = selected;
           try {
@@ -315,19 +288,11 @@
             }
           } catch (error) { restoreReview(); say(error.message, true); }
         });
-        location.append(jump);
-        if (result.changes.length > 1) {
-          const one = document.createElement('button'), original = proposal;
-          one.type = 'button'; one.dataset.applyOne = change.id; one.textContent = '只应用此处';
-          one.title = '仅应用已勾选的这一处，其余修改保留在提案中';
+        if (one) {
+          const original = proposal;
           one.addEventListener('click', () => {
             if (original === proposal && input.checked) void apply('', change.id);
           });
-          location.append(one);
-        }
-        for (const [label, value, name] of [['原文', change.text, 'before'], ['修改后', change.after, 'after']]) {
-          const cell = document.createElement('div'), heading = document.createElement('strong'), text = document.createElement('pre');
-          cell.className = 'ai-' + name; heading.textContent = label; highlight(text, value, name === 'before' ? change.after : change.text); cell.append(heading, text); row.append(cell);
         }
         get('aiChanges').append(row);
       }
