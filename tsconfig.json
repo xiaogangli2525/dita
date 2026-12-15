@@ -70,7 +70,13 @@
     "lib/knowledge-vector-cache.js",
     "lib/knowledge-reader-server.js",
     "public/ai/ai-edit-core.js",
-    "public/note-rules-core.js"
+    "public/note-rules-core.js",
+    "lib/git-service.js",
+    "lib/remote-repositories.js",
+    "lib/knowledge-repository.js",
+    "lib/map-operations.js",
+    "lib/git-commit.js",
+    "lib/workspace-tools.js"
   ],
   "include": [
     "public/ai/**/*.js",
