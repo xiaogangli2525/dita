@@ -34,6 +34,12 @@ test('workspace foundation routes preserve boundaries and optimistic writes', as
     const result = await saved.json(); assert.match(await fs.readFile(path.join(repo, '.dita-project.json'), 'utf8'), /M100/);
     assert.equal((await request('/api/project', 'PUT', { expectedContent: null, config: { schema: 1, models: [] } })).status, 409);
     assert.equal((await request('/api/project', 'PUT', { expectedContent: result.expectedContent, config: { schema: 1, models: ['bad name'] } })).status, 400);
+    const concurrent = await Promise.all(['M101', 'M102'].map(model => request('/api/project', 'PUT', {
+      expectedContent: result.expectedContent, config: { schema: 1, models: [model] }
+    })));
+    assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
+    const winner = await concurrent.find(response => response.ok).json();
+    assert.equal(await fs.readFile(path.join(repo, '.dita-project.json'), 'utf8'), winner.expectedContent);
     await fs.writeFile(path.join(repo, '.dita-project.json'), '{broken');
     const broken = await (await request('/api/project')).json(); assert.match(broken.error, /配置无效/); assert.equal(broken.expectedContent, '{broken');
     assert.equal((await request('/api/project', 'PUT', { expectedContent: broken.expectedContent, config: { schema: 1, models: ['M100'] } })).status, 200);
