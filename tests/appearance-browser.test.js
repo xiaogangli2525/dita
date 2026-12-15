@@ -124,6 +124,27 @@ test('workspace appearance switches without editing or changing customer deliver
     await page.keyboard.press('Escape'); assert.equal(await page.locator('#appearanceDialog').isVisible(), false); assert.equal(await page.locator('#appearanceButton').evaluate(node => node === document.activeElement), true);
   });
 
+  await t.test('short form dialogs keep actions reachable and long failure paths fit the screen', async st => {
+    const page = await fresh(st, { viewport: { width: 390, height: 480 } }); await ready(page);
+    const result = await page.evaluate(() => {
+      const dialog = document.querySelector('#newDocumentDialog'), submit = dialog.querySelector('[type=submit]');
+      dialog.showModal();
+      const error = document.querySelector('#newDocumentError');
+      error.textContent = '同名文档已存在 ' + 'docs/'.repeat(40);
+      const fits = () => {
+        const button = submit.getBoundingClientRect(), box = dialog.getBoundingClientRect();
+        return button.bottom <= box.bottom && button.top >= box.top && dialog.scrollWidth <= dialog.clientWidth;
+      };
+      const initial = fits();
+      dialog.scrollTop = dialog.scrollHeight;
+      const end = fits(), clear = error.getBoundingClientRect().bottom <= submit.parentElement.getBoundingClientRect().top;
+      dialog.close();
+      window.DitaApp.toast(error.textContent, 'error');
+      const toast = document.querySelector('#toast'), rect = toast.getBoundingClientRect();
+      return { initial, end, clear, message: rect.left >= 0 && rect.right <= innerWidth && toast.scrollWidth <= toast.clientWidth };
+    });
+    assert.deepEqual(result, { initial: true, end: true, clear: true, message: true });
+  });
   await t.test('HTML delivery bytes stay identical across skins', async st => {
     const page = await fresh(st); await ready(page); await page.click('.map-open-author'); await page.waitForSelector('.map-topic-surface');
     const contents = [];
