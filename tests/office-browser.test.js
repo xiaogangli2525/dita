@@ -91,6 +91,7 @@ test('PDF and editable Word delivery', async t => {
     if (format === 'pdf') { assert.equal(bytes.subarray(0, 5).toString(), '%PDF-'); assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length >= 3); }
     else {
       const zip = unzipSync(bytes), xml = strFromU8(zip['word/document.xml']);
+      assert.match(strFromU8(zip['word/settings.xml']), /<w:updateFields(?: w:val="(?:true|1)")?\s*\/>/, 'request field refresh on open');
       assert.match(xml, /w:w="11906" w:h="16838"/, 'enterprise template applies A4 page size');
       assert.match(xml, /TECHNICAL DOCUMENTATION/, 'enterprise cover is native editable Word text');
       assert.match(xml, /TOC .*\\o &quot;1-3&quot;.*\\z/, 'Word contains an updatable native table-of-contents field');
