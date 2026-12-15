@@ -13,6 +13,7 @@ declare global {
   var DitaWorkspaceController: typeof import('../public/workspace/workspace-controller');
   var DitaWorkspaceSession: typeof import('../public/workspace/workspace-session');
   var DitaAiScanStore: typeof import('../public/ai/ai-scan-store');
+  var DitaAiScanEvidence: typeof import('../public/ai/ai-scan-evidence');
   var DitaAiScanCore: typeof import('../public/ai/ai-scan-core');
   var DitaAiConnection: typeof import('../public/ai/ai-connection');
   var DitaNoteReuseCore: typeof import('../public/note-reuse-core');
