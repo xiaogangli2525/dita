@@ -34,8 +34,13 @@
       if (event.defaultPrevented) return;
       if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') { event.preventDefault(); breakAll(); (event.inputType === 'historyUndo' ? undo : redo)(); return; }
       const file = resolve(event.target); if (!file) return;
-      const frame = composition || (/Composition/.test(event.inputType) ? ending : null);
-      pending = { file, before: file.current, selection: capture(file), type: event.inputType, composition: frame?.id };
+      // A fresh ordinary keystroke may arrive before the compositionend timer.
+      // Only reuse the old group for a composition tail or a deferred commit.
+      if (ending && (ending.file !== file || (!/Composition/.test(event.inputType) && file.current !== ending.before))) {
+        clearTimeout(timer); store.breakHistoryGroup(ending.file); ending = null;
+      }
+      const frame = composition || ending;
+      pending = { file, before: file.current, selection: capture(file), type: event.inputType, composition: frame?.file === file ? frame.id : undefined };
     }
     /** @param {DocumentState} file
      * @returns {{group?: import('../data-contracts').HistoryGroup, historyMeta: import('../data-contracts').HistoryMeta}} */
@@ -76,7 +81,7 @@
       element.addEventListener?.('compositionend', end);
       element.addEventListener?.('focusout', () => { if (!composition) breakAll(); });
       element.addEventListener?.('pointerdown', breakAll);
-      element.addEventListener?.('keydown', event => { if (!event.isComposing && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'].includes(event.key)) breakAll(); });
+      element.addEventListener?.('keydown', event => { if (!event.isComposing && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Escape', 'Tab'].includes(event.key)) breakAll(); });
     }
     function reset() { clearTimeout(timer); composition = ending = null; breakAll(); }
     A.events.on('workspace:willChange', reset); A.events.on('file:opened', reset);

@@ -176,6 +176,25 @@ test('Author selection formatting, body search and block insertion', async t => 
     });
     await page.waitForTimeout(10); assert.equal(await content(), before); assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').history.undo.length), depth);
   });
+  await t.test('ordinary input immediately after IME commit can be undone independently', async () => {
+    await select('#plain', '保持这一段', true); const before = await content();
+    await page.evaluate(() => {
+      const surface = document.getElementById('visualEditor'), block = document.getElementById('plain');
+      function type(value, inputType, isComposing) {
+        const options = { inputType, data: value, isComposing, bubbles: true };
+        surface.dispatchEvent(new InputEvent('beforeinput', options));
+        const text = document.createTextNode(value); block.append(text); getSelection().collapse(text, text.length);
+        surface.dispatchEvent(new InputEvent('input', options));
+      }
+      surface.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      type('你', 'insertCompositionText', true);
+      surface.dispatchEvent(new CompositionEvent('compositionend', { data: '你', bubbles: true }));
+      type('!', 'insertText', false);
+    });
+    assert.match(await content(), /你!/);
+    await page.keyboard.press('Control+z'); assert.match(await content(), /你<\/p>/);
+    await page.keyboard.press('Control+z'); assert.equal(await content(), before);
+  });
   await t.test('Source typing groups preserve the exact textarea selection on undo/redo', async () => {
     await page.click('#sourceButton'); const before = await content();
     const start = await page.locator('#editor').evaluate(el => { const start = el.value.indexOf('保持这一段'); el.focus(); el.setSelectionRange(start, start); return start; });
