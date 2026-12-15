@@ -420,3 +420,46 @@
   #reviewMore[aria-expanded="false"] + #reviewTools { display:none; }
   #reviewMore[aria-expanded="true"] { color:var(--accent); background:var(--accent-soft); }
 }
+
+/* Shared form controls. Multi-pane dialogs manage their own scrolling. */
+:is(.workspace-dialog,.footnote-dialog) :is(.dialog-actions,.footnote-dialog-actions) {
+  gap:8px; align-items:center; flex-wrap:wrap;
+}
+:is(.workspace-dialog,.footnote-dialog) :is(.dialog-actions,.footnote-dialog-actions) button {
+  min-height:36px; padding:7px 14px; border-radius:var(--radius); font-size:13px;
+}
+:is(.workspace-dialog,.footnote-dialog) :is(.dialog-actions,.footnote-dialog-actions) button:not(.primary-action) {
+  color:var(--text); background:var(--panel);
+}
+:is(.workspace-dialog,.footnote-dialog) :is(.dialog-actions,.footnote-dialog-actions) button:not(.primary-action):enabled:hover {
+  background:var(--surface); border-color:var(--border-hover);
+}
+:is(.workspace-dialog,.footnote-dialog) :is(.dialog-actions,.footnote-dialog-actions) button:disabled { cursor:not-allowed; }
+:is(.workspace-dialog,.footnote-dialog) :is(.form-error,.footnote-edit-error):not(:empty) {
+  border-inline-start:3px solid var(--danger); background:var(--danger-soft); color:var(--danger);
+  padding:9px 12px; border-radius:var(--radius); overflow-wrap:anywhere;
+}
+:is(.workspace-dialog,.footnote-dialog) :is(input,textarea,select):focus-visible { outline-offset:2px; }
+:is(.workspace-dialog,.footnote-dialog) :is(input[type=checkbox],input[type=radio]) { accent-color:var(--accent); }
+:is(.workspace-dialog:has(.dialog-actions),.note-create-dialog) {
+  --form-inset:24px; padding:var(--form-inset); scroll-padding-block:12px 100px;
+  overscroll-behavior:contain; border-radius:14px; box-shadow:0 18px 60px var(--shadow-color);
+}
+:is(.workspace-dialog:has(.dialog-actions),.note-create-dialog) h2 {
+  margin:0 0 10px; font-size:19px; line-height:1.4; font-weight:650;
+}
+.workspace-dialog:has(.dialog-actions) h2 + p:not(.form-error) { color:var(--muted); margin-top:0; }
+:is(.workspace-dialog:not(.note-rules-dialog),.note-create-dialog) :is(.dialog-actions,.footnote-dialog-actions) {
+  position:sticky; bottom:calc(0px - var(--form-inset)); z-index:1; background:var(--panel);
+  margin:20px calc(0px - var(--form-inset)) calc(0px - var(--form-inset));
+  padding:14px var(--form-inset); border-top:1px solid var(--border);
+}
+@media(max-width:600px) {
+  :is(.workspace-dialog:has(.dialog-actions),.note-create-dialog) { --form-inset:16px; scroll-padding-bottom:138px; }
+  :is(.workspace-dialog,.footnote-dialog) :is(.dialog-actions,.footnote-dialog-actions) button {
+    min-height:40px; padding:7px 10px;
+  }
+}
+@media(max-height:360px) {
+  :is(.workspace-dialog:not(.note-rules-dialog),.note-create-dialog) :is(.dialog-actions,.footnote-dialog-actions) { position:static; }
+}

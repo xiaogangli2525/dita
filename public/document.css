@@ -121,3 +121,8 @@
 #visualEditor [data-dita-body] > h3:first-child { margin-top:8px; }
 #visualEditor :is(p,li,dd) { text-autospace:normal; }
 #visualEditor :is(pre,code) { text-autospace:no-autospace; }
+
+/* Keep the active row visible when the pointer moves away from a wide table. */
+#visualEditor table > tbody > tr:not([data-dita-outputclass~="has_bgc"]):has(> td.author-selected, > td .author-selected) > td:not(.author-selected) {
+  background-color:color-mix(in srgb, var(--accent) 6%, var(--paper));
+}
