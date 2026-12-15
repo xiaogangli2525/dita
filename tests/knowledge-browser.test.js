@@ -117,6 +117,17 @@ test('selected symbols and search evidence stay marked in the original chapter o
   assert.equal((await page.locator('#kbArticle mark.kb-hit').allTextContents()).join(''), 'cm_port_read');
   assert.equal(await page.locator('#kbArticle code b').innerText(), 'read');
   const search = page.locator('#kbSearch'), nearest = page.locator('#kbArticle .kb-hit-context');
+  // A longer identifier in the same excerpt must not inherit a prefix highlight.
+  await page.uncheck('#kbLocalSemantic');
+  await search.fill('cm_port_read'); await search.press('Enter');
+  const result = page.locator('#kbResultList button').first();
+  await result.waitFor();
+  assert.match(await result.innerText(), /cm_port_reader/);
+  assert.deepEqual(await result.locator('p mark').allTextContents(), ['cm_port_read']);
+  await result.click();
+  await page.locator('#kbArticle code mark').first().waitFor();
+  assert.equal((await page.locator('#kbArticle mark.kb-hit').allTextContents()).join(''), 'cm_port_read');
+  await page.check('#kbLocalSemantic');
   for (const [query, row] of [['支持多少串口', 'uart'], ['总线数量', 'iic']]) {
     await search.fill(query); await search.press('Enter');
     await page.locator('#kbResultList button', { hasText: '语义相关片段' }).click();
