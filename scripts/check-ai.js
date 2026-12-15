@@ -29,6 +29,8 @@ async function main(args = process.argv.slice(2)) {
   if (settings.json) console.log(JSON.stringify(report, null, 2));
   else {
     for (const item of report.cases) console.log(item.status + ' · ' + item.id + ' · ' + item.title + (item.reason ? ' · ' + item.reason : ''));
+    const checks = report.modelChecks;
+    if (settings.live) console.log(`模型可评分用例通过 ${checks.passed}/${checks.scored}，请求失败用例 ${checks.requestFailures}，需复核技术变化 ${checks.flaggedChanges} 处。`);
     console.log(settings.live ? `模型验收：${report.passed} 项通过，${report.failed} 项失败，${report.notRun} 项未运行，${report.requests} 次逻辑请求；仍需人工核对技术事实。` :
       `用例预检：${report.ready}/${report.cases.length} 项准备就绪；未调用模型，未验证模型准确率。`);
   }
