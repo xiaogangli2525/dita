@@ -245,7 +245,8 @@
       try {
         const previous = file.current;
         if (dom.visualEditor.ditaSourceContent !== previous) throw new Error('正文已由其他操作更新，请重新打开后继续编写');
-        const next = visualCore.visualToXml(previous, A.tracking?.active(file));
+        const next = visualCore.visualToXml(previous, A.tracking?.active(file),
+          content => root.DitaDocumentLabel?.preserveTitle(file, previous, content));
         if (next !== previous) {
           setFileContent(file, next, { updateEditor: false, render: false, ...inputHistory?.take(file, event) });
         }

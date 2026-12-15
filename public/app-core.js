@@ -54,11 +54,11 @@
       updateVisualFromXml(content, normalizeOxy) {
         updateVisualFromXml(state, dom, content, dom.visualEditor.ownerDocument, normalizeOxy, state.activePath || '');
       },
-      /** @param {string} [content] */
-      visualToXml(content, tracking = false) {
-        const source = content ?? state.filesMap.get(state.activePath)?.current;
-        if (source == null) throw Error('当前文档已关闭，请重新打开后再编辑');
-        return updateCurrentFromVisual(state, dom, source, tracking);
+      /** @param {string} [content] @param {boolean} [tracking] @param {(next:string) => void} [onProse] */
+      visualToXml(content, tracking = false, onProse) {
+        const current = content ?? state.filesMap.get(state.activePath)?.current;
+        if (current == null) throw Error('当前文档已关闭，请重新打开后再编辑');
+        return source.updateSource(current, dom.visualEditor, tracking, onProse);
       }
     };
   }

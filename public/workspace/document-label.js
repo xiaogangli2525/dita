@@ -14,5 +14,11 @@
     labels.set(file, { source: file.current, label });
     return label;
   }
-  root.DitaDocumentLabel = { documentLabel };
+  // Only a verified body-only text patch can carry a cached title forward.
+  /** @param {import('../contracts').DocumentState} file @param {string} previous @param {string} next */
+  function preserveTitle(file, previous, next) {
+    const cached = labels.get(file);
+    if (cached?.source === previous && file.current === previous) cached.source = next;
+  }
+  root.DitaDocumentLabel = { documentLabel, preserveTitle };
 })(window);

@@ -97,11 +97,66 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
     const result = await page.evaluate(() => {
       const core = window.DitaVisualCore, source = '<topic><title>长手册样例</title><body>' + Array.from({ length: 400 }, (_, i) => '<p id="p' + i + '">参数说明 ' + i + ' MQTT TCP HTTP 中文内容与默认值。</p>').join('') + '</body></topic>';
       const start = performance.now(), surface = core.createAuthorTopic(source), rendered = performance.now() - start, times = []; let current = source;
-      for (let i = 0; i < 12; i++) { surface.querySelector('#p200').firstChild.data += '字'; const begin = performance.now(); current = core.updateCurrentFromVisual(null, { visualEditor: surface }, current); times.push(performance.now() - begin); }
+      document.body.append(surface);
+      const parser = DOMParser.prototype.parseFromString;
+      let parses = 0;
+      DOMParser.prototype.parseFromString = function (...args) { parses++; return parser.apply(this, args); };
+      try {
+        for (let i = 0; i < 12; i++) { surface.querySelector('#p200').firstChild.data += '字'; const begin = performance.now(); current = core.updateCurrentFromVisual(null, { visualEditor: surface }, current); times.push(performance.now() - begin); }
+      } finally { DOMParser.prototype.parseFromString = parser; surface.remove(); }
       const expected = source.replace('参数说明 200 MQTT TCP HTTP 中文内容与默认值。', '$&' + '字'.repeat(12));
-      return { paragraphs: surface.querySelectorAll('p').length, rendered, editMedian: times.sort((a, b) => a - b)[6], exactXml: current === expected };
+      return { parses, paragraphs: surface.querySelectorAll('p').length, rendered, editMedian: times.sort((a, b) => a - b)[6], exactXml: current === expected };
     });
-    assert.equal(result.paragraphs, 400); assert.equal(result.exactXml, true); t.diagnostic('Long Topic sample (ms): ' + JSON.stringify(result));
+    assert.equal(result.parses, 1); assert.equal(result.paragraphs, 400); assert.equal(result.exactXml, true); t.diagnostic('Long Topic sample (ms): ' + JSON.stringify(result));
+  });
+  await t.test('live editing reuses the title only while typing inside one paragraph', async () => {
+    await open('a.dita'); await reset();
+    const result = await page.evaluate(() => {
+      const app = window.DitaApp, file = app.state.filesMap.get('a.dita'), surface = app.dom.visualEditor;
+      const parser = DOMParser.prototype.parseFromString;
+      let parses = 0;
+      function type(node, data) {
+        node.appendData(data);
+        getSelection().collapse(node, node.length);
+        surface.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data, bubbles: true }));
+      }
+      surface.focus();
+      const text = surface.querySelector('#tail').firstChild;
+      type(text, '甲');
+      DOMParser.prototype.parseFromString = function (...args) { parses++; return parser.apply(this, args); };
+      try { type(text, '乙'); type(text, '丙'); }
+      finally { DOMParser.prototype.parseFromString = parser; }
+      type(surface.querySelector('h2').firstChild, '更新');
+      return { parses, title: window.DitaDocumentLabel.documentLabel(file), current: file.current };
+    });
+    assert.equal(result.parses, 0);
+    assert.equal(result.title, 'MQTT 功能更新');
+    assert.equal(result.current, source.replace('MQTT 功能', result.title).replace('后续段落', '后续段落甲乙丙'));
+    await reset();
+  });
+  await t.test('continued prose editing escapes text and falls back on pending and delivered mutations', async () => {
+    const result = await page.evaluate(async () => {
+      const core = window.DitaVisualCore;
+      let current = '<topic><title>T</title><body>\r\n<p>重复</p><p>重复</p><!--keep--></body></topic>';
+      const surface = core.createAuthorTopic(current);
+      document.body.append(surface);
+      const [a, b] = surface.querySelectorAll('p');
+      const sync = () => { current = core.updateCurrentFromVisual(null, { visualEditor: surface }, current); };
+      try {
+        b.firstChild.appendData('A'); sync();
+        b.firstChild.appendData('&<>😃'); await Promise.resolve(); sync();
+        const escaped = current;
+        a.firstChild.appendData('一'); b.firstChild.appendData('B'); sync();
+        b.firstChild.appendData('C'); sync();
+        a.setAttribute('product', 'M100'); await Promise.resolve();
+        b.firstChild.appendData('D'); sync();
+        b.firstChild.appendData('E'); sync();
+        a.append(document.createElement('b')); a.lastChild.textContent = '新增'; sync();
+        return { escaped, current };
+      } finally { surface.remove(); }
+    });
+    assert.equal(result.escaped, '<topic><title>T</title><body>\r\n<p>重复</p><p>重复A&amp;&lt;&gt;😃</p><!--keep--></body></topic>');
+    assert.equal(result.current, '<topic><title>T</title><body>\r\n<p product="M100">重复一<b>新增</b></p><p>重复A&amp;&lt;&gt;😃BCDE</p><!--keep--></body></topic>');
   });
   await t.test('save a Map above the publication dependency limit without rewriting its Topics', async () => {
     const refs = Array.from({ length: 129 }, (_, i) => 'chapter' + i + '.dita');

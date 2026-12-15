@@ -112,7 +112,10 @@ declare global {
   interface Text { ditaSourceTextPath?: string; }
   interface ProcessingInstruction { oxyReviewIndex?: number; }
   interface Window {
-    DitaDocumentLabel: { documentLabel(file: import('../public/contracts').DocumentState): string };
+    DitaDocumentLabel: {
+      documentLabel(file: import('../public/contracts').DocumentState): string;
+      preserveTitle(file: import('../public/contracts').DocumentState, previous: string, next: string): void;
+    };
     DitaInputHistory: typeof import('../public/editor/input-history');
     DitaGitCommit: { createController(ports: import('../public/data-contracts').GitCommitPorts, views: import('../public/data-contracts').GitCommitViews): object };
     DitaDocumentStore: typeof DitaDocumentStore; DitaSnapshotData: typeof DitaSnapshotData;
