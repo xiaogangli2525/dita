@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 importScripts('../vendor/fflate.js', 'knowledge-retrieval.js', 'knowledge-search-profile.js', 'knowledge-baud.js', 'knowledge-evidence.js', 'knowledge-search.js',
-  'knowledge-structure.js', 'knowledge-semantic.js', 'knowledge-reader.js', 'knowledge-limits.js',
+  'knowledge-structure.js', 'knowledge-semantic.js', 'knowledge-highlights.js', 'knowledge-reader.js', 'knowledge-limits.js',
   'knowledge-zip.js', 'knowledge-package.js', '../workspace/workspace-client.js', 'knowledge-index.js');
 /** @type {ReturnType<typeof self.DitaKnowledgePackage.preparePackage> | null} */
 let prepared = null;

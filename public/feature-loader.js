@@ -30,6 +30,7 @@
       '/knowledge/knowledge-plan.js',
       '/knowledge/knowledge-metadata.js',
       '/knowledge/knowledge-document.js',
+      '/knowledge/knowledge-highlights.js',
       '/knowledge/knowledge-reader.js',
       '/knowledge/knowledge-limits.js',
       '/vendor/fflate.js',

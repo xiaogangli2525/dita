@@ -1,8 +1,10 @@
 'use strict';
 (function (root) {
   const search = typeof module !== 'undefined' ? require('./knowledge-search') : root.DitaKnowledgeSearch;
+  const highlights = typeof module !== 'undefined' ? require('./knowledge-highlights') : root.DitaKnowledgeHighlights;
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-  function mount(book, engine) {
+  function mount(book, engine, createHighlights) {
+    const { prepare, clearHit, revealHit } = createHighlights(engine.highlightTerms);
     const get = id => document.getElementById(id), make = (tag, text, className) => {
       const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
     };
@@ -73,17 +75,6 @@
       const next = '#' + params.toString(); if (location.hash === next) renderRoute(); else location.hash = next;
       if (document.body.classList.contains('nav-open')) setMenu(false);
     }
-    const escapePattern = word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    function highlight(node, text, query) {
-      const words = engine.highlightTerms(query).sort((a, b) => b.length - a.length);
-      if (!words.length) { node.textContent = text; return; }
-      const escaped = words.map(escapePattern);
-      const regex = new RegExp(escaped.join('|'), 'gi'); let last = 0;
-      for (const match of text.matchAll(regex)) {
-        node.append(document.createTextNode(text.slice(last, match.index)), make('mark', match[0])); last = match.index + match[0].length;
-      }
-      node.append(document.createTextNode(text.slice(last)));
-    }
     function home() {
       current = ''; get('kbReading').hidden = true; get('kbResults').hidden = true; get('kbHome').hidden = false;
       get('kbBreadcrumb').textContent = '文档中心'; get('kbBack').hidden = true;
@@ -102,60 +93,6 @@
         if (!ok) { button.textContent = '请选中代码复制'; return; }
       } finally { clearTimeout(timer); }
       button.textContent = '已复制'; setTimeout(() => { button.textContent = '复制代码'; }, 1600);
-    }
-    function clearHit(article) {
-      for (const mark of article.querySelectorAll('mark.kb-hit')) {
-        const parent = mark.parentNode;
-        mark.replaceWith(document.createTextNode(mark.textContent)); parent.normalize();
-      }
-      article.querySelector('.kb-hit-context')?.classList.remove('kb-hit-context');
-    }
-    // Search only the chosen source block, or the chapter when a result has no finer anchor.
-    function revealHit(article, target, toc, query) {
-      const patterns = engine.highlightTerms(query).map(term => {
-        const literal = escapePattern(term);
-        const identifier = /^at\+[a-z0-9_]+$|^[a-z][a-z0-9]*_[a-z0-9_]*$|^-?(?:0x[\da-f]+|\d+)$/i.test(term);
-        return new RegExp(identifier ? '(?<![a-z0-9_])' + literal + '(?![a-z0-9_])' : literal, 'iu');
-      });
-      if (!patterns.length) return null;
-      const chapter = toc.findIndex(entry => entry.anchor === target.id);
-      const next = chapter >= 0 && toc[chapter + 1] && document.getElementById(toc[chapter + 1].anchor);
-      const walker = document.createTreeWalker(chapter >= 0 ? article : target, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-      walker.currentNode = target;
-      let group, nodes = [], best;
-      function consider() {
-        if (!nodes.length) return;
-        const value = nodes.map(node => node.data).join('');
-        for (let priority = 0; priority < (best?.priority ?? patterns.length); priority++) {
-          const match = patterns[priority].exec(value);
-          if (match) { best = { nodes, priority, start: match.index, end: match.index + match[0].length }; break; }
-        }
-        nodes = [];
-      }
-      for (let node = walker.nextNode(); node && node !== next; node = walker.nextNode()) {
-        if (node.nodeType !== Node.TEXT_NODE) {
-          if (node.matches('br,button,del,[hidden]')) consider();
-          continue;
-        }
-        const parent = node.parentElement;
-        if (parent.closest('button,del,[hidden],script,style')) continue;
-        const block = parent.closest('h1,h2,h3,h4,h5,h6,p,pre,li,td,th,dt,dd,div,section,article');
-        if (block !== group) { consider(); if (best?.priority === 0) break; group = block; }
-        nodes.push(node);
-      }
-      consider();
-      if (!best) return null;
-      let offset = 0, first;
-      for (const node of best.nodes) {
-        const end = offset + node.length, from = Math.max(best.start, offset), to = Math.min(best.end, end);
-        if (to > from) {
-          const range = document.createRange(); range.setStart(node, from - offset); range.setEnd(node, to - offset);
-          const mark = make('mark', undefined, 'kb-hit'); range.surroundContents(mark); first ||= mark;
-        }
-        offset = end;
-        if (offset >= best.end) break;
-      }
-      return first;
     }
     function focusAnchor(article, anchor, query) {
       clearHit(article);
@@ -276,6 +213,7 @@
       get('kbSidebar').querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
       get('kbBreadcrumb').textContent = '文档中心 / 搜索';
       get('kbSearchTitle').textContent = '搜索“' + query + '”';
+      const highlight = prepare(query);
       function render(hits, mode) {
         get('kbSearchMeta').textContent = (hits.length === 40 ? '前 40 个结果' : hits.length + ' 个结果') + ' · ' + book.model +
           ' · ' + mode + ' · ' + Math.round(performance.now() - start) + ' ms';
@@ -283,7 +221,7 @@
         if (!hits.length) { list.append(make('p', scoped.warning || '未找到明确说明或匹配内容。可尝试完整 AT 命令、参数名，或更短的关键词。', 'empty')); return; }
         for (const match of hits) {
           const record = records[match.position], button = make('button', undefined, 'search-result'); button.type = 'button';
-          const heading = make('strong'), excerpt = make('p'); highlight(heading, record.title, query); highlight(excerpt, match.excerpt || engine.excerpt(record.text, query), query);
+          const heading = make('strong'), excerpt = make('p'); highlight(heading, record.title); highlight(excerpt, match.excerpt || engine.excerpt(record.text, query));
           button.append(make('small', (record.sharedKey ? '公共说明' : record.manualTitle) + '  /  ' + match.reason), heading, excerpt, make('span', '查看原文 →', 'result-link'));
           button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor, match.focus || scoped.query)); fragment.append(button);
         }
@@ -603,7 +541,7 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 <section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>优先定位到定义，其余符号可查看原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section>
 <p id="kbReferenceMissing" role="status" hidden>当前知识库版本找不到此引用，请通过目录或搜索重新定位。</p><section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div><section class="common-panel" id="kbCommon" hidden><h2>公共说明</h2><div id="kbScopeSummary"></div><div id="kbCommonList"></div><details id="kbVersionList"><summary>各手册版本与修订记录</summary><table><thead><tr><th>手册</th><th>版本</th><th>修订记录</th></tr></thead><tbody id="kbVersions"></tbody></table></details></section></section>
 <section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
-<script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()});</script></body></html>`;
+<script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()},${highlights.createHighlights.toString()});</script></body></html>`;
   }
   const api = { renderPage };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeReader = api;

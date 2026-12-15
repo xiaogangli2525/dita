@@ -9,7 +9,7 @@ from .book import flatten
 from .model_files import manifest, matches, model_root as default_model_root
 
 MODULES = ("knowledge-search-profile.js", "knowledge-retrieval.js", "knowledge-baud.js", "knowledge-evidence.js", "knowledge-search.js",
-           "knowledge-structure.js", "knowledge-semantic.js", "knowledge-ranking.js", "knowledge-reader.js")
+           "knowledge-structure.js", "knowledge-semantic.js", "knowledge-ranking.js", "knowledge-highlights.js", "knowledge-reader.js")
 ENTITY = re.compile(r"\b(?:https?|ftp|mqtt|webui|gpio|pdp|apn|ssl|tls|tcp|udp|dns|ntp)\b", re.I | re.ASCII)
 
 
