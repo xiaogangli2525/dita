@@ -136,7 +136,19 @@ test('real HTTP chapters produce bounded batches and shared-command comparison e
   assert.equal(batches.filter(batch => batch.phase === 'section').flatMap(batch => batch.evidence).length, records.length);
   assert.ok(records.some(record => record.input.kind === 'fn'));
   for (const batch of batches) core.validateBatch(batch);
-  const compare = batches.find(batch => batch.command === 'AT+MHTTPCFG');
+  const matching = batches.filter(batch => batch.command === 'AT+MHTTPCFG');
+  const expected = records.filter(record => record.commands.includes('AT+MHTTPCFG')).map(record => record.input.id);
+  assert.ok(expected.length > core.limits.items);
+  const about = records.filter(record => record.input.path.endsWith('/g_about_the_document.dita') && record.commands.includes('AT+MHTTPCFG'));
+  assert.ok(about.length && about.every(record => record.input.text.includes('AT+MHTTPCFG')));
+  assert.ok(records.some(record => record.input.path.endsWith('/r_at_mhttpcfg.dita') &&
+    record.input.text.includes('设置命令（超时时间设置）') && record.commands.includes('AT+MHTTPCFG')));
+  assert.deepEqual(new Set(matching.flatMap(batch => batch.evidence.map(item => item.id))), new Set(expected));
+  for (const batch of matching) {
+    const indices = batch.evidence.map(item => expected.indexOf(item.id));
+    assert.deepEqual(indices, [...indices].sort((a, b) => a - b));
+  }
+  const compare = matching[0];
   assert.ok(compare.evidence.some(item => item.path.endsWith('/r_at_mhttpcfg.dita')));
   assert.ok(compare.evidence.some(item => item.path.endsWith('/r_http_example.dita')));
 });
@@ -325,4 +337,54 @@ test('technical checks intersect map alternatives, topic product and confirmed n
   assert.equal(check(['Map 引用（任选其一）=product=MR380R | product=ML307B']), 1);
   assert.equal(check(['Map 引用（任选其一）=product=MR380R | 无条件']), 0);
   assert.equal(check(['product=系列A']), 0);
+});
+
+test('large commands keep every fragment across resumable, independently verifiable comparison batches', () => {
+  const records = Array.from({ length: 190 }, (_, index) => ({ commands: ['AT+SEND'], input: {
+    id: 'e' + index, path: index ? 'manual.dita' : 'example.dita', kind: 'p', conditions: [],
+    text: 'AT+SEND 超时' + index + '秒' + 'x'.repeat(1500)
+  } }));
+  const full = core.plan(records, true, { all: true }), limited = core.plan(records, true);
+  const batches = full.batches.filter(b => b.phase === 'cross');
+  assert.ok(batches.length > core.limits.comparisons);
+  assert.equal(limited.skipped, full.batches.length - limited.batches.length);
+  assert.deepEqual(full.warnings, []);
+  const covered = new Set();
+  for (const batch of batches) {
+    core.validateBatch(batch);
+    assert.ok(batch.evidence.some(x => x.id === 'e0'));
+    for (const item of batch.evidence) covered.add(item.id);
+  }
+  assert.equal(covered.size, records.length);
+});
+
+test('the shortest alternative can pair an oversized command and impossible pairs produce a coverage warning', () => {
+  const heavy = Array(10).fill('p'.repeat(810));
+  const entry = (id, path, conditions) => ({ commands: ['cm_send'], input: { id, path, kind: 'p', conditions, text: 'cm_send 默认值' } });
+  const records = [entry('e1', 'a.dita', heavy), entry('e2', 'b.dita', heavy)];
+  const plan = () => core.plan(records, true, { all: true });
+  assert.equal(plan().batches.filter(b => b.phase === 'cross').length, 0);
+  assert.match(plan().warnings.join(' '), /cm_send.*2.*片段/);
+  records.push(entry('e3', 'c.dita', []));
+  const complete = plan();
+  assert.deepEqual(complete.warnings, []);
+  const batches = complete.batches.filter(b => b.phase === 'cross');
+  assert.equal(batches.length, 2);
+  for (const batch of batches) core.validateBatch(batch);
+  assert.deepEqual(new Set(batches.flatMap(b => b.evidence.map(x => x.id))), new Set(['e1', 'e2', 'e3']));
+});
+
+test('only table headings scope other rows, while an explicit row command stays local', () => {
+  const topic = file('a.dita', '<topic><title>概览</title><body>' +
+    '<simpletable><sthead><stentry>AT+OPEN</stentry></sthead><strow><stentry>超时</stentry></strow>' +
+    '<strow><stentry>调用 AT+CLOSE</stentry></strow><strow><stentry>范围</stentry></strow></simpletable>' +
+    '<table><tgroup cols="1"><tbody><row><entry>修订 cm_send</entry></row><row><entry>版本号</entry></row></tbody></tgroup></table>' +
+    '</body></topic>');
+  const { records } = core.collect([topic]);
+  const names = text => records.find(record => record.input.text === text).commands;
+  assert.deepEqual(names('超时'), ['AT+OPEN']);
+  assert.deepEqual(names('调用 AT+CLOSE'), ['AT+CLOSE']);
+  assert.deepEqual(names('范围'), ['AT+OPEN']);
+  assert.deepEqual(names('修订 cm_send'), ['cm_send']);
+  assert.deepEqual(names('版本号'), []);
 });

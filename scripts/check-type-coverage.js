@@ -18,5 +18,5 @@ const checked = files.filter(file => /^\s*\/\/\s*@ts-check\b/.test(fs.readFileSy
 const missing = checked.filter(file => !program.has(file));
 if (missing.length) throw Error('Files marked @ts-check missing from the TypeScript program:\n' + missing.join('\n'));
 console.log('Strict JavaScript files: ' + checked.length + '/' + files.length + ' (' + (100 * checked.length / files.length).toFixed(1) + '%)');
-const minimum = 115;
+const minimum = 116;
 if (checked.length < minimum) throw Error('Strict JavaScript coverage dropped below ' + minimum + ' files');

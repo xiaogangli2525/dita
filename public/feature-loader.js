@@ -7,6 +7,7 @@
     ai: Object.freeze([
       '/ai/ai-edit-core.js',
       '/ai/ai-scan-evidence.js',
+      '/ai/ai-scan-plan.js',
       '/ai/ai-scan-core.js',
       '/ai/ai-conversation.js',
       '/ai/ai-task-store.js',
