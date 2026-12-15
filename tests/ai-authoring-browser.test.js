@@ -271,6 +271,27 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await conflict.locator('.ai-scan-evidence').count(), 2);
     assert.match(await page.locator('#aiScanStatus').innerText(), /完成 3\/3 批/);
     assert.equal(await page.getByText('虚构建议', { exact: true }).count(), 0);
+    await page.selectOption('#aiScanCategory', 'technical');
+    assert.equal(await page.locator('.ai-scan-card').count(), 1);
+    assert.equal(await conflict.locator('code').textContent(), 'AT+MHTTPREQUEST');
+    assert.deepEqual(await conflict.locator('mark').allTextContents(), ['秒', '毫秒']);
+    assert.deepEqual(await conflict.locator('pre').allTextContents(), ['超时单位为秒', '示例使用毫秒']);
+    await page.fill('#aiScanQuery', 'at+mhttprequest');
+    await page.waitForFunction(() => document.querySelector('.ai-scan-summary').textContent.includes('匹配 1 条'));
+    await page.setViewportSize({ width: 390, height: 780 });
+    assert.ok(await page.locator('#aiScanPanel').evaluate(panel => {
+      const results = panel.querySelector('#aiScanResults');
+      return [panel, results, panel.querySelector('#aiScanFilters')].every(el => el.scrollWidth <= el.clientWidth + 1) &&
+        results.querySelector('h4').getBoundingClientRect().bottom <= results.getBoundingClientRect().bottom;
+    }));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.fill('#aiScanQuery', 'cm_unrelated');
+    await page.getByRole('button', { name: '显示全部建议' }).click();
+    assert.equal(await page.inputValue('#aiScanCategory'), 'all');
+    await page.fill('#aiScanQuery', 'at+mhttprequest');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-scan-card').length === 2);
+    await page.fill('#aiScanQuery', '');
+    await independent.waitFor();
     await conflict.locator('.ai-scan-evidence').filter({ hasText: 'b.dita' }).getByRole('button', { name: '定位原文' }).click();
     await page.locator('#visualEditor .footnote-located').filter({ hasText: '示例使用毫秒' }).waitFor();
     assert.equal(await page.locator('#aiScanPanel').isVisible(), true);

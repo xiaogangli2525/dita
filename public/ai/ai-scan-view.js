@@ -1,0 +1,61 @@
+// @ts-check
+'use strict';
+(function (root) {
+  // Emphasize literal values only. The author decides whether two values differ.
+  /** @param {HTMLElement} node @param {string} text */
+  function parameters(node, text) {
+    const number = /[-+]?\d+(?:\.\d+)?(?:\s*[~～–]\s*\d+(?:\.\d+)?)?/;
+    const unit = /毫秒|微秒|秒|分钟|小时|(?:ms|us|s|kHz|MHz|Hz|Mbps|kbps|bps|KB|MB|GB|mV|mA)\b/;
+    const pattern = new RegExp('(?<!\\w)' + number.source + '(?:\\s*(?:' + unit.source + ')|\\b)|(?<![A-Za-z])(?:' + unit.source + ')', 'g');
+    let start = 0;
+    for (const match of text.matchAll(pattern)) {
+      const value = match[0];
+      const mark = document.createElement('mark'); mark.textContent = value;
+      node.append(text.slice(start, match.index), mark); start = match.index + value.length;
+    }
+    node.append(text.slice(start));
+  }
+
+  /** @param {{key:string, label:string, command?:string, summary:string, suggestion:string, state:string}} info */
+  function card({ key, label, command, summary, suggestion, state }) {
+    const node = document.createElement('article'); node.className = 'ai-scan-card'; node.dataset.finding = key;
+    const header = document.createElement('div'), category = document.createElement('span');
+    header.className = 'ai-scan-labels'; category.className = 'ai-eyebrow'; category.textContent = label;
+    header.append(category);
+    if (command) {
+      const symbol = document.createElement('code'); symbol.textContent = command;
+      header.append(symbol);
+    }
+    const title = document.createElement('h4'), advice = document.createElement('p');
+    title.textContent = summary; advice.textContent = suggestion;
+    if (state !== 'pending') {
+      const badge = document.createElement('span'); badge.className = 'ai-scan-badge';
+      badge.classList.toggle('is-applied', state === 'applied');
+      badge.textContent = state === 'applied' ? '已处理' : '证据已变化 · 需重扫';
+      title.append(badge);
+    }
+    const comparison = document.createElement('div'); comparison.className = 'ai-scan-comparison';
+    node.append(header, title, advice, comparison);
+    return { node, comparison };
+  }
+
+  /** @param {{path:string, kind:string, conditions:readonly string[]}} input
+   * @param {number} line @param {string} text @param {boolean} technical */
+  function evidence(input, line, text, technical) {
+    const row = document.createElement('div'), location = document.createElement('strong');
+    const quote = document.createElement('pre'), actions = document.createElement('div');
+    row.className = 'ai-scan-evidence'; actions.className = 'ai-scan-actions';
+    location.textContent = input.path + ' · 第 ' + line + ' 行' + (input.kind === 'fn' ? ' · 注脚' : '');
+    if (technical) parameters(quote, text);
+    else quote.textContent = text;
+    row.append(location, quote);
+    if (input.conditions.length) {
+      const conditions = document.createElement('small');
+      conditions.textContent = input.conditions.join('；');
+      row.append(conditions);
+    }
+    row.append(actions);
+    return { row, actions };
+  }
+  root.DitaAiScanView = { card, evidence };
+})(window);

@@ -15,6 +15,7 @@
       '/ai/ai-connection.js',
       '/ai/ai-scan-store.js',
       '/ai/ai-scan-queue.js',
+      '/ai/ai-scan-view.js',
       '/ai/ai-scan.js',
       '/ai/ai-authoring.js'
     ]),

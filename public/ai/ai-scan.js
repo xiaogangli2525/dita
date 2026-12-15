@@ -7,14 +7,16 @@
     let controller = null, report = null, targets = null, shown = 30, refreshTimer, loading = false, opening = 0;
     const progress = root.DitaAiScanStore;
     const filters = get('aiScanFilters'), query = get('aiScanQuery'), stateFilter = get('aiScanState');
+    const categoryFilter = get('aiScanCategory'), view = root.DitaAiScanView;
     function resetFilters() {
-      query.value = ''; stateFilter.value = 'all'; filters.hidden = true;
+      query.value = ''; categoryFilter.value = 'all'; stateFilter.value = 'all'; filters.hidden = true;
     }
     function filter() {
       shown = 30;
       results.scrollTop = 0;
       render();
     }
+    categoryFilter.addEventListener('change', filter);
     stateFilter.addEventListener('change', filter);
     query.addEventListener('input', event => {
       if (event.isComposing) return;
@@ -72,12 +74,13 @@
         .map(([key, finding]) => ({ key, finding, state: findingState(run, key, finding) }));
       const count = state => findings.filter(entry => entry.state === state).length;
       filters.hidden = !findings.length;
-      const queue = root.DitaAiScanQueue.select(findings, {
+      const matching = findings.filter(({ finding }) => categoryFilter.value === 'all' || categoryFilter.value === finding.category);
+      const queue = root.DitaAiScanQueue.select(matching, {
         query: query.value, state: stateFilter.value, shown, after,
-        text: ({ finding }) => [core.categories[finding.category], finding.summary, finding.suggestion,
+        text: ({ finding }) => [core.categories[finding.category], finding.command, finding.summary, finding.suggestion,
           ...finding.evidence.flatMap(ref => {
-            const input = run.records.get(ref.id).input;
-            return [ref.quote, input.path, ...input.conditions];
+            const { input, commands } = run.records.get(ref.id);
+            return [ref.quote, input.path, ...input.conditions, ...commands];
           })].join(' ')
       });
       shown = queue.limit;
@@ -90,7 +93,7 @@
         results.append(note);
       }
       if (findings.length) {
-        const summary = document.createElement('p'); summary.className = 'ai-muted ai-scan-summary';
+        const summary = document.createElement('p'); summary.className = 'ai-muted ai-scan-summary'; summary.setAttribute('role', 'status');
         summary.textContent = count('pending') + ' 条待核对 · ' + count('applied') + ' 条已处理 · ' + count('stale') + ' 条需重扫';
         if (queue.total !== findings.length) summary.textContent += ' · 匹配 ' + queue.total + ' 条';
         results.append(summary);
@@ -115,31 +118,17 @@
         results.append(empty, reset);
       }
       for (const { key, finding, state } of queue.items) {
-        const card = document.createElement('article'); card.className = 'ai-scan-card'; card.dataset.finding = key;
-        const category = document.createElement('span'), title = document.createElement('h4'), suggestion = document.createElement('p');
-        category.className = 'ai-eyebrow'; category.textContent = core.categories[finding.category];
-        title.textContent = finding.summary; suggestion.textContent = finding.suggestion;
-        card.append(category, title, suggestion);
-        if (state !== 'pending') {
-          const badge = document.createElement('span'); badge.className = 'ai-scan-badge';
-          badge.classList.toggle('is-applied', state === 'applied');
-          badge.textContent = state === 'applied' ? '已处理' : '证据已变化 · 需重扫';
-          title.append(badge);
-        }
+        const { node: card, comparison } = view.card({ key, state, label: core.categories[finding.category],
+          command: finding.command, summary: finding.summary, suggestion: finding.suggestion });
         const check = () => {
           if (report !== run || findingState(run, key, finding) !== 'pending') throw Error('这条建议的证据已变化，请重新扫描。');
         };
-        const comparison = document.createElement('div');
-        comparison.className = 'ai-scan-comparison'; card.append(comparison);
         for (const ref of finding.evidence) {
           const original = run.records.get(ref.id), path = original.input.path;
           const live = resolve(run, ref), record = live || original;
           const source = live?.source ?? run.snapshot.files.get(path).current;
-          const row = document.createElement('div'), location = document.createElement('strong'), quote = document.createElement('pre'), actions = document.createElement('div');
-          row.className = 'ai-scan-evidence'; actions.className = 'ai-scan-actions';
-          location.textContent = record.input.path + ' · 第 ' + core.line(source, core.quoteRange(record, ref.quote).start) + ' 行' +
-            (record.input.conditions.length ? ' · ' + record.input.conditions.join('；') : '') + (record.input.kind === 'fn' ? ' · 注脚' : '');
-          quote.textContent = ref.quote;
+          const line = core.line(source, core.quoteRange(record, ref.quote).start);
+          const { row, actions } = view.evidence(record.input, line, ref.quote, finding.category === 'technical');
           const locate = document.createElement('button'); locate.type = 'button'; locate.textContent = '定位原文';
           locate.disabled = state !== 'pending';
           locate.addEventListener('click', async () => {
@@ -200,7 +189,7 @@
             });
             actions.append(edit);
           }
-          row.append(location, quote, actions); comparison.append(row);
+          comparison.append(row);
         }
         results.append(card);
       }
@@ -223,7 +212,7 @@
       for (const [index, outcome] of run.outcomes) {
         if (outcome.status === 'failed') run.errors.push('第 ' + (index + 1) + ' 批' +
           (outcome.result ? '部分完成 · ' : ' · ') + (outcome.error || outcome.result.failures.join('。')));
-        for (const finding of outcome.result?.findings || []) run.findings.set(progress.findingKey(finding), finding);
+        for (const finding of outcome.result?.findings || []) run.findings.set(progress.findingKey(finding), { ...finding, command: run.batches[index].command });
       }
     }
     function summary(run) {

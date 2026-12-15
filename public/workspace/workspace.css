@@ -316,3 +316,9 @@ kbd { border:1px solid var(--border); border-radius:4px; padding:2px 4px; font-s
   .document-actions > details > summary { padding-inline:4px; }
   .document-actions .save-badge { font-size:11px; }
 }
+
+@media (max-width:999px) {
+  .layout:is(.workflow-bottom,.workflow-right):has(#aiScanPanel:not([hidden]) .ai-scan-filters:not([hidden])) {
+    grid-template-rows:minmax(0,1fr) min(54dvh,60%,420px);
+  }
+}
