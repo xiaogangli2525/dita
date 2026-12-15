@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 (function (root) {
   const xml = typeof module !== 'undefined' ? require('./xml-source') : root.DitaXmlSource;
@@ -9,6 +10,11 @@
   const only = new RegExp('^(\\s*(?:目前)?仅\\s*)' + list + '(?=\\s*(?:支持|适用))');
   const unsupported = new RegExp('^(\\s*)' + list + '(?=(?:暂不支持|不支持|仅支持))');
 
+  /** @typedef {import('./data-contracts').XmlSourceElement} SourceElement
+   * @typedef {SourceElement|import('./data-contracts').XmlSourceToken} Token
+   * @typedef {{kind:'revision', opening:string, closing:string, children:(Token|Revision)[], start:number, end:number}} Revision */
+  /** @param {string} text @param {ReadonlySet<string>} knownModels
+   * @returns {{ambiguous:true}|{ambiguous?:false,models:string[],start:number,end:number}|null} */
   function prefix(text, knownModels) {
     const match = colon.exec(text) || only.exec(text) || unsupported.exec(text);
     if (!match) return null;
@@ -35,9 +41,13 @@
 
   // Compact only the explicit model label, preserving all surrounding XML.
   // Text-node spans avoid deleting bold/variable markup or DITA conditions.
+  /** @param {string} fragment @param {number} start @param {number} end @param {string} model */
   function replaceLabel(fragment, start, end, model) {
-    const wrapper = '<wrapper>' + fragment + '</wrapper>', tree = xml.inspectSource(wrapper), patches = [];
+    const wrapper = '<wrapper>' + fragment + '</wrapper>', tree = xml.inspectSource(wrapper);
+    /** @type {{start:number,end:number,text:string}[]} */
+    const patches = [];
     let offset = 0, inserted = false;
+    /** @param {Token} node */
     function visit(node) {
       if (node.kind === 'text' || node.kind === 'cdata') {
         const raw = wrapper.slice(node.start + (node.kind === 'cdata' ? 9 : 0), node.end - (node.kind === 'cdata' ? 3 : 0));
@@ -54,38 +64,48 @@
     return fragment;
   }
 
+  /** @param {{before:string,inner:string}} note @param {string} model
+   * @param {{knownModels?:Iterable<string>,profile?:ReturnType<typeof import('./profiling-core').compile>}} [options] */
   function analyze(note, model, { knownModels = [], profile } = {}) {
     const known = new Set([...knownModels, model].filter(Boolean));
     let original = note.before, profileFiltered = 0;
     if (profile) {
-      function count(node) { if (!profile.keep(node)) { profileFiltered++; return; } node.children.filter(child => child.kind === 'element').forEach(count); }
+      /** @param {SourceElement} node */
+      function count(node) { if (!profile?.keep(node)) { profileFiltered++; return; } node.children.filter(child => child.kind === 'element').forEach(count); }
       count(xml.inspectSource(original));
-      original = profile.filterSource(original);
+      original = profile.filterSource(original) ?? '';
       if (!original) return { inner: '', scoped: 0, excluded: 0, unresolved: [], profileFiltered };
     }
     const parsed = notes.listFootnotes(original)[0], source = '<wrapper>' + parsed.inner + '</wrapper>', tree = xml.inspectSource(source);
-    const raw = node => source.slice(node.start, node.close?.end ?? node.end);
+    /** @param {Token} node */
+    const raw = node => source.slice(node.start, node.kind === 'element' ? node.close?.end ?? node.end : node.end);
+    /** @type {string[]} */
     const unresolved = []; let scoped = 0, excluded = 0;
     if(/<\?oxy_delete\b/.test(source))unresolved.push('注脚包含删除修订，请先核对独立规则');
 
+    /** @param {(Token|Revision)[]} children */
     function revisions(children) {
-      const result = [], stack = [];
+      /** @type {(Token|Revision)[]} */
+      const result = [];
+      /** @type {Revision[]} */
+      const stack = [];
       for (const node of children) {
         const opening = node.kind === 'pi' && /^<\?oxy_insert_start\b/.test(raw(node));
         const closing = node.kind === 'pi' && /^<\?oxy_insert_end\b/.test(raw(node));
-        if (opening) { stack.push({ kind: 'revision', start: node.start, opening: raw(node), children: [] }); continue; }
+        if (opening) { stack.push({ kind: 'revision', closing: '', end: node.end, start: node.start, opening: raw(node), children: [] }); continue; }
         if (closing) {
           const group = stack.pop();
           if (!group) throw Error('Oxygen 修订标记不完整');
           group.closing = raw(node); group.end = node.end;
-          (stack.length ? stack.at(-1).children : result).push(group); continue;
+          (stack.at(-1)?.children ?? result).push(group); continue;
         }
-        (stack.length ? stack.at(-1).children : result).push(node);
+        (stack.at(-1)?.children ?? result).push(node);
       }
       if (stack.length) throw Error('Oxygen 修订标记不完整');
       return result;
     }
 
+    /** @param {(Token|Revision)[]} children @param {string[]|null} [inherited] @returns {string} */
     function render(children, inherited = null) {
       let output = '', buffer = '', active = inherited;
       function flush() {
@@ -107,9 +127,10 @@
       for (const node of revisions(children)) {
         if (node.kind === 'revision' || node.kind === 'element' && blocks.has(node.name)) {
           flush();
-          if (node.kind === 'element' && !node.close) { output += raw(node); continue; }
+          const close = node.kind === 'element' ? node.close : undefined;
+          if (node.kind === 'element' && !close) { output += raw(node); continue; }
           const body = render(node.children, active);
-          if (notes.textOf(body).trim() || /<image\b/.test(body)) output += node.kind === 'revision' ? node.opening + body + node.closing : source.slice(node.start, node.end) + body + source.slice(node.close.start, node.close.end);
+          if (notes.textOf(body).trim() || /<image\b/.test(body)) output += node.kind === 'revision' ? node.opening + body + node.closing : source.slice(node.start, node.end) + body + source.slice(close?.start, close?.end);
         } else if (node.kind === 'text') {
           for (const chunk of raw(node).match(/[^。！？\n]*[。！？\n]|[^。！？\n]+$/g) || []) {
             buffer += chunk; if (/[。！？\n]$/.test(chunk)) flush();
@@ -120,7 +141,7 @@
     }
     let inner;
     try { inner = render(tree.children); xml.validateXml('<fn>' + inner + '</fn>'); }
-    catch (error) { return { inner: note.inner, scoped: 0, excluded: 0, unresolved: [error.message], profileFiltered: 0 }; }
+    catch (error) { return { inner: note.inner, scoped: 0, excluded: 0, unresolved: [error instanceof Error ? error.message : String(error)], profileFiltered: 0 }; }
     return { inner, scoped, excluded, unresolved: [...new Set(unresolved)], profileFiltered };
   }
   const api = { analyze, prefix };

@@ -1,5 +1,14 @@
 export {};
 declare global {
+  // docx 9.15 references the bundler's glob type in its layout test declarations.
+  // The workbench does not supply a runtime glob loader.
+  interface ImportGlobFunction {
+    <T = unknown>(pattern: string | string[]): Record<string, () => Promise<T>>;
+  }
+  var DitaModelNoteText: typeof import('../public/model-note-text');
+  var DitaTemplatePdf: typeof import('../public/delivery/template-pdf');
+  var DitaTemplatePdfV1: typeof import('../public/delivery/template-pdf-v1');
+  var DitaTemplateCore: typeof import('../public/delivery/template-core');
   var DitaAiScanView: typeof import('../public/ai/ai-scan-view');
   var DitaAiProposalView: typeof import('../public/ai/ai-proposal-view');
   var DitaPublicationResources: typeof import('../public/delivery/publication-resources');
@@ -112,6 +121,11 @@ declare global {
   interface Text { ditaSourceTextPath?: string; }
   interface ProcessingInstruction { oxyReviewIndex?: number; }
   interface Window {
+    DitaOfficeExport: {printable(html:string):string; word(html:string,signal?:AbortSignal,publication?:ReturnType<typeof DitaTemplateCore.capture>|null):Promise<Blob>};
+    DitaTemplateWord: { render(options: {doc: Document, signal?: AbortSignal, convertContent: (html:string, styles?:Record<string,string>, width?:number) =>
+      {children:ReturnType<typeof import('docx/html').htmlToContent>, warnings:import('docx/html').HtmlWarning[]}}, publication: ReturnType<typeof DitaTemplateCore.capture>): Promise<Blob> };
+    docxHtml: typeof import('docx/html');
+    docx: typeof import('docx');
     DitaDocumentLabel: {
       documentLabel(file: import('../public/contracts').DocumentState): string;
       preserveTitle(file: import('../public/contracts').DocumentState, previous: string, next: string): void;

@@ -1,29 +1,36 @@
+// @ts-check
 'use strict';
 (function (root) {
   const core = typeof module !== 'undefined' ? require('./template-core') : root.DitaTemplateCore;
   const previous = typeof module !== 'undefined' ? require('./template-pdf-v1') : root.DitaTemplatePdfV1;
-  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-  const cssText = value => '"' + String(value).replace(/["\\\n\r<>]/g, character => '\\' + character.codePointAt(0).toString(16) + ' ') + '"';
+  /** @param {string} value */
+  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
+  /** @param {string} value */
+  const cssText = value => '"' + String(value).replace(/["\\\n\r<>]/g, character => '\\' + character.charCodeAt(0).toString(16) + ' ') + '"';
+  /** @type {Record<string,string>} */
   const labels = { 'manual.model': '适用型号', 'manual.version': '文档版本', 'manual.releaseDate': '发布日期', 'manual.documentId': '文档编号', 'manual.classification': '文档级别' };
+  /** @param {string} html @param {{package:unknown,fields:unknown}} value */
   function render(html, value) {
     const snapshot = core.capture(value.package, value.fields), pack = snapshot.package, fields = snapshot.fields;
     if (pack.renderer === 'manual-v1') return previous.render(html, snapshot);
     const [width, height] = core.sizes[pack.page.size], margins = pack.page.marginsMm;
     const dense = Object.values(fields).reduce((sum, text) => sum + text.length, 0) > 350;
+    /** @param {string | null} name */
     const image = name => name ? pack.assets[name] : '';
+    /** @param {string} field */
     const slot = field => {
       if (field === 'page.current') return 'counter(page)';
       if (field === 'page.total') return 'counter(pages)';
       if (field === 'page.currentTotal') return 'counter(page) " / " counter(pages)';
       const text = fields[field] || '', capacity = (width - margins.left - margins.right) / 3 * 2.8346 / 8.5 - 1;
       let length = 0, shown = '';
-      for (const char of text) { length += char.codePointAt(0) < 128 ? 0.53 : 1; if (length > capacity - 1) return cssText(shown + '…'); shown += char; }
+      for (const char of text) { length += char.charCodeAt(0) < 128 ? 0.53 : 1; if (length > capacity - 1) return cssText(shown + '…'); shown += char; }
       return cssText(shown);
     };
     function watermark() {
       const source = core.watermarkSource(pack), settings = pack.watermark, w = width * 96 / 25.4, h = height * 96 / 25.4;
       if (source.kind === 'none' || source.kind === 'text' && !fields[source.field]) return 'none';
-      const cx = w / 2, cy = h * settings.offsetYPercent / 100, boxWidth = w * settings.widthPercent / 100, boxHeight = h * 0.30;
+      const cx = w / 2, cy = h * (settings.offsetYPercent ?? 53) / 100, boxWidth = w * (settings.widthPercent ?? 80) / 100, boxHeight = h * 0.30;
       let content;
       if (source.kind === 'image') {
         content = settings.fit === 'page' ? `<image href="${image(source.asset)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>` :
@@ -39,10 +46,11 @@
     const water = watermark();
     // @page backgrounds start at the page content edge in Chromium. Offset by
     // the actual margins so artwork coordinates stay relative to the full sheet.
+    /** @param {string} name @param {{header:boolean,footer:boolean,watermark:boolean}} region */
     function page(name, region) {
       const headerRule = region.header && pack.header.rule ? `border-bottom:0.5pt solid ${pack.colors.primary};` : '';
       const footerRule = region.footer && pack.footer.rule ? 'border-top:0.4pt solid #CDD5D9;' : '';
-      const cells = ['left', 'center', 'right'].flatMap(position => [
+      const cells = /** @type {const} */ (['left', 'center', 'right']).flatMap(position => [
         `@top-${position}{width:33.333%;content:${region.header ? slot(pack.header[position]) : 'none'};${headerRule}margin-bottom:${pack.header.gapMm}mm;padding-bottom:2.5mm;font:8.5pt ${cssText(pack.typography.bodyFont)},sans-serif;color:#4B5E68;vertical-align:bottom;white-space:nowrap;}`,
         `@bottom-${position}{width:33.333%;content:${region.footer ? slot(pack.footer[position]) : 'none'};${footerRule}margin-top:${pack.footer.gapMm}mm;padding-top:3mm;font:8.5pt ${cssText(pack.typography.bodyFont)},sans-serif;color:#61717B;vertical-align:top;white-space:nowrap;}`
       ]).join('');
