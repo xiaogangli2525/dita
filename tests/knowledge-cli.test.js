@@ -32,6 +32,19 @@ function run(args, cwd, env = {}) {
   });
 }
 
+test('search-only legacy data remains readable but cannot launch an incomplete reader', async t => {
+  const { bookFromPath, flatten } = require('../lib/knowledge-book');
+  const { startReader } = require('../lib/knowledge-reader-server');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blink-legacy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = JSON.stringify({ schema: 1, manuals: [{ id: 'legacy', title: '旧手册',
+    entries: [{ anchor: 'a', title: '连接', text: '连接说明' }] }] });
+  fs.writeFileSync(path.join(dir, 'knowledge.json'), data);
+  fs.writeFileSync(path.join(dir, 'index.html'), '<script type="application/json" id="kbData">' + data + '</script>');
+  assert.equal(flatten(bookFromPath(dir))[0].text, '连接说明');
+  await assert.rejects(startReader(dir), /阅读页缺少手册正文或目录/);
+});
+
 test('published HTML, JSON and manifest identify the same retrieval rules', async () => {
   const { zip } = fixture();
   const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
