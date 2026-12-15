@@ -340,3 +340,42 @@ test('CALS spanning cells account for occupied columns and never flatten a merge
   input.files.get('a.dita').current = xml.replace('colname="c">C', 'colname="a">C');
   await assert.rejects(core.exportMapToHtml(input), /重叠/);
 });
+
+test('wrapped inline AT commands use code span whitespace in prose and tables, without literal break tags', async () => {
+  buildMockDom();
+  const command = '<codeph>AT+SEND\n=1</codeph>';
+  const source = '<topic><title>HTTP</title><body><p>发送 ' + command + '</p>' +
+    '<simpletable><sthead><stentry>命令</stentry><stentry>结果</stentry></sthead><strow><stentry>' + command +
+    '</stentry><stentry>OK</stentry></strow></simpletable></body></topic>';
+  const md = await core.exportMapToMarkdown({ map: { title: 'HTTP', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: source }]]) });
+  assert.equal(md.split('`AT+SEND =1`').length, 3);
+  assert.ok(core.renderMarkdownToHtml(md).includes('<td><code>AT+SEND =1</code></td><td>OK</td>'));
+});
+
+test('both delivery formats limit concurrent image reads and report every failure in document order', async () => {
+  buildMockDom();
+  const names = Array.from({ length: 12 }, (_, i) => i + '.png');
+  const source = '<topic><title>Images</title><body>' + [...names, names[0]].map(name => '<image href="' + name + '"/>').join('') + '</body></topic>';
+  const input = { map: { title: 'Images', children: [{ type: 'file', path: 'a.dita' }] }, files: new Map([['a.dita', { current: source }]]) };
+  for (const render of [core.exportMapToHtml, core.exportMapToMarkdown]) {
+    let active = 0, peak = 0;
+    const reads = [];
+    await assert.rejects(render({ ...input, loadImageBytes: async path => {
+      reads.push(path); peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, path === names[1] ? 15 : 1)); active--;
+      if (path === names[1]) throw new Error('missing');
+      return path === names[6] ? '' : 'data:image/png;base64,AAAA';
+    } }), error => {
+      assert.deepEqual(error.issues.map(issue => issue.path), [names[1], names[6]]);
+      return true;
+    });
+    assert.deepEqual(reads, names);
+    assert.ok(peak > 1 && peak <= 4, 'peak reads: ' + peak);
+    let requested = 0;
+    await assert.rejects(render({ ...input, loadImageBytes: async () => {
+      requested++; throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
+    } }), { name: 'AbortError' });
+    assert.ok(requested <= 4);
+  }
+});

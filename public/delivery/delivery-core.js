@@ -1,5 +1,7 @@
 'use strict';
 (function (root) {
+  const resources = typeof module !== 'undefined' ? require('./publication-resources') : root.DitaPublicationResources;
+  const { mdText, mdEscape, backtickFence, mdCode, mdTableCode } = typeof module !== 'undefined' ? require('./markdown-literals') : root.DitaMarkdownLiterals;
   const publication = typeof module !== 'undefined' ? require('../publication-core') : root.DitaPublication;
   const assets = typeof module !== 'undefined' ? require('../asset-core') : root.DitaAssetCore;
   const structure = typeof module !== 'undefined' ? require('./document-structure') : root.DitaDocumentStructure;
@@ -45,23 +47,6 @@ const DITA_INLINE_TAGS = new Set([
 ]);
 
 const topicIdOf = structure.topicId;
-function publicationAnchors(prepared, entries) {
-  const anchors = new Map();
-  entries.forEach((entry, index) => {
-    const base = 'sec-' + index;
-    anchors.set(entry.path + '#', base);
-    const doc = parseXml(prepared.files.get(entry.path).current);
-    const nodes = [];
-    const visit = node => { if (node.localName === 'fn') return; if (node.nodeType === 1 && node.getAttribute('id')) nodes.push(node); Array.from(node.childNodes || []).forEach(visit); };
-    visit(doc);
-    for (const node of nodes) {
-      if (node.localName === 'fn') continue;
-      const fragment = structure.fragment(node);
-      anchors.set(entry.path + '#' + fragment, node === doc.documentElement || node.localName === 'title' && node.parentNode === doc.documentElement ? base : base + '-node-' + encodeURIComponent(fragment));
-    }
-  });
-  return anchors;
-}
 function publicationAnchor(node, ctx) {
   if (node.nodeType !== 1 || !node.getAttribute('id')) return '';
   const fragment = structure.fragment(node);
@@ -82,9 +67,6 @@ function publicationLink(node, ctx) {
 }
 function validatePublicationLinks(output, ctx) {
   for (const [anchor, source] of ctx.linkedAnchors || []) if (!output.includes('id="' + escapeHtmlAttr(anchor) + '"')) throw new Error('链接目标无法在所选格式中定位（可尝试 HTML）：' + source);
-}
-function publicationDefinitions(prepared) {
-  return new Map(Array.from(prepared.noteDefinitions, ([key, note]) => [key, { node: parseXml(note.xml).documentElement, path: note.path }]));
 }
 function footnoteReference(node, ctx) {
   let target = node, origin = ctx.topicPath;
@@ -222,77 +204,39 @@ function ditaToHtml(node, ctx) {
   return '<' + htmlTag + attrStr + '>' + children + '</' + htmlTag + '>';
 }
 
-function serializeOxyNode(node, ctx) {
-  return ditaToHtml(node, ctx);
-}
-
-async function loadPublicationImages(entries, prepared, files, ctx, loadImageBytes) {
-  if (!loadImageBytes) return;
-  const paths = new Set();
-  const sources = [...entries.map(entry => ({ path: entry.path, current: files.get(entry.path)?.current })), ...Array.from(prepared.noteDefinitions.values(), note => ({ path: note.path, current: note.xml }))];
-  for (const entry of sources) {
-    const doc = parseXml(entry.current);
-    for (const img of doc.querySelectorAll('image')) {
-      const resolved = resolveAssetPath(img.getAttribute('href') || '', { topicPath: entry.path });
-      if (resolved && !/^(https?:|data:|\x2f)/i.test(resolved)) paths.add(resolved);
-    }
-  }
-  const issues = (await Promise.all([...paths].map(async path => {
-    try {
-      const bytes = await loadImageBytes(path);
-      if (typeof bytes !== 'string' || !/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(bytes)) throw new Error('未取得有效的内嵌图片数据');
-      ctx.imageDataCache.set(path, bytes); return null;
-    } catch (error) {
-      if (error.name === 'AbortError') throw error;
-      return { path, severity: 'error', message: '图片无法读取：' + path };
-    }
-  }))).filter(Boolean);
-  if (issues.length) throw Object.assign(new Error('图片无法读取，请检查问题清单'), { issues });
-}
-
-/** @param {import('../data-contracts').ExportInput} options @returns {Promise<string>} */
-async function exportMapToHtml({ map, files, title, loadImageBytes, model = '', version = '', publicationData, chapterSidebar = false }) {
+async function renderSections({ map, files, model = '', publicationData, loadImageBytes }, render) {
   const prepared = publicationData || publication.preparePublication({ map, files, model }, collectPreviewPaths);
-  files = prepared.files;
-  const ctx = createContext();
-  ctx.model = model;
-  ctx.noteDefinitions = publicationDefinitions(prepared);
-  const entries = prepared.entries;
-  ctx.anchors = publicationAnchors(prepared, entries);
+  const ctx = { ...createContext(), model, ...await resources.prepare(prepared, { parseXml, resolveAssetPath, loadImageBytes }) };
   const sections = [];
-  await loadPublicationImages(entries, prepared, files, ctx, loadImageBytes);
-  for (const entry of entries) {
+  for (const entry of prepared.entries) {
     try {
-      const cached = files.get(entry.path);
+      const cached = prepared.files.get(entry.path);
       if (!cached) throw new Error('not loaded');
       ctx.topicPath = entry.path;
       const doc = parseXml(cached.current);
       normalizeOxyPIs(doc);
       const topic = doc.documentElement;
       const topicTitle = Array.from(topic?.childNodes || []).find(n => n.localName === 'title');
-      let inner = '';
+      let body = '';
       for (const child of topic?.childNodes || []) {
         if (child === topicTitle) continue;
-        inner += serializeOxyNode(child, ctx);
+        body += render(child, ctx);
       }
-      sections.push({ path: entry.path, title: topicTitle?.textContent?.trim() || entry.title || entry.path, body: inner });
+      sections.push({ path: entry.path, title: topicTitle?.textContent?.trim() || entry.title || entry.path, body });
     } catch (error) {
       throw new Error(entry.path + '：' + error.message, { cause: error });
     }
   }
+  return { ctx, sections, prepared };
+}
+
+/** @param {import('../data-contracts').ExportInput} options @returns {Promise<string>} */
+async function exportMapToHtml(options) {
+  const { map, title, model = '', version = '', chapterSidebar = false } = options;
+  const { ctx, sections, prepared } = await renderSections(options, ditaToHtml);
   const html = renderHtmlDocument({ title: title || map.title || map.path, model, version, sections, chapterSidebar, mapChildren: prepared.mapChildren, footnotes: ctx.htmlFootnotes });
   validatePublicationLinks(html, ctx);
   return html;
-}
-
-// Escape literal XML text before inserting it into Markdown prose.
-function mdText(text, inCell = false) {
-  const escaped = text.replace(/&(?=(?:[a-z][a-z0-9]*|#\d+|#x[\da-f]+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return inCell ? escaped.replace(/\\/g, '&#92;') : escaped;
-}
-
-function mdEscape(text) {
-  return mdText(String(text || '')).replace(/([\\`*{}[\]()#+\-.!])/g, '\\$1');
 }
 
 function markdownFootnote(node, ctx) {
@@ -311,26 +255,6 @@ function markdownFootnote(node, ctx) {
   return '[^' + index + ']';
 }
 
-// CommonMark code spans require a delimiter longer than every internal run.
-function backtickFence(value, min = 1) {
-  let longest = 0;
-  for (const run of value.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
-  return '`'.repeat(Math.max(min, longest + 1));
-}
-function mdCode(value) {
-  if (!value) return '';
-  const fence = backtickFence(value);
-  const padded = /^`|`$/.test(value) || /^ .+ $/.test(value) && /[^ ]/.test(value);
-  return fence + (padded ? ' ' : '') + value + (padded ? ' ' : '') + fence;
-}
-
-// GFM rows must stay on one physical line. Numeric character references
-// carry code whitespace and punctuation through the table parser unchanged.
-function mdTableCode(node) {
-  const value = node.textContent.replace(/[\s\p{P}\p{S}]/gu, ch => '&#' + ch.codePointAt(0) + ';');
-  return '<pre><code>' + value + '</code></pre>';
-}
-
 const cellBlocks = new Set(['p', 'div', 'li', 'sli', ...presentation.preformatted]);
 
 function mdInline(node, ctx, inCell = false) {
@@ -343,20 +267,14 @@ function renderMdInline(node, ctx, inCell) {
   if (node.nodeType !== 1) return '';
   const tag = node.localName;
   const inner = () => Array.from(node.childNodes).map(child => mdInline(child, ctx, inCell)).join('');
-  if (inCell && presentation.preformatted.has(tag)) return mdTableCode(node);
+  if (inCell && presentation.preformatted.has(tag)) return mdTableCode(node.textContent);
   if (tag === 'b') return '**' + inner() + '**';
   if (tag === 'i') return '*' + inner() + '*';
   if (tag === 'u') return inner();
   if (tag === 'sup') return '<sup>' + inner() + '</sup>';
   if (tag === 'sub') return '<sub>' + inner() + '</sub>';
   if (['codeph', 'filepath', 'varname', 'parmname', 'msgph'].includes(tag)) {
-    const value = node.textContent;
-    // GFM removes one escape before pipes even inside code spans. An HTML
-    // code element with entities preserves literal backslashes and pipes.
-    if (inCell && /\\+\|/.test(value)) {
-      return '<code>' + mdText(value).replace(/[\\|`*_[\]~]/g, ch => '&#' + ch.charCodeAt(0) + ';') + '</code>';
-    }
-    return mdCode(value);
+    return mdCode(node.textContent, inCell);
   }
   if (tag === 'xref' && node.getAttribute('type') === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'xref') { const h = publicationLink(node, ctx); return '[' + inner() + '](' + h + ')'; }
@@ -546,44 +464,16 @@ function mdDl(node, ctx) {
 }
 
 /** @param {import('../data-contracts').ExportInput} options @returns {Promise<string>} */
-async function exportMapToMarkdown({ map, files, title, loadImageBytes, model = '', version = '', publicationData }) {
-  const prepared = publicationData || publication.preparePublication({ map, files, model }, collectPreviewPaths);
-  files = prepared.files;
-  const ctx = createContext();
-  ctx.model = model;
-  ctx.mdFnCounter = 0;
-  ctx.mdFootnotes = [];
-  ctx.noteDefinitions = publicationDefinitions(prepared);
-  const entries = prepared.entries;
-  ctx.anchors = publicationAnchors(prepared, entries);
-  const sections = [];
-  await loadPublicationImages(entries, prepared, files, ctx, loadImageBytes);
-  for (const entry of entries) {
-    try {
-      const cached = files.get(entry.path);
-      if (!cached) throw new Error('not loaded');
-      ctx.topicPath = entry.path;
-      const doc = parseXml(cached.current);
-      normalizeOxyPIs(doc);
-      const topic = doc.documentElement;
-      const topicTitle = Array.from(topic?.childNodes || []).find(n => n.localName === 'title');
-      let body = '';
-      for (const child of topic?.childNodes || []) {
-        if (child === topicTitle) continue;
-        body += ditaToMarkdown(child, ctx);
-      }
-      sections.push({ path: entry.path, title: mdText(topicTitle?.textContent?.trim() || entry.title || entry.path), body });
-    } catch (error) {
-      throw new Error(entry.path + '：' + error.message, { cause: error });
-    }
-  }
+async function exportMapToMarkdown(options) {
+  const { map, title, model = '', version = '' } = options;
+  const { ctx, sections } = await renderSections(options, ditaToMarkdown);
   let md = '# ' + mdText(title || map.title || map.path || '') + '\n\n';
   if (model) md += '> 适用型号：' + mdEscape(model) + '。\n\n';
   if (version) md += '> 文档版本：' + mdEscape(version) + '\n\n';
   md += '**目录**\n\n';
-  sections.forEach((sec, i) => { md += (i + 1) + '. [' + sec.title + '](#sec-' + i + ')\n'; });
+  sections.forEach((sec, i) => { md += (i + 1) + '. [' + mdText(sec.title) + '](#sec-' + i + ')\n'; });
   md += '\n---\n\n';
-  sections.forEach((sec, i) => { md += '<a id="sec-' + i + '"></a>\n\n## ' + sec.title + '\n\n' + sec.body + '\n'; });
+  sections.forEach((sec, i) => { md += '<a id="sec-' + i + '"></a>\n\n## ' + mdText(sec.title) + '\n\n' + sec.body + '\n'; });
   if (ctx.mdFootnotes.length) {
     md += '\n---\n\n**脚注**\n\n';
     ctx.mdFootnotes.forEach(f => { md += f + '\n'; });
