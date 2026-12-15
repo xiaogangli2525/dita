@@ -76,7 +76,9 @@
     "lib/knowledge-repository.js",
     "lib/map-operations.js",
     "lib/git-commit.js",
-    "lib/workspace-tools.js"
+    "lib/workspace-tools.js",
+    "lib/pdf-export.js",
+    "lib/knowledge-book.js"
   ],
   "include": [
     "public/ai/**/*.js",

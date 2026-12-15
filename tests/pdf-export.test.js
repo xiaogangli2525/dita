@@ -105,3 +105,11 @@ test('broken images and slow browser protocols remain distinct failures', async 
   f.page.evaluate = async () => { throw Object.assign(Error('protocol duration exceeded'), { name: 'TimeoutError' }); };
   await assert.rejects(f.render('<p>sample</p>'), { status: 503, code: 'PDF_TIMEOUT', message: /等待字体与解码图片/ });
 });
+
+test('a malformed PDF request fails with a client error before launching Chromium', async () => {
+  const { handlePdfExport } = require('../lib/pdf-export');
+  for (const value of [null, [], {}, { html: 1 }, { html: '<p>测试</p>', publication: {} }]) {
+    await assert.rejects(handlePdfExport({ method: 'POST' }, {}, '/api/export/pdf',
+      { readJson: async () => value }), { status: 400 });
+  }
+});
