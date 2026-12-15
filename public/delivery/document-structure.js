@@ -100,6 +100,6 @@
     const rows = (bodies.length ? bodies.flatMap(body => children(body, 'row')) : children(group, 'row', 'strow')).map(rowLayout);
     return { group, specs, columns, headers, rows, head: heads[0], body: bodies[0] };
   }
-  const api = { topicId, fragment, definitions, table };
+  const api = { children, topicId, fragment, definitions, table };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaDocumentStructure = api;
 })(typeof window === 'undefined' ? globalThis : window);

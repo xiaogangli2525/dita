@@ -1,5 +1,7 @@
 export {};
 declare global {
+  var DitaPublicationResources: typeof import('../public/delivery/publication-resources');
+  var DitaMarkdownLiterals: typeof import('../public/delivery/markdown-literals');
   var DitaKnowledgeHighlights: typeof import('../public/knowledge/knowledge-highlights');
   var DitaKnowledgeMetadataUI: typeof import('../public/knowledge/knowledge-metadata-ui');
   var DitaDeliveryView: typeof import('../public/delivery/delivery-view');

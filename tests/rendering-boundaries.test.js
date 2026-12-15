@@ -118,3 +118,22 @@ test('damaged Author attribute metadata allows edits and preserves the source at
   paragraph.parentNode.appendChild(added);
   assert.equal(source.updateSource(input, surface), input.replace('Original</p>', 'Edited</p><p>New block</p>'));
 });
+
+test('resource preparation indexes anchors and image paths in one parse per chapter and note definition', async () => {
+  buildMockDom();
+  const resources = require('../public/delivery/publication-resources');
+  const assets = require('../public/asset-core'), xml = require('../public/xml-dom');
+  const current = '<topic id="t"><title>Title</title><body><p id="a"><image href="a.png"/></p></body></topic>';
+  const note = '<fn id="note"><image href="b.png"/></fn>';
+  const prepared = { entries: [{ path: 'chapters/a.dita' }], files: new Map([['chapters/a.dita', { current }]]),
+    noteDefinitions: new Map([['ref', { path: 'notes/n.dita', xml: note }]]) };
+  const parsed = [], seen = [];
+  const result = await resources.prepare(prepared, {
+    parseXml(source) { parsed.push(source); return xml.parseXml(source); },
+    resolveAssetPath: assets.resolveAssetPath,
+    loadImageBytes: async path => { seen.push(path); return 'data:image/png;base64,AAAA'; }
+  });
+  assert.deepEqual(parsed, [current, note]);
+  assert.equal(result.anchors.get('chapters/a.dita#t/a'), 'sec-0-node-t%2Fa');
+  assert.deepEqual(seen, ['chapters/a.png', 'notes/b.png']);
+});
