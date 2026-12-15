@@ -258,9 +258,46 @@
     return gaps;
   }
 
+  // A full serialization establishes the exact source interval for one leaf.
+  // Keep it only while all subsequent mutations belong to that same Text node.
+  /** @typedef {{text:Text, start:number, end:number}} Leaf */
+  /** @type {WeakMap<Element, (source:string | undefined) => string | undefined>} */
+  const continuations = new WeakMap();
+  /** @param {Text} text */
+  const plain = text => text.data.trim() !== '' && !/[^\S ]| {2}/u.test(text.data) && !/[\uD800-\uDFFF]/u.test(text.data);
+
+  /** @param {Element} surface @param {string} source @param {Leaf} leaf */
+  function watchLeaf(surface, source, { text, start, end }) {
+    if (!surface.isConnected || !surface.contains(text) || typeof MutationObserver === 'undefined') return;
+    function discard() {
+      observer.disconnect();
+      continuations.delete(surface);
+    }
+    /** @param {MutationRecord[]} records */
+    function observe(records) {
+      if (records.some(record => record.type !== 'characterData' || record.target !== text)) discard();
+    }
+    const observer = new MutationObserver(observe);
+    observer.observe(surface, { attributes: true, characterData: true, childList: true, subtree: true });
+    continuations.set(surface, current => {
+      // Native input events can fire before observer callbacks run.
+      observe(observer.takeRecords());
+      if (!continuations.has(surface) || current !== source || !surface.contains(text) || !plain(text)) {
+        discard();
+        return;
+      }
+      const escaped = serializeXmlNode(text);
+      source = current.slice(0, start) + escaped + current.slice(end);
+      end = start + escaped.length;
+      return source;
+    });
+  }
+
   /** @param {Element} root @param {Element} original @param {Element} projected @param {SourceRange} range
-   * @param {string} source @param {boolean} tracking */
-  function serializeAuthorEdits(root, original, projected, range, source, tracking) {
+   * @param {string} source @param {boolean} tracking @param {Element} surface */
+  function serializeAuthorEdits(root, original, projected, range, source, tracking, surface) {
+    /** @type {Leaf[]} */
+    const leaves = [];
     /** @type {Map<string, Element>} */
     const originalByPath = new Map();
     /** @type {WeakMap<Element, string>} */
@@ -349,6 +386,13 @@
       if (!oldNode || !span) return serializeXmlNode(node).replace(/\r?\n/g, newline);
       const oldProjection = projectionOf(oldNode);
       if (authorSignature(node) === authorSignature(oldProjection)) return source.slice(span.start, span.end);
+      const visual = node.ditaVisualNode;
+      if (!tracking && visual?.parentElement?.closest('[data-dita-body]') && node.localName === 'p' && oldNode.localName === 'p' &&
+          visual?.childNodes.length === 1 && visual.firstChild && isText(visual.firstChild) &&
+          plain(visual.firstChild) && span.gaps.length === 1 && span.gaps[0].length === 1 &&
+          span.gaps[0][0].kind === 'text' && oldNode.textContent !== visual.firstChild.data) {
+        leaves.push({ text: visual.firstChild, start: span.openEnd, end: span.closeStart });
+      }
       const newChildren = elementChildren(node);
       const oldChildren = elementChildren(oldNode);
       const oldIndexes = new Map(oldChildren.map((child, index) => [child, index]));
@@ -433,17 +477,29 @@
     visitElementPaths(root, (node, path) => {
       if (node.ditaVisualNode) node.ditaVisualNode.ditaSourcePath = path;
     });
+    if (leaves.length === 1) {
+      const leaf = leaves[0], escaped = serializeXmlNode(leaf.text);
+      if (result === source.slice(0, leaf.start) + escaped + source.slice(leaf.end)) {
+        watchLeaf(surface, result, { ...leaf, end: leaf.start + escaped.length });
+      }
+    }
     return result;
   }
 
-  /** @param {string} source @param {Element} visualEditor */
-  function updateSource(source, visualEditor, tracking = false) {
+  /** @param {string} source @param {Element} visualEditor @param {boolean} [tracking]
+   * @param {(next:string) => void} [onProse] */
+  function updateSource(source, visualEditor, tracking = false, onProse) {
+    const resume = continuations.get(visualEditor);
+    if (resume) {
+      const next = resume(tracking ? undefined : source);
+      if (next !== undefined) { onProse?.(next); return next; }
+    }
     const { document: doc, tree } = parseSource(source);
     const root = /** @type {Element} */ (doc.documentElement.cloneNode(true));
     const projected = /** @type {Element} */ (doc.documentElement.cloneNode(true));
     updateDitaBody(projected, createAuthorTopic(source, doc, false, '', doc), doc);
     updateDitaBody(root, visualEditor, doc);
-    return serializeAuthorEdits(root, doc.documentElement, projected, sourceRanges(tree), source, tracking);
+    return serializeAuthorEdits(root, doc.documentElement, projected, sourceRanges(tree), source, tracking, visualEditor);
   }
 
 
