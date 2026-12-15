@@ -90,6 +90,28 @@ test('basic writing commands preserve content, structure, applicability and undo
     await select('#conditioned', 1, 2, '#different'); await paste('拒绝'); assert.equal(await current(), original); assert.match(await page.locator('#status').textContent(), /适用条件/);
     await select('#plain', 3, 3, '#tail'); await paste('外部\n文字', '<p><strong>外部</strong></p><p>文字</p>'); assert.match(await current(), /<p><b>外部<\/b><\/p>/); assert.match(await current(), /<ph id="tail">JKL<\/ph>/); await undo(); assert.equal(await current(), original);
   });
+  await t.test('Tab moves across header, body and empty cells without cloning or editing the topic', async () => {
+    const source = original.replace('<entry>A</entry><entry>B</entry>', '<entry/><entry><p>B</p></entry>');
+    await page.evaluate(source => { const A = window.DitaApp; A.setFileContent(A.state.filesMap.get('a.dita'), source); }, source);
+    await select('#params th:last-child', 1);
+    const result = await page.evaluate(() => {
+      const A = window.DitaApp, host = A.dom.visualEditor, table = document.getElementById('params'), file = A.state.filesMap.get('a.dita');
+      const depth = file.history.undo.length, dirty = file.dirty, clone = host.cloneNode;
+      let clones = 0;
+      host.cloneNode = function (deep) { clones++; return clone.call(this, deep); };
+      function tab(shiftKey = false, isComposing = false) {
+        host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, isComposing, bubbles: true, cancelable: true }));
+        const node = getSelection().anchorNode;
+        return Array.from(table.querySelectorAll('th,td')).findIndex(cell => cell.contains(node));
+      }
+      try {
+        const cells = [tab(false, true), tab(), tab(), tab(true), tab(true)];
+        return { cells, clones, changed: file.dirty !== dirty || file.history.undo.length !== depth };
+      } finally { delete host.cloneNode; }
+    });
+    assert.deepEqual(result, { cells: [1, 2, 3, 2, 1], clones: 0, changed: false });
+    assert.equal(await current(), source);
+  });
   await t.test('table dialog sets header and dimensions; Tab navigates cells and appends one undoable row', async () => {
     await select('#plain', 3); await page.selectOption('#authorInsertSelect', 'table'); await page.fill('#tableRows', '2'); await page.fill('#tableCols', '3'); await page.click('#tableInsertForm button[type=submit]');
     assert.equal(await page.locator('#tableInsertDialog').evaluate(node => node.open), false); assert.match(await current(), /<tgroup cols="3"><thead>/); const inserted = await current(); assert.equal(await page.locator('#visualEditor table').count(), 3); await undo(); assert.equal(await current(), original); await redo(); assert.equal(await current(), inserted); await undo();

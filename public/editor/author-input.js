@@ -115,15 +115,37 @@
       block.textContent = text.slice(0, lineStart) + transformed.join('\n') + text.slice(stop);
       commit(ctx, block, Math.max(lineStart, start + firstDelta), Math.max(lineStart, end + delta));
     }
-    function tableTab(ctx, cell, out) {
-      const original = Array.from(ctx.target.surface.querySelectorAll('td,th')).find(node => node.ditaSourcePath === cell.ditaSourcePath);
-      const captured = A.authorCommands.capture(original); root.DitaTableCore.inspect(captured.node.closest('table'));
-      const table = cell.closest('table'), cells = Array.from(table.querySelectorAll('td,th')), index = cells.indexOf(cell), next = cells[index + (out ? -1 : 1)];
-      if (next) { commit(ctx, next); return; }
+    const checkedTables = new WeakMap();
+    function tableTab(cell, out) {
+      const target = selection.capture();
+      selection.validateRange(target.range, target.surface);
+      const table = cell.closest('table'), currentRow = cell.parentElement;
+      if (checkedTables.get(table) !== target.current) {
+        const captured = A.authorCommands.capture(cell);
+        root.DitaTableCore.inspect(captured.node.closest('table'));
+        checkedTables.set(table, target.current);
+      }
+      const adjacent = table.rows[currentRow.rowIndex + (out ? -1 : 1)];
+      const next = out ? cell.previousElementSibling || adjacent?.lastElementChild : cell.nextElementSibling || adjacent?.firstElementChild;
+      if (next) {
+        // Navigation leaves XML, the live DOM and the undo stack untouched.
+        if (next.closest(selection.PROTECTED)) throw new Error('此单元格包含受保护的引用或修订');
+        let point = next;
+        while (point.firstChild && !point.firstChild.matches?.(selection.PROTECTED + ',img,br,[contenteditable="false"]')) {
+          point = point.firstChild;
+        }
+        root.getSelection().collapse(point, 0);
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        selection.remember();
+        return;
+      }
       if (out) throw new Error('已经是第一个单元格，可按 Esc 后用 Tab 离开编辑区');
+      const ctx = { target, ...selection.clone(target) };
+      const body = element(ctx.range.startContainer).closest('table').querySelector('tbody');
+      if (!body) throw new Error('请先为表格添加正文行');
       const row = document.createElement('tr'); row.dataset.ditaSection = 'tbody'; row.dataset.ditaRowAttrs = '{}';
-      for (let column = 0; column < cell.parentElement.children.length; column++) { const entry = fresh('entry', 'td'); entry.dataset.ditaEntryAttrs = '{}'; row.append(entry); }
-      table.querySelector('tbody').append(row); commit(ctx, row.firstElementChild);
+      for (let column = 0; column < currentRow.cells.length; column++) { const entry = fresh('entry', 'td'); entry.dataset.ditaEntryAttrs = '{}'; row.append(entry); }
+      body.append(row); commit(ctx, row.firstElementChild);
     }
     host.addEventListener('beforeinput', event => {
       if (event.defaultPrevented || A.state.mode !== 'visual' || event.isComposing || composing) return;
@@ -165,9 +187,9 @@
       if (!cell && !item && !block.matches('pre')) return;
       if (cell && event.shiftKey && cell === cell.closest('table').querySelector('td,th')) return;
       event.preventDefault(); run(() => {
+        if (cell) return tableTab(cell, event.shiftKey);
         const ctx = context(), cloned = selection.validateRange(ctx.range, ctx.copy);
-        if (cell) tableTab(ctx, element(ctx.range.startContainer).closest('td,th'), event.shiftKey);
-        else if (cloned.matches('pre')) codeIndent(ctx, cloned, event.shiftKey);
+        if (cloned.matches('pre')) codeIndent(ctx, cloned, event.shiftKey);
         else indent(ctx, element(ctx.range.startContainer).closest('li'), event.shiftKey);
       });
     });
