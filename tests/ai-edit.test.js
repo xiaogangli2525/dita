@@ -108,3 +108,21 @@ test('OpenCPU generic API chapters and usage guides follow the requested intent'
   assert.equal((await context.locate('manual','cm_ftp_open','')).chapters[0].title,'API说明');
   assert.equal((await context.locate('manual','cm_ftp_open 示例','')).chapters[0].title,'应用指导');
 });
+
+test('technical review catches compact units, decimal scales, AT prefixes and hex values', () => {
+  function flags(before, after) {
+    const scope = core.documentTarget('<topic><title>' + before + '</title></topic>');
+    return core.applyResult(scope, { summary: '', questions: [], edits: [{ id: 't0', before, after }] }).changes[0].reviewFlags;
+  }
+  for (const [before, after] of [['100ms', '100s'], ['2MB', '2Mb'], ['5MHz', '5Hz'], ['10%', '10‰'],
+    ['15dBm', '15dB'], ['3.3V', '3.3mV'], ['9600bps', '9600B/s'], ['4μs', '4ms']]) {
+    assert.ok(flags(before, after).includes('单位变化'), before);
+  }
+  for (const [before, after] of [['0xFA', '0xFB'], ['1e-3', '1-3'], ['−5', '5'], ['.25', '25']]) {
+    assert.ok(flags(before, after).includes('数值或范围变化'), before);
+  }
+  assert.ok(flags('AT^SYS', 'AT^SET').includes('AT 命令变化'));
+  assert.ok(flags('a!=b', 'a=b').includes('比较条件变化'));
+  assert.deepEqual(flags('设置为100ms', '设为 100 ms'), []);
+  assert.deepEqual(flags('status items', 'items status'), []);
+});

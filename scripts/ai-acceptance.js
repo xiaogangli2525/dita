@@ -115,6 +115,7 @@ async function evaluate({ directory = defaultDirectory, cases = corpus.cases, pr
     } catch (error) {
       item.status = 'fail';
       // Do not copy adapter exceptions: they can contain headers or raw bodies.
+      item.requestFailed = requestFailed;
       item.reason = requestFailed ? '模型调用未成功，请检查连接、鉴权和响应格式' : error.message;
       if (requestFailed) { consecutiveFailures++; if (consecutiveFailures >= 2) report.stopped = true; }
     } finally { item.durationMs = Math.round(performance.now() - started); }
@@ -123,6 +124,15 @@ async function evaluate({ directory = defaultDirectory, cases = corpus.cases, pr
   report.failed = report.cases.filter(item => item.status === 'fail').length;
   report.ready = report.cases.filter(item => item.status === 'ready').length;
   report.notRun = report.cases.filter(item => item.status === 'not-run').length;
+  // Guard cases and failed connections provide no evidence of model quality.
+  const scored = report.cases.filter(item => item.requests > 0 && !item.requestFailed);
+  const passed = scored.filter(item => item.status === 'pass').length;
+  report.modelChecks = {
+    scored: scored.length, passed, passRate: scored.length ? passed / scored.length : null,
+    requestFailures: report.cases.filter(item => item.requestFailed).length,
+    flaggedChanges: report.cases.reduce((total, item) => total +
+      item.turns.reduce((count, turn) => count + turn.changes.filter(change => change.reviewFlags.length).length, 0), 0)
+  };
   return report;
 }
 module.exports = { prepare, evaluate, corpus, defaultDirectory };

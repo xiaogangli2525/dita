@@ -85,3 +85,17 @@ test('live CLI cannot report success when a real connection is missing', t => {
   assert.equal(result.status, 2); const report = JSON.parse(result.stdout);
   assert.equal(report.status, 'blocked'); assert.equal(report.modelExecuted, false); assert.equal(report.requests, 0);
 });
+
+test('model scoring excludes local guards, preflight, unattempted cases and provider errors', async () => {
+  const { provider } = fixtureProvider();
+  assert.equal((await evaluate()).modelChecks.passRate, null);
+  const report = await evaluate({ provider, live: true });
+  const count = corpus.cases.filter(item => item.kind !== 'guard').length;
+  assert.equal(report.modelChecks.scored, count);
+  assert.equal(report.modelChecks.passRate, 1);
+  provider.generate = () => { throw Error('unavailable'); };
+  const failed = await evaluate({ provider, live: true });
+  assert.equal(failed.modelChecks.passRate, null);
+  assert.equal(failed.modelChecks.requestFailures, 2);
+  assert.equal(failed.modelChecks.scored, 0);
+});
