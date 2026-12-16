@@ -47,7 +47,9 @@ const renderingBoundaries = [
   { names: ['author-source'], imports: ['xml-dom', 'author-renderer', 'document-presentation', 'manual-core'] },
   { names: ['delivery/publication-resources'], imports: ['document-structure'] },
   { names: ['delivery/markdown-preview'], imports: ['../asset-core'] },
-  { names: ['delivery/delivery-core'], imports: ['../publication-core', '../asset-core', '../document-presentation',
+  { names: ['delivery/delivery-images'], imports: [] },
+  { names: ['delivery/markdown-structures'], imports: ['document-structure'] },
+  { names: ['delivery/delivery-core'], imports: ['markdown-structures', '../publication-core', '../asset-core', '../document-presentation',
     'document-structure', 'publication-resources', 'delivery-document', 'markdown-literals', 'markdown-preview', '../manual-core', '../publication-resolver'] }
 ];
 

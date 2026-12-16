@@ -8,34 +8,7 @@
       previewUrl = '';
     }
     root.addEventListener('beforeunload', releaseExportPreview);
-    async function readImage(path, signal) {
-      const response = await A.api.request('/api/asset?path=' + encodeURIComponent(path), { signal });
-      if (!response.ok) throw new Error(`图片加载失败：${path}`);
-      return response.blob();
-    }
-    async function sameImage(expected, actual) {
-      if (expected.size !== actual.size || expected.type !== actual.type) return false;
-      const [before, after] = await Promise.all([expected.arrayBuffer(), actual.arrayBuffer()]);
-      const bytes = new Uint8Array(after);
-      return new Uint8Array(before).every((byte, index) => byte === bytes[index]);
-    }
-    async function browserLoadImageBytes(path, signal, images) {
-      const blob = await readImage(path, signal);
-      images.set(path, blob);
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error(`图片读取失败：${path}`));
-        reader.readAsDataURL(blob);
-      });
-      const image = new Image(); image.src = data;
-      let timer;
-      try { await Promise.race([image.decode(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('图片解码超时：' + path)), 10000); })]); }
-      finally { clearTimeout(timer); }
-      if (signal?.aborted) throw new Error('已取消');
-      return data;
-    }
-
+    const imageSource = root.DitaDeliveryImages.createImages(A.api);
     const get = id => document.getElementById(id);
     let deliveryView;
     const view = () => deliveryView || (deliveryView = createView());
@@ -251,7 +224,7 @@
         }
       }
     }
-    async function convert(snapshot, model, format, version, prefixes=false, publication = null) {
+    async function convert(snapshot, model, format, version, prefixes, publication, signal) {
       const images = new Map();
       const publicationData = service().prepare(snapshot, model, true, {prefixes});
       if(model&&publicationData.report.prefixCandidates&&!prefixes) {
@@ -262,18 +235,18 @@
         throw Object.assign(new Error(message), { issues });
       }
       let output = await (format === 'md' ? A.ditaCore.exportMapToMarkdown : A.ditaCore.exportMapToHtml)({ map: snapshot.map, files: snapshot.files, model, version, title: snapshot.map.title, publicationData, chapterSidebar: format === 'html',
-        loadImageBytes: path => (loadImageBytes || browserLoadImageBytes)(path, abortController?.signal, images) });
+        loadImageBytes: path => (loadImageBytes || imageSource.load)(path, signal, images) });
       let previewHtml;
       if (format === 'pdf' || format === 'docx') {
         if (publication) await root.DitaFeatureLoader.load('pdf');
         previewHtml = root.DitaOfficeExport.printable(output);
-        if (abortController?.signal.aborted) throw new Error('已取消');
+        if (signal.aborted) throw new Error('已取消');
         if (format === 'docx') {
           if (publication) previewHtml = root.DitaTemplatePdf.render(previewHtml, publication);
-          output = await root.DitaOfficeExport.word(output, abortController?.signal, publication);
+          output = await root.DitaOfficeExport.word(output, signal, publication);
         }
         else if (nativePdf()) {
-          const response = await A.api.request('/api/export/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: previewHtml, publication }), signal: abortController?.signal });
+          const response = await A.api.request('/api/export/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: previewHtml, publication }), signal: signal });
           if (!response.ok) throw new Error(await A.api.error(response));
           output = await response.blob();
         } else { if (publication) previewHtml = root.DitaTemplatePdf.render(previewHtml, publication); output = previewHtml; }
@@ -309,6 +282,7 @@
       if (version.length > 80) { get('modelExportError').textContent = '文档版本请限制在 80 字以内'; return; }
       const generation = ++operation;
       abortController = new AbortController();
+      const { signal } = abortController;
       exporting = true; A.showLoading?.();
       templates?.lock(true);
       if (!legacy) get('modelExportError').textContent = '';
@@ -319,15 +293,12 @@
         const prefixes=!legacy&&get('exportPrefixNotes').checked;
         const publication = legacy ? null : templates?.capture(format, { model, version }) || null;
         const key = JSON.stringify([model, format, version,prefixes,publication]);
-        const data = compiled?.key === key ? compiled.data : await convert(snapshot, model, format, version,prefixes,publication);
+        const data = compiled?.key === key ? compiled.data : await convert(snapshot, model, format, version, prefixes, publication, signal);
+        if (generation !== operation) return;
         await service().verifyRules?.(snapshot);
         if (generation !== operation) return;
-        const signal = abortController?.signal;
         await service().verifyDeliverySources?.(snapshot, signal);
-        for (const [path, expected] of data.images) {
-          const blob = await readImage(path, signal);
-          if (!await sameImage(expected, blob)) throw new Error(path + '：磁盘图片已变化，请重新打开交付设置');
-        }
+        await imageSource.verify(data.images, signal);
         if (source.commit) {
           const latest = await provenance(signal);
           if (latest.commit !== source.commit || latest.branch !== source.branch ||
@@ -386,8 +357,16 @@
     }
     async function legacyExport(format, preview) {
       if (!/\.ditamap$/i.test(A.state.activePath)) { A.setStatus('请先打开一个 Map 文档，再预览或导出', true); return; }
-      try { configuration = { snapshot: await service().capture(A.state.activePath), source: {} }; compiled = null; await publish(preview, { format }); }
-      catch (error) { A.setStatus(error.message, true); A.hideLoading?.(); }
+      if (exporting || configuring || get('modelExportDialog')?.open) return;
+      const ticket = ++operation, path = A.state.activePath, workspace = A.api.token;
+      const current = () => ticket === operation && path === A.state.activePath && workspace === A.api.token;
+      try {
+        const snapshot = await service().capture(path);
+        if (!current()) return;
+        configuration = { snapshot, source: {} };
+        compiled = null;
+        await publish(preview, { format });
+      } catch (error) { if (current()) A.setStatus(error.message, true); }
     }
 
     get('exportModel')?.addEventListener('change', () => { modelChoices.set(choiceKey(), get('exportModel').value); summary(); });
