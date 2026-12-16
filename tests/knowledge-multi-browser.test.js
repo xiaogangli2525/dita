@@ -220,7 +220,18 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     const url = '**/api/knowledge/capture'; await page.route(url, async route => { if (route.request().postDataJSON().repositoryRoot === tcp) { entered(); await hold; } await route.continue().catch(() => {}); });
     await page.click('#knowledgeBatchCheck'); await started; await page.click('#knowledgeBatchCancel'); release(); await page.unroute(url);
     assert.equal(await page.locator('#knowledgeDownload').isDisabled(), true); assert.match(await page.locator('#knowledgeStatus').innerText(), /已取消/);
-    await check(); assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false);
+    // The old batch may still occupy a server slot when the next capture arrives.
+    let busy = 0;
+    await page.route(url, async route => {
+      if (route.request().postDataJSON().repositoryRoot === tcp && !busy) {
+        busy++;
+        await route.fulfill({ status: 429, json: { error: '已有两个来源正在核对，请稍后重试' } });
+      } else await route.continue();
+    });
+    try {
+      await check(); assert.equal(busy, 1);
+      assert.equal(await page.locator('#knowledgeDownload').isDisabled(), false, await page.locator('#knowledgeCollection').innerText());
+    } finally { await page.unroute(url); }
   });
   await stage('quick-add cannot silently replace a pinned Git source with working files', async () => {
     const card = page.locator('.knowledge-part').filter({ hasText: 'http_httpsusermanual.ditamap' });

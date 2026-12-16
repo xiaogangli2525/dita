@@ -368,6 +368,32 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
     assert.equal(await page.locator('#knowledgeError').innerText(), '');
     await page.click('#knowledgePreviewClose'); await page.click('#knowledgeClose');
   });
+  await stage('a queued close event cannot clear a reopened chunk preview or cancel its request', async () => {
+    await page.click('#knowledgeButton');
+    const endpoint = '**/api/knowledge/chunks';
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const profile = require('../public/knowledge/knowledge-semantic').PROFILE.id;
+    await page.route(endpoint, async route => {
+      await gate;
+      await route.fulfill({ json: { profile, chunks: [{ text: 'NEW_PREVIEW', tokenCount: 2 }] } }).catch(() => {});
+    });
+    try {
+      await page.click('#knowledgeChunkPreview');
+      await page.evaluate(() => new Promise(resolve => {
+        document.getElementById('knowledgeChunksDialog').addEventListener('close', () => resolve(), { once: true });
+        document.getElementById('knowledgeChunksClose').click();
+        document.getElementById('knowledgeChunkPreview').click();
+      }));
+      assert.ok(await page.locator('#knowledgeChunksSource').evaluate(frame => frame.srcdoc.length > 0));
+      release();
+      await page.locator('#knowledgeChunksGenerate:not([disabled])').waitFor({ timeout: 5000 });
+      assert.match(await page.locator('#knowledgeChunksList').innerText(), /NEW_PREVIEW/);
+    } finally {
+      release(); await page.unroute(endpoint);
+      await page.click('#knowledgeChunksClose'); await page.click('#knowledgeClose');
+    }
+  });
   if (process.env.BLINK_MODELS) await stage('structured chunk preview preserves parameter notes, source positioning and the legacy comparison', async () => {
     await page.click('#knowledgeButton'); await page.click('#knowledgeChunkPreview');
     const choice = await page.locator('#knowledgeChunksEntry option').evaluateAll(options => options.find(option => option.textContent.includes('AT+MHTTPCFG'))?.value);
