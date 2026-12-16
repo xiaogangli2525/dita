@@ -207,7 +207,7 @@
       baud.createBaudRules.toString() + ',' + evidence.createEvidenceRules.toString() + ')';
   }
   // Bump for user-visible changes to query interpretation, ranking or evidence.
-  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.10' };
+  const api = { createSearchEngine, runtimeSource, rulesVersion: '1.0.11' };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSearch = api;
 })(typeof window === 'undefined' ? globalThis : window);
 
