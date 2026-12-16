@@ -71,6 +71,7 @@ declare global {
   var DitaKnowledgeSearch: typeof import('../public/knowledge/knowledge-search');
   var DitaKnowledgeSemantic: typeof import('../public/knowledge/knowledge-semantic');
   var DitaKnowledgePackage: typeof import('../public/knowledge/knowledge-package');
+  var DitaKnowledgeReaderSearch: typeof import('../public/knowledge/knowledge-reader-search');
   var DitaKnowledgeReader: typeof import('../public/knowledge/knowledge-reader');
   var DitaKnowledgeLimits: typeof import('../public/knowledge/knowledge-limits');
   var DitaKnowledgeSearchProfile: typeof import('../public/knowledge/knowledge-search-profile');

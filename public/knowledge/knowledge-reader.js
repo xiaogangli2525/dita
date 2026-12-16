@@ -2,8 +2,9 @@
 (function (root) {
   const search = typeof module !== 'undefined' ? require('./knowledge-search') : root.DitaKnowledgeSearch;
   const highlights = typeof module !== 'undefined' ? require('./knowledge-highlights') : root.DitaKnowledgeHighlights;
+  const readerSearch = typeof module !== 'undefined' ? require('./knowledge-reader-search') : root.DitaKnowledgeReaderSearch;
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-  function mount(book, engine, createHighlights) {
+  function mount(book, engine, createHighlights, bindSearch) {
     const { prepare, clearHit, revealHit } = createHighlights(engine.highlightTerms);
     const get = id => document.getElementById(id), make = (tag, text, className) => {
       const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
@@ -25,23 +26,9 @@
       }
     }
     const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title, mode: manual.mode, module: manual.module })));
-    let current = '', timer, suggestionTimer, catalogTimer, activeSuggestion = -1, searchJob, lastSearch;
-    let composing = false, renderedManual = '', viewVersion = 0;
+    let current = '', catalogTimer, renderedManual = '', viewVersion = 0;
     const bodies = new Map(), metadata = new Map();
-    const semantic = get('kbLocalSemantic');
-    function cancelSearch() { searchJob?.abort(); searchJob = undefined; }
-    const filters = () => ({ mode: get('kbMode').value, module: get('kbModule').value });
     function inScope(record) { return (!get('kbScope').value || record.manualId === get('kbScope').value) && (!get('kbMode').value || record.mode === get('kbMode').value) && (!get('kbModule').value || record.module === get('kbModule').value); }
-    function hideSuggestions() { clearTimeout(suggestionTimer); get('kbSuggestions').hidden = true; activeSuggestion = -1; get('kbSearch').setAttribute('aria-expanded', 'false'); get('kbSearch').removeAttribute('aria-activedescendant'); }
-    function suggestions() {
-      const list = get('kbSuggestions'), fragment = document.createDocumentFragment(); activeSuggestion = -1;
-      const values = engine.suggest(records, book.index, get('kbSearch').value, { ...filters(), manualId: get('kbScope').value });
-      for (const [index, value] of values.entries()) {
-        const button = make('button', value); button.type = 'button'; button.id = 'kbSuggestion-' + index; button.setAttribute('role', 'option'); button.setAttribute('aria-selected', 'false'); button.tabIndex = -1;
-        button.addEventListener('click', () => { get('kbSearch').value = value; hideSuggestions(); results(true); get('kbSearch').focus(); }); fragment.append(button);
-      }
-      list.replaceChildren(fragment); list.hidden = !values.length; get('kbSearch').setAttribute('aria-expanded', String(!!values.length));
-    }
     function catalog() {
       const list = get('kbSymbolList'), symbolMap = new Map(), fragment = document.createDocumentFragment();
       const needle = get('kbSymbolQuery').value.trim().toLowerCase();
@@ -194,58 +181,19 @@
       focusAnchor(article, anchor, query);
     }
     function renderRoute() {
-      cancelSearch(); clearTimeout(timer); hideSuggestions(); viewVersion++;
+      searchUI.reset(); viewVersion++;
       const params = new URLSearchParams(location.hash.slice(1)), id = params.get('manual'), anchor = params.get('anchor');
       const common = commonLinks.get(id)?.get(anchor);
       const manual = common?.view || manuals.get(id) || sharedViews.get(id);
       get('kbReferenceMissing').hidden = !id || Boolean(manual);
       if (manual) void read(manual, common?.anchor || anchor, (params.get('find') || '').slice(0, 200), viewVersion); else home();
     }
-    function results(useSemantic = false) {
-      cancelSearch(); clearTimeout(timer); viewVersion++; const query = get('kbSearch').value.trim().slice(0, 200);
-      if (!query) { renderRoute(); return; }
+    function showResults() {
+      viewVersion++;
       get('kbReferenceMissing').hidden = true;
-      const start = performance.now(), manualId = get('kbScope').value, scope = filters();
-      const scoped = engine.scopeQuery(query, book.model);
-      const matches = scoped.warning ? [] : engine.search(records, book.index, scoped.query, manualId, 40, scope);
-      if (get('kbResults').hidden) window.scrollTo(0, 0);
       get('kbHome').hidden = true; get('kbReading').hidden = true; get('kbResults').hidden = false; get('kbBack').hidden = true;
       get('kbSidebar').querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
       get('kbBreadcrumb').textContent = '文档中心 / 搜索';
-      get('kbSearchTitle').textContent = '搜索“' + query + '”';
-      const highlight = prepare(query);
-      function render(hits, mode) {
-        get('kbSearchMeta').textContent = (hits.length === 40 ? '前 40 个结果' : hits.length + ' 个结果') + ' · ' + book.model +
-          ' · ' + mode + ' · ' + Math.round(performance.now() - start) + ' ms';
-        const list = get('kbResultList'), fragment = document.createDocumentFragment(); list.replaceChildren();
-        if (!hits.length) { list.append(make('p', scoped.warning || '未找到明确说明或匹配内容。可尝试完整 AT 命令、参数名，或更短的关键词。', 'empty')); return; }
-        for (const match of hits) {
-          const record = records[match.position], button = make('button', undefined, 'search-result'); button.type = 'button';
-          const heading = make('strong'), excerpt = make('p'); highlight(heading, record.title); highlight(excerpt, match.excerpt || engine.excerpt(record.text, query));
-          button.append(make('small', (record.sharedKey ? '公共说明' : record.manualTitle) + '  /  ' + match.reason), heading, excerpt, make('span', '查看原文 →', 'result-link'));
-          button.addEventListener('click', () => route(record.manualId, match.chunk?.sourceAnchor || record.anchor, match.focus || scoped.query)); fragment.append(button);
-        }
-        list.replaceChildren(fragment);
-      }
-      render(matches, semantic?.checked && useSemantic !== true ? '关键词 · 回车执行语义检索' : '关键词');
-      if (scoped.warning || useSemantic !== true || !semantic?.checked) return;
-      const criteria = JSON.stringify({ query: scoped.query, manualId, ...scope });
-      if (lastSearch?.criteria === criteria) { render(lastSearch.hits, lastSearch.label); return; }
-      const job = new AbortController(); searchJob = job;
-      get('kbSearchMeta').append(' · 正在本机检索…');
-      fetch('/search', { method: 'POST', headers: { 'content-type': 'application/json' }, body: criteria, signal: job.signal })
-        .then(async response => {
-          const value = await response.json();
-          if (value.superseded) { if (searchJob === job) get('kbSearchMeta').append(' · 已由更新的查询替代'); return; }
-          if (!response.ok || !Array.isArray(value.hits) || value.hits.some(hit => !records[hit?.position])) throw Error(value.error || '搜索响应异常');
-          if (searchJob === job) {
-            const label = value.searchMode === 'lexical' ? '关键词精确检索' : '本机混合搜索';
-            lastSearch = { criteria, hits: value.hits, label };
-            render(value.hits, label);
-          }
-        }).catch(error => {
-          if (searchJob === job) get('kbSearchMeta').append(' · 已显示关键词结果。' + error.message);
-        }).finally(() => { if (searchJob === job) searchJob = undefined; });
     }
     function chapterButton(manual, entry) {
       const button = make('button', entry.title); button.type = 'button';
@@ -305,32 +253,14 @@
       card.append(icon, body, arrow);
       card.addEventListener('click', () => route(manual.id)); get('kbManualCards').append(card);
     }
-    function scheduleSearch() { cancelSearch(); clearTimeout(timer); clearTimeout(suggestionTimer); suggestionTimer = setTimeout(suggestions, 100); timer = setTimeout(results, 180); }
-    get('kbSearch').addEventListener('compositionstart', () => { composing = true; cancelSearch(); clearTimeout(timer); hideSuggestions(); });
-    get('kbSearch').addEventListener('compositionend', () => { composing = false; scheduleSearch(); });
-    get('kbSearch').addEventListener('input', event => { if (!composing && !event.isComposing) scheduleSearch(); });
-    get('kbSearch').addEventListener('keydown', event => {
-      if (composing || event.isComposing || event.keyCode === 229) return;
-      const choices = [...get('kbSuggestions').children];
-      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && choices.length && !get('kbSuggestions').hidden) {
-        event.preventDefault(); activeSuggestion = activeSuggestion < 0 ? (event.key === 'ArrowDown' ? 0 : choices.length - 1) : (activeSuggestion + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length;
-        choices.forEach((choice, index) => choice.setAttribute('aria-selected', String(index === activeSuggestion)));
-        get('kbSearch').setAttribute('aria-activedescendant', choices[activeSuggestion].id);
-      }
-      if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); if (activeSuggestion >= 0) get('kbSearch').value = choices[activeSuggestion].textContent; hideSuggestions(); results(true); }
-      if (event.key === 'Escape') { if (!get('kbSuggestions').hidden) hideSuggestions(); else { get('kbSearch').value = ''; renderRoute(); } }
-    });
-    get('kbSearch').addEventListener('focus', () => { if (!composing) { clearTimeout(suggestionTimer); suggestionTimer = setTimeout(suggestions, 100); } });
-    document.addEventListener('click', event => { if (!event.target.closest('.search-area')) hideSuggestions(); });
-    for (const id of ['kbScope', 'kbMode', 'kbModule']) get(id).addEventListener('change', () => { hideSuggestions(); results(); if (!get('kbSymbols').hidden) catalog(); });
-    semantic?.addEventListener('change', () => results(semantic.checked));
+    const searchUI = bindSearch({ get, book, records, engine, prepare, showResults, renderRoute, catalog, route });
     for (const value of [...new Set(records.map(record => record.module).filter(Boolean))].sort()) { const option = make('option', value); option.value = value; get('kbModule').append(option); }
     get('kbCatalogToggle').addEventListener('click', () => { get('kbSymbols').hidden = !get('kbSymbols').hidden; get('kbCatalogToggle').setAttribute('aria-expanded', String(!get('kbSymbols').hidden)); if (!get('kbSymbols').hidden) { catalog(); get('kbSymbolQuery').focus(); } });
     const scheduleCatalog = () => { clearTimeout(catalogTimer); catalogTimer = setTimeout(catalog, 100); };
     get('kbSymbolQuery').addEventListener('compositionstart', () => clearTimeout(catalogTimer));
     get('kbSymbolQuery').addEventListener('compositionend', scheduleCatalog);
-    get('kbSymbolQuery').addEventListener('input', event => { if (!event.isComposing) scheduleCatalog(); }); get('kbBack').addEventListener('click', () => results(!!lastSearch));
-    get('kbHomeButton').addEventListener('click', () => { get('kbSearch').value = ''; hideSuggestions(); route(); });
+    get('kbSymbolQuery').addEventListener('input', event => { if (!event.isComposing) scheduleCatalog(); });
+    get('kbHomeButton').addEventListener('click', () => { get('kbSearch').value = ''; searchUI.reset(); route(); });
     get('kbMenu').addEventListener('click', () => setMenu(true));
     get('kbCloseMenu').addEventListener('click', () => setMenu(false));
     get('kbScrim').addEventListener('click', () => setMenu(false));
@@ -398,11 +328,13 @@ a { color: var(--accent) }
 .topbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 14px; padding: 13px clamp(20px,3vw,50px); min-height: 66px; background: #fff; border-bottom: 1px solid var(--line) }
 .search-area { position: relative; flex: 1; min-width: 0; max-width: 680px }
 .searchbox { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; background: #f5f8f7; color: var(--muted) }
+#kbSubmit { flex: none; padding: 7px 15px; margin: -4px -8px -4px 0; border-radius: 5px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600 }
+#kbSubmit:hover { background: #045349 }
 .searchbox svg { flex-shrink: 0 }
 .searchbox input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 14px }
 .searchbox:focus-within { outline: 2px solid var(--accent); outline-offset: 1px }
 .searchbox kbd { white-space: nowrap; font: 11px var(--mono); padding: 3px 5px; border: 1px solid var(--line); border-radius: 3px; background: #fff }
-.suggestions { position: absolute; top: calc(100% + 5px); left: 0; right: 0; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 6px 20px #203c3418 }
+.suggestions { max-height: 42vh; overflow: auto; position: absolute; top: calc(100% + 5px); left: 0; right: 0; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 6px 20px #203c3418 }
 .suggestions button { display: block; width: 100%; padding: 9px; text-align: left; font: 13px/1.45 var(--mono); overflow-wrap: anywhere }
 .suggestions button:hover, .suggestions button[aria-selected=true] { color: var(--accent); background: var(--tint) }
 .scope { min-width: 0; max-width: 160px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: white; font-size: 12px }
@@ -456,7 +388,7 @@ a { color: var(--accent) }
 .search-meta, .reading-header p { font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
 .search-result { display: block; text-align: left; width: 100%; margin: 10px 0; border: 1px solid var(--line); border-radius: 9px; background: white; padding: 17px 22px }
 .search-result small { color: var(--muted); font-size: 12px }
-.search-result strong { display: block; margin: 4px 0; font-size: 19px }
+.search-result strong { overflow-wrap: anywhere; display: block; margin: 4px 0; font-size: 19px }
 .search-result p { margin: 0; color: #354e55; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere }
 .result-link, .back-button { color: var(--accent); font-size: 13px }
 .result-link { display: block; margin-top: 9px }
@@ -468,7 +400,9 @@ a { color: var(--accent) }
 mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 .reading-header { margin-bottom: 20px; padding: 3px 0 15px; border-bottom: 1px solid var(--line) }
 .reading-header p { margin: 5px 0 0 }
-.back-button { padding: 3px 0 10px }
+.back-button { white-space: nowrap; padding: 7px 10px; font-weight: 600; background: var(--tint); border-radius: 6px }
+.search-result[data-visited] { border-color: var(--accent); background: var(--tint) }
+.search-result[data-visited] .result-link { font-weight: 650 }
 .reading-grid { display: grid; grid-template-columns: minmax(0,1fr) 178px; gap: clamp(16px,2vw,32px); align-items: start }
 .article { min-width: 0; padding: clamp(16px,2.6vw,40px); background: #fff; border: 1px solid var(--line); border-radius: 10px; color: #293e43; font-size: 15px; line-height: 1.88; overflow-wrap: anywhere }
 .article h2,.article h3,.article h4 { color: var(--ink); line-height: 1.45; text-wrap: pretty }
@@ -509,6 +443,12 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
   .article-toc { display: none }
   .manual-card { gap: 9px; padding: 16px 12px }
 }
+@media (min-width: 761px) and (max-width: 980px) {
+  .topbar { gap: 8px; padding-inline: 14px }
+  .searchbox kbd, .searchbox svg { display: none }
+  .topbar > .scope { max-width: 97px }
+  .back-button { padding-inline: 5px }
+}
 @media (max-width: 760px) {
   .sidebar { transform: translateX(-100%); visibility: hidden; width: min(300px,84vw) }
   .nav-open .sidebar { transform: none; visibility: visible }
@@ -523,6 +463,15 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
   .plates { right: -9%; opacity: .6; height: 100px } .section-heading { margin-top: 20px }
   .article { padding: 15px } .article [id] { scroll-margin-top: 70px !important }
 }
+@media (max-width: 660px) {
+  .topbar { flex-wrap: wrap; gap: 6px 9px }
+  .search-area { flex-basis: calc(100% - 50px) }
+  .topbar > .scope { max-width: 40%; padding: 5px }
+  #kbSubmit { margin-right: -3px; padding-inline: 12px }
+  .searchbox input { font-size: 16px }
+  .article [id], .article mark.kb-hit { scroll-margin-top: 112px !important }
+  .back-button { padding: 6px }
+}
 @media (max-width: 420px) {
   .topbar { flex-wrap: wrap } .search-area { min-width: 130px } .topbar > .scope { max-width: 87px }
   .catalog-toggle { font-size: 11px; padding-inline: 2px } .breadcrumb { display: none }
@@ -536,12 +485,12 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 <aside id="kbSidebar" class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><strong>开发者文档</strong><small>${escape(book.model)}</small></div><button id="kbCloseMenu" class="menu-button" type="button" aria-label="关闭目录">×</button></div>
 <button id="kbHomeButton" class="nav-home" type="button"><span aria-hidden="true">⌂</span> 文档中心</button><div class="nav-label">手册目录</div><nav id="kbNavigation" class="navigation" aria-label="功能手册目录"></nav><div class="sidebar-bottom"><span class="offline-dot"></span>离线知识库</div></aside>
 <button id="kbScrim" class="nav-scrim" type="button" tabindex="-1" aria-label="关闭目录"></button>
-<div class="shell" id="kbShell"><header class="topbar"><button id="kbMenu" class="menu-button" type="button" aria-controls="kbSidebar" aria-expanded="false" aria-label="打开文档目录">☰</button><div class="search-area"><label class="searchbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 5 5" stroke="currentColor" stroke-width="1.5"/></svg><input id="kbSearch" type="search" maxlength="200" aria-label="搜索知识库" placeholder="搜索命令、参数或使用方法…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="kbSuggestions" aria-expanded="false"><kbd>Ctrl K</kbd></label><div id="kbSuggestions" class="suggestions" role="listbox" aria-label="搜索建议" hidden></div></div><select id="kbScope" class="scope" aria-label="搜索范围"><option value="">全部手册</option></select><button id="kbCatalogToggle" class="catalog-toggle" type="button" aria-expanded="false" aria-controls="kbSymbols">命令 / API 索引</button></header>
+<div class="shell" id="kbShell"><header class="topbar"><button id="kbMenu" class="menu-button" type="button" aria-controls="kbSidebar" aria-expanded="false" aria-label="打开文档目录">☰</button><div class="search-area"><div class="searchbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 5 5" stroke="currentColor" stroke-width="1.5"/></svg><input id="kbSearch" type="search" enterkeyhint="search" maxlength="200" aria-label="搜索知识库" placeholder="搜索命令、参数或使用方法…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="kbSuggestions" aria-expanded="false"><kbd>Ctrl K</kbd><button id="kbSubmit" type="button">搜索</button></div><div id="kbSuggestions" class="suggestions" role="listbox" aria-label="搜索建议" hidden></div></div><button id="kbBack" class="back-button" type="button" hidden aria-label="返回搜索结果">← 返回结果</button><select id="kbScope" class="scope" aria-label="搜索范围"><option value="">全部手册</option></select><button id="kbCatalogToggle" class="catalog-toggle" type="button" aria-expanded="false" aria-controls="kbSymbols">命令 / API 索引</button></header>
 <main class="main"><div class="context-bar"><div id="kbBreadcrumb" class="breadcrumb">文档中心</div><div class="filterbar">${semanticOption}<label>开发方式<select id="kbMode" class="scope"><option value="">全部方式</option><option value="AT">AT 命令</option><option value="OC">OpenCPU</option><option value="other">通用</option></select></label><label>功能模块<select id="kbModule" class="scope"><option value="">全部模块</option></select></label></div></div>
 <section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>优先定位到定义，其余符号可查看原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section>
 <p id="kbReferenceMissing" role="status" hidden>当前知识库版本找不到此引用，请通过目录或搜索重新定位。</p><section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div><section class="common-panel" id="kbCommon" hidden><h2>公共说明</h2><div id="kbScopeSummary"></div><div id="kbCommonList"></div><details id="kbVersionList"><summary>各手册版本与修订记录</summary><table><thead><tr><th>手册</th><th>版本</th><th>修订记录</th></tr></thead><tbody id="kbVersions"></tbody></table></details></section></section>
-<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><button id="kbBack" class="back-button" type="button" hidden>← 返回搜索结果</button><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
-<script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()},${highlights.createHighlights.toString()});</script></body></html>`;
+<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
+<script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()},${highlights.createHighlights.toString()},${readerSearch.bindSearch.toString()});</script></body></html>`;
   }
   const api = { renderPage };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeReader = api;

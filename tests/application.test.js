@@ -86,6 +86,7 @@ test('optional script manifest stays disjoint from startup and matches the worke
   const python = fs.readFileSync(path.join(directory, '../python/blink_kb/search.py'), 'utf8');
   const portable = fs.readFileSync(path.join(directory, '../scripts/build-blink-portable.js'), 'utf8');
   for (const source of [worker, python, manifest.knowledge.join(' '), portable]) {
+    assert.ok(source.includes('knowledge-reader-search.js') && source.indexOf('knowledge-reader-search.js') < source.indexOf('knowledge-reader.js'));
     assert.ok(source.includes('knowledge-highlights.js') && source.indexOf('knowledge-highlights.js') < source.indexOf('knowledge-reader.js'));
   }
   for (const file of ['knowledge-retrieval.js', 'knowledge-search-profile.js', 'knowledge-baud.js', 'knowledge-evidence.js']) {

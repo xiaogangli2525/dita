@@ -58,6 +58,31 @@ test('reader retains anchor DOM, defers IME searches and ignores stale lazy manu
   await page.locator('#kbResultList .search-result').first().click();
   await page.locator('#kbArticle mark').first().waitFor();
   assert.equal(await page.evaluate(() => window.savedPre === document.querySelector('#kbArticle pre')), true);
+  for (const width of [320, 390, 780, 1024]) {
+    await page.setViewportSize({ width, height: 700 });
+    assert.ok(await page.locator('#kbSearch').evaluate(input => input.clientWidth >= 120 && document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(await page.locator('#kbBack').isVisible());
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#kbBack').click();
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.search-result')), true);
+  assert.equal(await page.locator('.search-result[data-visited]').count(), 1);
+  const field = page.locator('#kbSearch');
+  await field.fill('UA'); await page.locator('#kbSuggestions button').first().waitFor({ timeout: 3000 });
+  await field.press('ArrowDown');
+  await field.evaluate(input => {
+    input.value = '串口';
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  });
+  assert.equal(await field.inputValue(), '串口');
+  assert.match(await page.locator('#kbSearchTitle').innerText(), /串口/);
+  assert.equal(await field.getAttribute('aria-activedescendant'), null);
+  await field.fill('UA'); await page.locator('#kbSuggestions button').first().waitFor({ timeout: 3000 });
+  await field.press('Escape');
+  assert.equal(await field.inputValue(), 'UA');
+  assert.equal(await field.getAttribute('aria-expanded'), 'false');
+  await field.press('Escape'); assert.equal(await field.inputValue(), '');
   const lazy = structuredClone(book); lazy.manuals.forEach(manual => delete manual.body);
   const requests = [], waiting = [];
   await page.route('http://reader.test/**', async route => {
@@ -129,7 +154,8 @@ test('selected symbols and search evidence stay marked in the original chapter o
   assert.equal((await page.locator('#kbArticle mark.kb-hit').allTextContents()).join(''), 'cm_port_read');
   await page.check('#kbLocalSemantic');
   for (const [query, row] of [['支持多少串口', 'uart'], ['总线数量', 'iic']]) {
-    await search.fill(query); await search.press('Enter');
+    await search.fill(query);
+    if (row === 'uart') await page.click('#kbSubmit'); else await search.press('Enter');
     await page.locator('#kbResultList button', { hasText: '语义相关片段' }).click();
     await page.locator('#' + row + '.kb-hit-context').waitFor();
     assert.equal(await nearest.count(), 1);
