@@ -28,6 +28,17 @@ test('competing page drafts remain individually recoverable through refresh, sav
     await openWorkspaceTools(a); await a.click('#draftsButton'); assert.equal(await a.locator('#draftList article').count(), 2);
     assert.match(await a.locator('#draftList article').filter({ hasText: 'WINDOW_A' }).innerText(), /当前窗口/);
     assert.match(await a.locator('#draftList article').filter({ hasText: 'WINDOW_B' }).innerText(), /其他窗口/);
+    const compare = a.locator('#draftList article').filter({ hasText: 'WINDOW_A' }).locator('.draft-comparison');
+    await a.setViewportSize({ width: 390, height: 500 });
+    await compare.locator('summary').click();
+    assert.ok(await a.locator('#draftDialog').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    assert.ok(await a.locator('#draftClose').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+    assert.match(await compare.innerText(), /首处修改 · 第 1 行/);
+    assert.match(await compare.locator('code').first().innerText(), /BASE/);
+    assert.equal(await compare.locator('code strong').last().innerText(), 'WINDOW_A');
+    await a.waitForFunction(() => document.querySelector('.draft-comparison[open]').getBoundingClientRect().bottom <=
+      document.querySelector('#draftDialog .dialog-actions').getBoundingClientRect().top);
+    await a.setViewportSize({ width: 1280, height: 720 });
     for (const label of ['WINDOW_A', 'WINDOW_B']) {
       const waiting = a.waitForEvent('download'); await a.locator('#draftList article').filter({ hasText: label }).getByRole('button', { name: '下载草稿', exact: true }).click();
       assert.equal(await fs.readFile(await (await waiting).path(), 'utf8'), content(label));
@@ -61,6 +72,59 @@ test('competing page drafts remain individually recoverable through refresh, sav
     await edit(a, 'SECOND_DRAFT'); await openWorkspaceTools(a); await a.click('#draftsButton');
     await a.locator('#draftList article').filter({ hasText: 'SECOND_DRAFT' }).getByRole('button', { name: '丢弃', exact: true }).click();
     assert.deepEqual((await backups(a)).map(draft => draft.current), [content('WINDOW_B')]);
+  });
+  await t.test('closing and reopening the list cancels a pending restore even if the same file is active', async () => {
+    await a.click('#draftClose');
+    await a.reload(); await a.waitForFunction(() => window.DitaApp?.state.root);
+    await a.evaluate(() => {
+      const app = window.DitaApp;
+      return app.openFile('legacy.dita').then(file => {
+        const current = file.disk.replace('LEGACY', 'DELAYED');
+        window.DitaDraftStore.createDraftStore(localStorage).put({ root: app.state.root, branch: app.state.currentBranch },
+          { path: file.path, disk: file.disk, current, dirty: true });
+        app.drafts.show();
+      });
+    });
+    const url = '**/api/file?path=legacy.dita';
+    let intercept;
+    const request = new Promise(resolve => { intercept = resolve; });
+    await a.route(url, route => intercept(route), { times: 1 });
+    await a.locator('#draftList article').filter({ hasText: 'DELAYED' }).getByRole('button', { name: '恢复到编辑区' }).click();
+    const route = await request;
+    await a.click('#draftClose'); await a.evaluate(() => window.DitaApp.drafts.show());
+    const processed = a.waitForEvent('requestfinished', req => req.url().endsWith('/api/file?path=legacy.dita'));
+    await route.continue(); await processed;
+    await a.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert.equal(await a.evaluate(() => window.DitaApp.state.filesMap.get('legacy.dita').current), content('LEGACY'));
+    assert.equal(await a.locator('#draftDialog').isVisible(), true);
+    assert.ok((await backups(a)).some(d => d.current === content('DELAYED')));
+    await a.click('#draftClose');
+  });
+  await t.test('a failed backup does not starve another file and remains retryable', async () => {
+    await a.reload(); await a.waitForFunction(() => window.DitaApp?.state.root);
+    const [first, second, warning] = await a.evaluate(async () => {
+      const app = window.DitaApp, big = await app.openFile('a.dita'), small = await app.openFile('legacy.dita');
+      const put = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('dita.draft.v2:') && value.includes('RETRY_BIG')) throw new DOMException('quota', 'QuotaExceededError');
+        return put.call(this, key, value);
+      };
+      const read = () => window.DitaDraftStore.createDraftStore(localStorage).list({ root: app.state.root, branch: app.state.currentBranch }).map(d => d.current);
+      try {
+        app.setFileContent(big, big.current.replace('WINDOW_A', 'RETRY_BIG'));
+        app.setFileContent(small, small.current.replace('LEGACY', 'BACKED_UP'));
+        app.drafts.flush();
+        const partial = read(), warning = document.getElementById('workspaceDrafts').textContent;
+        Storage.prototype.setItem = put; app.drafts.flush();
+        return [partial, read(), warning];
+      } finally { Storage.prototype.setItem = put; }
+    });
+    assert.equal(warning, '1 份未备份');
+    assert.doesNotMatch(await a.locator('#workspaceDrafts').textContent(), /未备份/);
+    assert.ok(first.includes(content('BACKED_UP')));
+    assert.ok(!first.includes(content('RETRY_BIG')));
+    assert.ok(second.includes(content('RETRY_BIG')));
+    assert.equal(second.filter(v => v === content('BACKED_UP')).length, 1);
   });
   assert.deepEqual(errors, []);
 });
