@@ -31,7 +31,7 @@ async function main() {
     const bundle = path.join(stage, 'blink-cli'), app = path.join(bundle, 'runtime', 'app');
     await fs.mkdir(app, { recursive: true });
     const files = ['bin/blink-cli.js', 'lib/knowledge-book.js', 'lib/abort.js', 'lib/knowledge-semantic.js', 'lib/knowledge-index.js', 'lib/knowledge-vector-cache.js', 'lib/semantic-encoder.js', 'lib/knowledge-structure.js',
-      'lib/http-utils.js', 'lib/knowledge-reader-server.js', 'public/knowledge/knowledge-highlights.js', 'public/knowledge/knowledge-reader.js',
+      'lib/http-utils.js', 'lib/knowledge-reader-server.js', 'public/knowledge/knowledge-highlights.js', 'public/knowledge/knowledge-reader-search.js', 'public/knowledge/knowledge-reader.js',
       'public/knowledge/knowledge-baud.js', 'public/knowledge/knowledge-evidence.js', 'public/knowledge/knowledge-search.js', 'public/knowledge/knowledge-search-profile.js', 'public/knowledge/knowledge-retrieval.js',
       'public/knowledge/knowledge-ranking.js', 'public/knowledge/knowledge-semantic.js', 'public/knowledge/semantic-model-assets.json',
       'public/knowledge/knowledge-structure.js', 'public/knowledge/knowledge-limits.js'];
