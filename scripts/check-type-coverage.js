@@ -20,5 +20,5 @@ if (missing.length) throw Error('Files marked @ts-check missing from the TypeScr
 console.log('Strict JavaScript files: ' + checked.length + '/' + files.length + ' (' + (100 * checked.length / files.length).toFixed(1) + '%)');
 // Preserve the current floor and keep at least four fifths of production
 // files checked as the repository grows.
-const minimum = Math.max(159, Math.ceil(files.length * 0.8));
+const minimum = Math.max(162, Math.ceil(files.length * 0.8));
 if (checked.length < minimum) throw Error('Strict JavaScript coverage dropped below ' + minimum + ' files');
