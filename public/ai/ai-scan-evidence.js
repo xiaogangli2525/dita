@@ -10,7 +10,7 @@
   const categoryKey = key => typeof key === 'string' && Object.hasOwn(categories, key);
   /** @param {string} value */
   const commands = value => [...new Set([
-    ...(value.match(/\bAT\+[A-Z][A-Z0-9_]*/gi) || []).map(text => text.toUpperCase()),
+    ...(value.match(/\bAT[+^%][A-Z][A-Z0-9_]*/gi) || []).map(text => text.toUpperCase()),
     ...(value.match(/\bcm_[a-zA-Z]\w*\b/g) || [])
   ].filter(text => text.length <= 67))];
 
