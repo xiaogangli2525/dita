@@ -264,3 +264,28 @@ test('front-end appearance and URC event aliases preserve intent without inventi
   for (const query of ['HTTP主动上报事件', 'HTTP异步上报通知']) assert.equal(engine.search(records, index, query)[0]?.position, 1, query);
   for (const query of ['webui二次认证', '网页登录怎么验证身份']) assert.deepEqual(engine.search(records, index, query), []);
 });
+
+test('scoped suggestions use the selected manual spelling across rebuilt, restored and embedded searches', () => {
+  const records = [
+    { manualId: 'a', mode: 'AT', module: '串口', title: 'UART Setup', text: '', symbols: ['CM_PORT_INIT'] },
+    { manualId: 'b', mode: 'OC', module: '外设', title: 'UART SETUP', text: '', symbols: ['cm_port_init'] },
+    { manualId: 'b', mode: 'OC', module: '存储', title: '存储', text: '', symbols: ['cm_port_storage'] }
+  ];
+  const scope = { manualId: 'b', mode: 'Open CPU', module: '外设' };
+  const sdk = require('../public/knowledge/knowledge-retrieval').createSdkSearch();
+  const compiled = JSON.parse(JSON.stringify(sdk.compile(records)));
+  for (const api of [sdk.create(records), sdk.create(records, { compiled })]) {
+    assert.deepEqual(api.suggest('uart', 6, scope), ['UART SETUP']);
+    assert.deepEqual(api.suggest('cm_port', 6, scope), ['cm_port_init']);
+    assert.deepEqual(api.suggest('uart', 6, { manualId: 'a' }), ['UART Setup']);
+    assert.deepEqual(api.suggest('cm_port', 6, { ...scope, module: 'all' }), ['cm_port_init', 'cm_port_storage']);
+    assert.deepEqual(api.suggest('cm_port', 6, { ...scope, mode: 'AT' }), []);
+    api.scopedPositions(scope).pop();
+    assert.deepEqual(api.scopedPositions(scope), [1]);
+    assert.deepEqual(api.search('cm_port_', scope).map(hit => hit.record.title), ['UART SETUP']);
+  }
+  const runtime = require('node:vm').runInNewContext(require('../public/knowledge/knowledge-search').runtimeSource());
+  const index = createSearchEngine().build(records);
+  assert.deepEqual([...runtime.suggest(records, index, 'uart', scope)], ['UART SETUP']);
+  assert.deepEqual([...runtime.suggest(records, index, 'uart', { manualId: 'a' })], ['UART Setup']);
+});

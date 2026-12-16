@@ -121,16 +121,23 @@
       return { canonical: canonical, features: features };
     }
   
+    function collectSuggestions(record, suggestions) {
+      function add(value) {
+        var key = normalize(value);
+        if (key && !suggestions.has(key)) suggestions.set(key, String(value));
+      }
+      array(record.definedSymbols).forEach(add);
+      array(record.symbols).forEach(add);
+      add(record.title);
+      array(record.aliases).forEach(add);
+    }
+
     function buildIndex(records, options, tokenizer) {
       var entries = [], postings = new Map(), symbols = new Map();
       var suggestions = new Map();
       function post(key, id) {
         if (!postings.has(key)) postings.set(key, new Set());
         postings.get(key).add(id);
-      }
-      function suggestValue(value) {
-        var key = normalize(value);
-        if (key && !suggestions.has(key)) suggestions.set(key, String(value));
       }
       records.forEach(function (record, index) {
         if (!record || typeof record !== "object") return;
@@ -161,9 +168,7 @@
           if (!symbols.has(symbol)) symbols.set(symbol, new Set());
           symbols.get(symbol).add(id);
         });
-        array(record.definedSymbols).concat(array(record.symbols)).forEach(suggestValue);
-        suggestValue(record.title);
-        array(record.aliases).forEach(suggestValue);
+        collectSuggestions(record, suggestions);
       });
       return { entries: entries, postings: postings, symbols: symbols, suggestions: suggestions };
     }
@@ -248,6 +253,53 @@
       return { entries: entries, postings: postings, symbols: symbols, suggestions: new Map(compiled.suggestions) };
     }
   
+    // Keep these helpers inside the factory: the offline reader embeds its source.
+    function prefixMatches(sorted, prefix) {
+      var lo = 0, hi = sorted.length;
+      while (lo < hi) {
+        var mid = Math.floor((lo + hi) / 2);
+        if (sorted[mid] < prefix) lo = mid + 1;
+        else hi = mid;
+      }
+      var end = lo;
+      while (end < sorted.length && sorted[end].startsWith(prefix)) end++;
+      return sorted.slice(lo, end);
+    }
+
+    // A single lazy scope per engine keeps repeated keystrokes cheap without
+    // retaining an extra copy of every manual/module/mode combination.
+    function createScopeLookup(entries, allSuggestions) {
+      var previous;
+      return function (settings) {
+        settings = settings || {};
+        var manual = settings.manualId || "", moduleName = normalize(settings.module), category = mode(settings.mode);
+        if (moduleName === "*" || moduleName === "all") moduleName = "";
+        if (category === "*" || category === "all") category = "";
+        if (previous && previous.manual === manual && previous.moduleName === moduleName && previous.category === category) return previous;
+        var positions, names, unrestricted = !manual && !moduleName && !category;
+        function accepts(entry) {
+          return (!manual || entry.record.manualId === manual) && (!moduleName || entry.module === moduleName) &&
+            (!category || entry.mode === category);
+        }
+        function scopedPositions() {
+          if (!positions) positions = entries.filter(accepts).map(function (entry) { return entry.index; });
+          return positions;
+        }
+        function scopedSuggestions() {
+          if (unrestricted) return allSuggestions;
+          if (names) return names;
+          names = new Map();
+          entries.forEach(function (entry) {
+            if (accepts(entry)) collectSuggestions(entry.record, names);
+          });
+          return names;
+        }
+        previous = { manual: manual, moduleName: moduleName, category: category, accepts: accepts,
+          suggestions: scopedSuggestions, positions: scopedPositions };
+        return previous;
+      };
+    }
+
     function create(records, options) {
       options = options || {};
       if (!Array.isArray(records)) throw new TypeError("SDKSearch.create expects an array of records");
@@ -275,11 +327,7 @@
         averageFieldLengths[field] = entries.length ? entries.reduce(function (sum, entry) { return sum + entry.fields[field].words.size; }, 0) / entries.length : 1;
       });
   
-      function accepts(entry, settings) {
-        var requestedModule = normalize(settings.module), requestedMode = mode(settings.mode);
-        return (!settings.manualId || entry.record.manualId === settings.manualId) && (!requestedModule || requestedModule === "all" || requestedModule === "*" || entry.module === requestedModule) &&
-          (!requestedMode || requestedMode === "all" || requestedMode === "*" || entry.mode === requestedMode);
-      }
+      var scopeFor = createScopeLookup(entries, suggestions);
       function finalize(results, limit) {
         results.sort(function (a, b) { return b.score - a.score || a._index - b._index; });
         var seen = new Set(), output = [];
@@ -296,16 +344,17 @@
         settings = settings || {};
         var raw = normalize(query), limit = clampLimit(settings.limit, 20);
         if (!raw || !limit) return [];
+        var accepts = scopeFor(settings).accepts;
         var features = tokenizer.features(query), candidates = new Set(), exact = symbols.get(raw);
         var constraints = queryConstraints(query), codeQuery = constraints.symbol, numericQuery = constraints.numeric;
         // Known symbols bypass text frequency. A definition always precedes its usages.
         if (exact || codeQuery) {
-          var names = exact ? [raw] : symbolNames.filter(function (name) { return name.indexOf(raw) === 0; });
+          var names = exact ? [raw] : prefixMatches(symbolNames, raw);
           var direct = [];
           names.forEach(function (name) {
             symbols.get(name).forEach(function (id) {
               var entry = entries[id];
-              if (!accepts(entry, settings)) return;
+              if (!accepts(entry)) return;
               var defined = entry.defined.has(name), api = /^(api|interface)$/.test(normalize(entry.record.kind));
               direct.push({
                 record: entry.record, _index: entry.index,
@@ -322,7 +371,7 @@
           var numeric = [];
           (postings.get("w:" + raw) || []).forEach(function (id) {
             var entry = entries[id];
-            if (accepts(entry, settings)) numeric.push({ record: entry.record, _index: entry.index,
+            if (accepts(entry)) numeric.push({ record: entry.record, _index: entry.index,
               score: /错误|结果码|返回值/.test(entry.record.title || "") ? 200 : 100,
               reason: "数字精确匹配", matchedTerms: [raw] });
           });
@@ -344,18 +393,16 @@
         var fuzzyByEntry = new Map();
         features.words.forEach(function (term) {
           if (postings.has("w:" + term) || term.length < 2 || term.length > 32 || /^-?\d/.test(term) || /[\u3400-\u9fff]/.test(term)) return;
-          var nearbyTerms = [];
           for (var length = Math.max(2, term.length - 1); length <= term.length + 1; length++) {
-            nearbyTerms.push.apply(nearbyTerms, wordNamesByLength.get(length) || []);
-          }
-          nearbyTerms.forEach(function (candidateTerm) {
-            if (candidateTerm === term || !withinOneEdit(term, candidateTerm)) return;
-            (postings.get("w:" + candidateTerm) || []).forEach(function (id) {
-              candidates.add(id);
-              if (!fuzzyByEntry.has(id)) fuzzyByEntry.set(id, []);
-              fuzzyByEntry.get(id).push({ queryTerm: term, matchedTerm: candidateTerm });
+            (wordNamesByLength.get(length) || []).forEach(function (candidateTerm) {
+              if (candidateTerm === term || !withinOneEdit(term, candidateTerm)) return;
+              (postings.get("w:" + candidateTerm) || []).forEach(function (id) {
+                candidates.add(id);
+                if (!fuzzyByEntry.has(id)) fuzzyByEntry.set(id, []);
+                fuzzyByEntry.get(id).push({ queryTerm: term, matchedTerm: candidateTerm });
+              });
             });
-          });
+          }
         });
         var results = [], minCoverage = typeof options.minCoverage === "number" ? options.minCoverage : 2 / 3;
         var requiredTasks = Array.from(features.words).filter(function (term) { return TASK_TERMS.has(term); });
@@ -376,7 +423,7 @@
         }
         candidates.forEach(function (id) {
           var entry = entries[id];
-          if (!accepts(entry, settings)) return;
+          if (!accepts(entry)) return;
           if (!requiredCodes.every(function (term) { return entry.words.has(term); })) return;
           var matched = Array.from(features.words).filter(function (term) { return entry.words.has(term); });
           var fuzzyMatches = fuzzyByEntry.get(id) || [];
@@ -429,19 +476,9 @@
         return differences + (i < a.length || j < b.length ? 1 : 0) <= 1;
       }
       function suggest(query, requestedLimit, settings) {
-        settings = settings || {};
-        var eligible = null;
-        if (settings.manualId || settings.mode || settings.module) {
-          eligible = new Set();
-          entries.forEach(function (entry) {
-            if (!accepts(entry, settings)) return;
-            array(entry.record.symbols).concat(array(entry.record.definedSymbols), array(entry.record.aliases), [entry.record.title]).forEach(function (name) { eligible.add(normalize(name)); });
-          });
-        }
         var q = normalize(query), limit = clampLimit(requestedLimit, 6), found = [];
         if (!q || !limit || /^-?\d+$/.test(q)) return [];
-        suggestions.forEach(function (display, normalized) {
-          if (eligible && !eligible.has(normalized)) return;
+        scopeFor(settings).suggestions().forEach(function (display, normalized) {
           var priority = normalized === q ? 0 : normalized.indexOf(q) === 0 ? 1 : normalized.indexOf(q) >= 0 ? 2 : -1;
           if (priority < 0 && q.length >= 5 && /^[a-z0-9_+]+$/.test(q) && withinOneEdit(q, normalized)) priority = 3;
           if (priority >= 0) found.push({ display: display, priority: priority, length: normalized.length });
@@ -451,7 +488,7 @@
       }
   
       function scopedPositions(settings) {
-        return entries.filter(function (entry) { return accepts(entry, settings); }).map(function (entry) { return entry.index; });
+        return scopeFor(settings).positions().slice();
       }
       return { search: search, suggest: suggest, scopedPositions: scopedPositions, count: entries.length, indexStatus: restored ? "restored" : "built" };
     }
