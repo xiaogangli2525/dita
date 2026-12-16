@@ -69,8 +69,8 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
   assert.equal(imported.sha256, hash(JSON.stringify(pack)));
   await open(mapPath);
   for (const model of ['ML307G', 'ML307N']) {
-    let expectedNotes = [], expectedCommands = [];
-    for (const format of ['html', 'md', 'pdf', 'docx']) await stage(model + ' ' + format + (format === 'md' ? ' explicitly blocks merged tables without recording a delivery' : ' contains the saved edit and filtered notes with matching provenance'), async () => {
+    let expectedNotes = [], expectedCommands = [], mergedTables = [];
+    for (const format of ['html', 'md', 'pdf', 'docx']) await stage(model + ' ' + format + ' contains the saved edit and filtered notes with matching provenance', async () => {
       await page.click('#exportMenuButton'); await page.locator('#exportModel:not(:disabled)').waitFor();
       await page.selectOption('#exportFilter', 'filters/filter_tbd.ditaval'); await page.locator('#exportModel:not(:disabled)').waitFor();
       await page.selectOption('#exportModel', model); await page.check('#exportPrefixNotes'); await page.selectOption('#exportFormat', format);
@@ -80,17 +80,10 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
         await page.fill('#exportTitle', 'HTTP/HTTPS用户手册'); await page.fill('#exportCompany', pack.company.name || '文档交付验收');
         await page.fill('#exportDocumentId', 'HTTP-ACCEPTANCE');
       }
-      const previousDelivery = await page.evaluate(() => window.DitaApp.lastDeliveryRecord?.outputSha256);
       await page.click('#modelExportForm [value=check]');
       await page.waitForFunction(() => !document.querySelector('[data-delivery-step=export]').disabled || document.getElementById('modelExportError').textContent.trim(), null, { timeout: 60000 });
       const error = await page.locator('#modelExportError').innerText();
-      if (format === 'md') {
-        assert.match(await page.locator('#exportFormatHint').innerText(), /合并单元格.*HTML、Word 或 PDF/);
-        assert.match(error, /合并单元格/); assert.equal(await page.evaluate(() => window.DitaApp.lastDeliveryRecord?.outputSha256), previousDelivery);
-        assert.equal(await page.locator('[data-delivery-step=export]').isDisabled(), true);
-        deliveries.push({ model, format, status: 'blocked', reason: error });
-        await page.click('#modelExportCancel'); return;
-      }
+      if (format === 'md') assert.match(await page.locator('#exportFormatHint').innerText(), /合并单元格.*内嵌 HTML/);
       assert.equal(error, '');
       const pending = page.waitForEvent('download', { timeout: 60000 }); await page.click('#modelExportForm [value=download]');
       const download = await pending, bytes = await fs.readFile(await download.path()), filename = download.suggestedFilename();
@@ -105,11 +98,23 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
         const doc = await browser.newPage(); await doc.setContent(bytes.toString('utf8'));
         expectedNotes = await doc.locator('.export-footnotes > ol > li').allTextContents(); expectedNotes = expectedNotes.map(text => text.replace(/↩\s*返回正文/g, '').trim());
         assert.ok(expectedNotes.length > 0);
+        mergedTables = await doc.locator('table:has([colspan], [rowspan])').evaluateAll(tables => tables.map(table => table.outerHTML));
+        assert.ok(mergedTables.length);
         text = await doc.locator('body').innerText(); notes = expectedNotes.join('\n');
         expectedCommands = [...new Set(text.match(/AT\+[A-Z][A-Z0-9_]*/g) || [])]; assert.ok(expectedCommands.length >= 10);
         await doc.close();
       } else if (format === 'md') {
-        text = bytes.toString('utf8'); assert.match(text, /分包是在网络包/);
+        const md = bytes.toString('utf8');
+        ({ text, notes } = await page.evaluate(({ md, mergedTables }) => {
+          const doc = new DOMParser().parseFromString(md, 'text/html');
+          const tables = [...doc.querySelectorAll('table')].map(table => table.outerHTML);
+          if (JSON.stringify(tables) !== JSON.stringify(mergedTables)) throw Error('Merged table differs from HTML');
+          const items = doc.querySelectorAll('.export-footnotes > ol > li');
+          if ([...doc.querySelectorAll('.fn-ref a')].some(a => !doc.getElementById(a.hash.slice(1)))) throw Error('Missing table note');
+          return { text: doc.body.textContent, notes: [...items].map(li => li.textContent).join('\n') };
+        }, { md, mergedTables }));
+        assert.match(text, /分包是在网络包/);
+        assert.ok(notes);
       } else if (format === 'pdf') {
         assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
         const pdfPath = path.join(temp, model + '.pdf'); await fs.writeFile(pdfPath, bytes);

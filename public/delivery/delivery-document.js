@@ -131,7 +131,7 @@
       body += '<h2 id="sec-' + i + '" style="scroll-margin-top: 20px;">' + escapeHtmlAttr(sec.title) + '</h2>\n' + sec.body + '\n';
       if (i < sections.length - 1) body += '<hr>\n';
     });
-    if (footnotes?.length) body += '<section class="export-footnotes"><h2>注脚</h2><ol>' + footnotes.map((text, i) => '<li id="fn-' + (i + 1) + '"><div class="footnote-content">' + text + '</div><a class="footnote-backlink" href="#fnref-' + (i + 1) + '-1" aria-label="返回正文">↩ 返回正文</a></li>').join('') + '</ol></section>';
+    body += renderFootnotes(footnotes);
     const html = [
       '<!DOCTYPE html>',
       '<html lang="zh-CN"><head><meta charset="utf-8"/>',
@@ -148,6 +148,12 @@
     return html;
   }
 
-  const api = { renderHtmlDocument };
+  /** @param {readonly string[]} footnotes */
+  function renderFootnotes(footnotes) {
+    if (!footnotes.length) return '';
+    return '<section class="export-footnotes"><h2>注脚</h2><ol>' + footnotes.map((text, i) => '<li id="fn-' + (i + 1) + '"><div class="footnote-content">' + text + '</div><a class="footnote-backlink" href="#fnref-' + (i + 1) + '-1" aria-label="返回正文">↩ 返回正文</a></li>').join('') + '</ol></section>';
+  }
+
+  const api = { renderHtmlDocument, renderFootnotes };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaDeliveryDocument = api;
 })(typeof window === 'undefined' ? globalThis : window);
