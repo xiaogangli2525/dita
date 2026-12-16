@@ -91,7 +91,10 @@
 #knowledgeCollectionQuery { flex: 1; min-width: 0; padding: 7px 10px; }
 #knowledgeNeedsAttention { border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; }
 #knowledgeNeedsAttention[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
-.knowledge-filter-summary { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+.knowledge-filter-feedback { display:flex; align-items:baseline; gap:8px; }
+.knowledge-filter-summary { flex:1; min-width:0; font-size:12px; color:var(--muted); margin:0 0 10px; }
+#knowledgeFilterClear { color:var(--accent); background:transparent; border:0; padding:4px; font-size:12px; }
+#knowledgeFilterClear:hover { text-decoration:underline; }
 #knowledgeDialog .knowledge-part { padding: 11px 12px; background: var(--panel); }
 #knowledgeDialog .knowledge-part small, #knowledgeDialog .knowledge-part p { font-size: 12px; line-height: 1.55; margin-top: 4px; }
 .knowledge-source-policy { margin-top: 6px; font-size: 12px; color: var(--muted); }
