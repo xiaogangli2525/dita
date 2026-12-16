@@ -83,6 +83,60 @@ test('workspace UI keeps keyboard focus, pending choices and long-dialog control
   await page.click('#projectForm button[type=submit]');
   await page.waitForFunction(()=>!document.getElementById('projectDialog').open);
  });
+ await check('a background project reload cannot rebase the open form onto an unseen external version',async()=>{
+  const target=path.join(repo,'.dita-project.json'), base=await fs.readFile(target,'utf8');
+  const external=JSON.stringify({schema:1,models:['M100','M300','M700']}), draft='M100\nM300\nM500';
+  await openWorkspaceTools(page);await page.click('#projectButton');
+  await page.locator('#projectModels:not(:disabled)').waitFor();await page.fill('#projectModels',draft);
+  try{
+   await fs.writeFile(target,external);
+   await page.evaluate(()=>window.DitaApp.project.load());
+   assert.deepEqual(await page.evaluate(()=>window.DitaApp.project.value.models),['M100','M300','M700']);
+   const response=page.waitForResponse(r=>r.url().endsWith('/api/project')&&r.request().method()==='PUT');
+   await page.click('#projectForm button[type=submit]');
+   assert.equal((await response).status(),409);
+   await page.locator('#projectError:not(:empty)').waitFor();
+   assert.equal(await fs.readFile(target,'utf8'),external);
+   assert.equal(await page.inputValue('#projectModels'),draft);
+  }finally{
+   if(await page.locator('#projectDialog').isVisible())await page.click('#projectClose');
+   await fs.writeFile(target,base);await page.evaluate(()=>window.DitaApp.project.load());
+  }
+ });
+ await check('automatic model discovery preserves unsaved entries with typos for correction',async()=>{
+  await openWorkspaceTools(page);await page.click('#projectButton');
+  await page.locator('#projectModels:not(:disabled)').waitFor();
+  const draft='M100\nM300/B';await page.fill('#projectModels',draft);
+  await page.click('#projectDiscover');
+  await page.waitForFunction(()=>document.getElementById('projectError').textContent || document.getElementById('projectModels').value!=='M100\nM300/B');
+  try{
+   assert.equal(await page.inputValue('#projectModels'),draft);
+   assert.match(await page.locator('#projectError').innerText(),/型号/);
+  }finally{await page.click('#projectClose');}
+ });
+ await check('a slow background read cannot roll back a successful project save',async()=>{
+  const target=path.join(repo,'.dita-project.json'), base=await fs.readFile(target,'utf8');
+  await openWorkspaceTools(page);await page.click('#projectButton');
+  await page.locator('#projectModels:not(:disabled)').waitFor();
+  await page.fill('#projectModels','M100\nM700');
+  let reached,release;
+  const pending=new Promise(resolve=>{reached=resolve;}),gate=new Promise(resolve=>{release=resolve;});
+  const handler=async route=>{
+   if(route.request().method()!=='GET')return route.continue();
+   const response=await route.fetch();reached();await gate;await route.fulfill({response});
+  };
+  await page.route('**/api/project',handler);
+  const loading=page.evaluate(()=>window.DitaApp.project.load());
+  try{
+   await pending;await page.click('#projectForm button[type=submit]');await page.locator('#projectDialog').waitFor({state:'hidden'});
+   release();await loading;
+   assert.deepEqual(await page.evaluate(()=>window.DitaApp.project.value.models),['M100','M700']);
+   assert.equal(await page.evaluate(()=>window.DitaApp.project.expectedContent),await fs.readFile(target,'utf8'));
+  }finally{
+   release();await page.unroute('**/api/project',handler);
+   await fs.writeFile(target,base);await page.evaluate(()=>window.DitaApp.project.load());
+  }
+ });
  await check('a late delivery close event does not cancel the reopened snapshot',async()=>{
   await page.evaluate(()=>{document.getElementById('exportMenuButton').click();document.getElementById('modelExportDialog').dispatchEvent(new Event('close'));});
   await page.locator('#exportModel:not(:disabled)').waitFor();

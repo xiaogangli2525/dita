@@ -51,6 +51,7 @@
     "lib/workspace-lock.js",
     "public/contracts.js",
     "public/drafts.js",
+    "public/project.js",
     "public/appearance/theme-init.js",
     "public/browser-files.js",
     "public/xml-dom.js",
