@@ -62,6 +62,14 @@
 .checkbox-row input,.scope-list input { width:auto!important; }
 .record-list article { padding:14px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 .record-list small { display:block; margin:7px 0; color:var(--muted); }
+.draft-comparison { margin:8px 0; font-size:12px; }
+.draft-comparison summary { cursor:pointer; color:var(--accent); padding:5px 0; }
+.draft-comparison div { display:grid; grid-template-columns:3em minmax(0,1fr); padding:8px 10px; margin:3px 0; border-radius:6px; background:var(--danger-soft); }
+.draft-comparison div:last-child { background:var(--success-soft); }
+.draft-comparison code { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+.draft-comparison code strong { font-weight:700; text-decoration:underline; text-underline-offset:3px; }
+.draft-comparison span { color:var(--danger); font-weight:600; }
+.draft-comparison div:last-child span { color:var(--success); }
 .record-list button { margin:5px 7px 0 0; }
 .form-error,.check-error { color:var(--danger); white-space:pre-line; }
 .muted { color:var(--muted); }
