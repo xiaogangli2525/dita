@@ -9,6 +9,7 @@ const { chromium } = require('playwright-core'), iconv = require('iconv-lite');
 test('Author selection formatting, body search and block insertion', async t => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-writing-tools-')), repo = path.join(temp, 'docs'); await fs.mkdir(repo);
   const original = '<?xml version="1.0" encoding="GBK"?>\r\n<!--outer--><topic id="a"><title>编写工具验收</title><body>\r\n<p id="mixed" product="M100">前置 <i id="em">TCP &amp; 中文</i> 后置 TCP</p>\r\n<p id="bold" otherprops="keep"><b id="original-bold" product="M100">BOLD MIDDLE TAIL</b></p>\r\n<p id="search" outputclass="ATTRIBUTE_ONLY">重复 TCP<b id="search-bold">协议</b> 与 TCP协议</p>\r\n<p id="plain">保持这一段</p>\r\n<table id="table"><tgroup cols="2"><colspec colname="c1"/><colspec colname="c2"/><tbody><row><entry id="merged" namest="c1" nameend="c2">合并单元格</entry></row></tbody></tgroup></table>\r\n<p id="notes">注脚前<fn product="M100">TCP协议：仅注脚中的文字</fn>注脚后</p>\r\n<codeblock>AT+OPEN\r\n    KEEP &amp; INDENT</codeblock>\r\n</body></topic>\r\n<?tail keep?>';
+  await fs.writeFile(path.join(repo, 'unicode.dita'), '<topic id="unicode"><title>İ</title>\r\n<body>\n<p>AT+ONE 与 at+one</p>\r\n</body></topic>');
   const other = '<topic id="b"><title>另一个 Topic</title><body><p id="same">TCP协议 TCP协议</p><p>保持另一章节</p></body></topic>';
   const map = '<map><title>两章手册</title><topicref href="a.dita"/><topicref href="b.dita"/></map>';
   await fs.mkdir(path.join(repo, 'assets')); await fs.writeFile(path.join(repo, 'assets/diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20"/></svg>');
@@ -89,10 +90,30 @@ test('Author selection formatting, body search and block insertion', async t => 
     await select('#table td', '合并', true); const before = await content(); await page.selectOption('#authorInsertSelect', 'table'); await page.fill('#tableRows', '1'); await page.fill('#tableCols', '2'); await page.uncheck('#tableHeader'); await page.click('#tableInsertForm button[type=submit]'); assert.equal(await page.evaluate(() => getSelection().toString()), '单元格'); await page.keyboard.insertText('新参数');
     assert.match(await content(), /<entry>新参数<\/entry><entry>单元格<\/entry>/); await assertPreserved(); await page.click('#authorUndoButton'); await page.click('#authorUndoButton'); assert.equal(await content(), before);
   });
+  await t.test('body search distinguishes exactly 2000 hits from a truncated result and skips protected text', async () => {
+    const results = await page.evaluate(() => {
+      const section = document.createElement('section');
+      section.innerHTML = '<p>' + 'x<b>y</b>'.repeat(2000) + 'x<em>not editable</em>y</p>';
+      const find = () => {
+        const { matches, truncated } = window.DitaEditorFind.collectMatches(section, 'xy', false, {
+          blockOf: node => node.parentElement.closest('p'), PROTECTED: 'em'
+        });
+        return [matches.length, truncated, matches.at(-1).range.toString()];
+      };
+      const first = find();
+      section.firstChild.append('xy');
+      return [first, find()];
+    });
+    assert.deepEqual(results, [[2000, false, 'xy'], [2000, true, 'xy']]);
+  });
   await t.test('body search finds cross-inline text and literal entities without switching modes or matching attributes/notes', async () => {
     await select('#plain', '保持', true); await page.click('#authorFindButton'); await page.fill('#editFindInput', 'TCP协议');
     assert.equal(await page.evaluate(() => window.DitaApp.state.mode), 'visual'); assert.equal(await page.locator('#editFindMeta').innerText(), '1/2');
     await page.click('#editFindNextButton'); assert.equal(await page.evaluate(() => getSelection().toString()), 'TCP协议'); assert.equal(await page.locator('#editFindMeta').innerText(), '2/2');
+    await page.locator('#editFindInput').press('Shift+Enter');
+    assert.equal(await page.locator('#editFindMeta').innerText(), '1/2');
+    await page.keyboard.press('Shift+Enter');
+    assert.equal(await page.locator('#editFindMeta').innerText(), '2/2');
     await page.fill('#editFindInput', 'ATTRIBUTE_ONLY'); assert.equal(await page.locator('#editFindMeta').innerText(), '未找到');
     await page.fill('#editFindInput', 'TCP & 中文'); assert.equal(await page.locator('#editFindMeta').innerText(), '1/1');
     await closeFind();
@@ -134,6 +155,19 @@ test('Author selection formatting, body search and block insertion', async t => 
     await page.click('#authorBoldButton'); assert.equal(await content('b.dita'), updated); assert.match(await page.locator('#status').innerText(), /已变化/);
     await open('a.dita'); await page.click('#sourceButton'); await page.keyboard.press('Control+f'); await page.fill('#editFindInput', 'ATTRIBUTE_ONLY'); await page.click('#editFindNextButton');
     assert.equal(await page.evaluate(() => window.DitaApp.state.mode), 'editor'); assert.equal(await page.locator('#editSearchKind').innerText(), 'XML 源码'); assert.match(await page.locator('#editFindMeta').innerText(), /1\/1/); await closeFind(); await page.click('#visualButton');
+  });
+  await t.test('XML search preserves mixed newlines and uses original offsets after Unicode case expansion', async () => {
+    await open('unicode.dita'); const before = await content('unicode.dita');
+    try {
+      await page.click('#sourceButton'); await page.keyboard.press('Control+f');
+      await page.fill('#editFindInput', 'at+one'); await page.keyboard.press('Enter');
+      const selected = () => page.locator('#editor').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+      assert.equal(await selected(), 'AT+ONE');
+      await page.fill('#editReplaceInput', '$&'); await page.click('#editReplaceButton');
+      assert.equal(await content('unicode.dita'), before.replace('AT+ONE', () => '$&'));
+      assert.equal(await selected(), 'at+one');
+      await page.click('#editFindPreviousButton'); assert.equal(await selected(), 'at+one');
+    } finally { await closeFind(); await page.click('#visualButton'); await open('a.dita'); }
   });
   await t.test('390px writing/search controls stay contained and explicit GBK save keeps all text', async () => {
     await page.setViewportSize({ width: 390, height: 844 }); await select('#plain', '保持这一段'); await page.click('#authorItalicButton'); await page.click('#authorFindButton'); await page.fill('#editFindInput', '保持');

@@ -1,5 +1,6 @@
 export {};
 declare global {
+  var DitaEditorFind: typeof import('../public/editor/editor-find');
   var DitaWorkspaceView: typeof import('../public/workspace/workspace-view');
   var DitaKnowledgeChunkPreview: typeof import('../public/knowledge/knowledge-chunk-preview');
   var DitaKnowledgeSources: typeof import('../public/knowledge/knowledge-sources');

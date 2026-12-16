@@ -4,7 +4,7 @@
     const { state, dom, setStatus, setFileContent, setMode } = A;
     const selection = A.authorSelection, get = id => document.getElementById(id);
     let scope = null, matches = [], active = -1, truncated = false, composing = false, generation = 0;
-    const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const sourceFind = root.DitaEditorFind.createSourceFind(A);
     const elementOf = node => node.nodeType === 1 ? node : node.parentElement;
     const report = error => { setStatus(error.message, true); A.toast?.(error.message, 'error'); };
     const guard = action => { try { return action(); } catch (error) { report(error); } };
@@ -158,30 +158,14 @@
         if (matches[active]) root.CSS.highlights.set('dita-find-current', new root.Highlight(matches[active].range));
       }
     }
-    function collectMatches(surface, query) {
-      const groups = [], walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT); let node, group;
-      while ((node = walker.nextNode())) {
-        const block = selection.blockOf(node);
-        if (!block || node.parentElement.closest(selection.PROTECTED)) { group = null; continue; }
-        if (!group || group.block !== block) { group = { block, text: '', nodes: [] }; groups.push(group); }
-        group.nodes.push({ node, start: group.text.length, end: group.text.length + node.length }); group.text += node.data;
-      }
-      const found = [], regex = new RegExp(escapeRegex(query), dom.editFindCase.checked ? 'g' : 'gi'); truncated = false;
-      for (const group of groups) for (const hit of group.text.matchAll(regex)) {
-        if (found.length === 2000) { truncated = true; return found; }
-        const start = hit.index, end = start + hit[0].length, parts = group.nodes.filter(part => part.end > start && part.start < end).map(part => ({ node: part.node, start: Math.max(0, start - part.start), end: Math.min(part.node.length, end - part.start) }));
-        if (!parts.length) continue;
-        const range = document.createRange(); range.setStart(parts[0].node, parts[0].start); range.setEnd(parts.at(-1).node, parts.at(-1).end);
-        found.push({ range, parts, block: group.block, text: hit[0] });
-      }
-      return found;
-    }
     function refreshFind({ reset = true } = {}) {
       if (dom.editSearchPanel.hidden || state.mode === 'editor') return;
       const query = dom.editFindInput.value;
       scope = surfaces().find(choice => choice.path === get('editSearchTopic').value) || null;
       const file = scope && state.filesMap.get(scope.path), stale = file && scope.surface.ditaSourceContent !== file.current;
-      matches = query && scope && !stale ? collectMatches(scope.surface, query) : []; if (!query || !scope || stale) truncated = false;
+      ({ matches, truncated } = query && scope && !stale
+        ? root.DitaEditorFind.collectMatches(scope.surface, query, dom.editFindCase.checked, selection)
+        : { matches: [], truncated: false });
       active = !matches.length ? -1 : reset ? 0 : Math.min(Math.max(0, active), matches.length - 1);
       if (scope) scope.sourceContent = state.filesMap.get(scope.path)?.current;
       paint(); dom.editFindMeta.textContent = stale ? '正文已变化，请重新打开此 Topic 后查找' : !query ? '输入要查找的正文文字（不含注脚）' : !matches.length ? '未找到' : (active + 1) + '/' + matches.length + (truncated ? '（已达 2000 处上限，请缩小查找范围）' : '');
@@ -202,7 +186,7 @@
         const text = selectedText();
         if (state.mode === 'editor') {
           get('editSearchKind').textContent = 'XML 源码'; get('editSearchTopic').hidden = true;
-          dom.editReplaceButton.disabled = false; dom.editReplaceAllButton.disabled = false; return openSourceFind();
+          dom.editReplaceButton.disabled = false; dom.editReplaceAllButton.disabled = false; return sourceFind.open();
         }
         let path; try { path = selection.capture().path; } catch { /* Reading and a fresh Map use the visibly selected scope. */ }
         get('editSearchTopic').hidden = false; chooseScope(path); dom.editSearchPanel.hidden = false;
@@ -210,11 +194,18 @@
         refreshFind(); if (matches.length) showMatch(0); dom.editFindInput.focus(); dom.editFindInput.select();
       });
     }
-    function closeFind() { generation++; dom.editSearchPanel.hidden = true; dom.editFindMeta.textContent = ''; clearHighlights(); matches = []; active = -1; }
-    function nextFind() { return guard(() => { if (state.mode === 'editor') return findNextSource(); if (!matches.length) refreshFind(); else showMatch(active + 1, true); }); }
+    function closeFind() { generation++; composing = false; dom.editSearchPanel.hidden = true; dom.editFindMeta.textContent = ''; clearHighlights(); matches = []; active = -1; }
+    function nextFind(backward = false, keepInput = false) {
+      return guard(() => {
+        if (state.mode === 'editor') sourceFind.move(backward);
+        else if (!matches.length) refreshFind();
+        else showMatch(active + (backward ? -1 : 1), !keepInput);
+        if (keepInput) dom.editFindInput.focus({ preventScroll: true });
+      });
+    }
     function replace(all = false) {
       return guard(() => {
-        if (state.mode === 'editor') return all ? replaceAllSource() : replaceSource();
+        if (state.mode === 'editor') return sourceFind.replace(all);
         if (state.mode !== 'visual') throw new Error('阅读模式不可替换，请先切换到编写模式');
         if (!scope || !matches.length) return;
         const file = state.filesMap.get(scope.path);
@@ -297,103 +288,6 @@ function insertSource(tag) {
 }
 
 
-function openSourceFind() {
-  if (!dom.editSearchPanel) return;
-  if (!state.filesMap.has(state.activePath)) {
-    setStatus('请先打开一个 DITA 文件', true);
-    return;
-  }
-  // Find/replace works on serialized XML, so switching to Source is explicit
-  // and visible instead of silently editing hidden source text.
-  if (state.mode !== 'editor') setMode('editor');
-  dom.editSearchPanel.hidden = false;
-  const selected = dom.editor.value.slice(dom.editor.selectionStart || 0, dom.editor.selectionEnd || 0);
-  if (!dom.editFindInput.value && selected) dom.editFindInput.value = selected;
-  dom.editFindInput.focus();
-  dom.editFindInput.select();
-}
-
-function findNextSource() {
-  const query = dom.editFindInput?.value || '';
-  const text = dom.editor.value || '';
-  if (!query) {
-    if (dom.editFindMeta) dom.editFindMeta.textContent = '请输入查找内容';
-    return -1;
-  }
-  const caseSensitive = Boolean(dom.editFindCase?.checked);
-  const haystack = caseSensitive ? text : text.toLocaleLowerCase();
-  const needle = caseSensitive ? query : query.toLocaleLowerCase();
-  let from = Number.isInteger(dom.editor.selectionEnd) ? dom.editor.selectionEnd : 0;
-  let index = haystack.indexOf(needle, from);
-  let wrapped = false;
-  if (index < 0 && from > 0) {
-    index = haystack.indexOf(needle, 0);
-    wrapped = index >= 0;
-  }
-  if (index < 0) {
-    if (dom.editFindMeta) dom.editFindMeta.textContent = '未找到';
-    setStatus(`未找到“${query}”`);
-    return -1;
-  }
-  dom.editor.focus();
-  dom.editor.setSelectionRange(index, index + query.length);
-  const before = haystack.slice(0, index);
-  const matchNumber = before.split(needle).length;
-  const total = haystack.split(needle).length - 1;
-  if (dom.editFindMeta) dom.editFindMeta.textContent = `${wrapped ? '已从头查找；' : ''}${matchNumber}/${total}`;
-  setStatus(`找到“${query}”`);
-  return index;
-}
-
-function replaceSource() {
-  const file = state.filesMap.get(state.activePath);
-  const query = dom.editFindInput?.value || '';
-  if (!file || !query) return findNextSource();
-  const start = dom.editor.selectionStart || 0;
-  const end = dom.editor.selectionEnd || start;
-  const selected = dom.editor.value.slice(start, end);
-  const matches = dom.editFindCase?.checked ? selected === query : selected.toLocaleLowerCase() === query.toLocaleLowerCase();
-  if (!matches) {
-    findNextSource();
-    return;
-  }
-  const replacement = dom.editReplaceInput?.value || '';
-  const next = dom.editor.value.slice(0, start) + replacement + dom.editor.value.slice(end);
-  setFileContent(file, next, { updateEditor: false });
-  dom.editor.value = file.current;
-  dom.editor.focus();
-  dom.editor.setSelectionRange(start, start + replacement.length);
-  setStatus('已替换当前匹配');
-  findNextSource();
-}
-
-function replaceAllSource() {
-  const file = state.filesMap.get(state.activePath);
-  const query = dom.editFindInput?.value || '';
-  if (!file || !query) {
-    if (dom.editFindMeta) dom.editFindMeta.textContent = '请输入查找内容';
-    return;
-  }
-  const replacement = dom.editReplaceInput?.value || '';
-  const flags = dom.editFindCase?.checked ? 'g' : 'gi';
-  const expression = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
-  let count = 0;
-  const next = file.current.replace(expression, () => {
-    count += 1;
-    return replacement;
-  });
-  if (!count) {
-    if (dom.editFindMeta) dom.editFindMeta.textContent = '未找到';
-    setStatus(`未找到“${query}”`);
-    return;
-  }
-  setFileContent(file, next);
-  dom.editor.focus();
-  if (dom.editFindMeta) dom.editFindMeta.textContent = `已替换 ${count} 处`;
-  setStatus(`已替换 ${count} 处匹配`);
-}
-
-
     const formatButtons = [['authorBoldButton', 'b'], ['authorItalicButton', 'i'], ['authorCodeButton', 'codeph']];
     function syncFormatState() {
       let parts = [];
@@ -410,11 +304,12 @@ function replaceAllSource() {
     get('authorFindButton').addEventListener('click', openFind);
     dom.insertElementButton.addEventListener('click', () => insert());
     dom.findReplaceButton.addEventListener('click', () => dom.editSearchPanel.hidden ? openFind() : closeFind());
-    dom.editFindNextButton.addEventListener('click', nextFind); dom.editReplaceButton.addEventListener('click', () => replace()); dom.editReplaceAllButton.addEventListener('click', () => replace(true)); dom.editFindCloseButton.addEventListener('click', closeFind);
+    get('editFindPreviousButton').addEventListener('click', () => nextFind(true));
+    dom.editFindNextButton.addEventListener('click', () => nextFind()); dom.editReplaceButton.addEventListener('click', () => replace()); dom.editReplaceAllButton.addEventListener('click', () => replace(true)); dom.editFindCloseButton.addEventListener('click', closeFind);
     dom.editFindInput.addEventListener('compositionstart', () => { composing = true; }); dom.editFindInput.addEventListener('compositionend', () => { composing = false; refreshFind(); });
     dom.editFindInput.addEventListener('input', () => { if (!composing) state.mode === 'editor' ? dom.editFindMeta.textContent = '' : refreshFind(); });
     dom.editFindCase.addEventListener('change', () => refreshFind()); get('editSearchTopic').addEventListener('change', () => { refreshFind(); if (matches.length) showMatch(0); });
-    dom.editFindInput.addEventListener('keydown', event => { if (event.isComposing || event.keyCode === 229) return; if (event.key === 'Enter') { event.preventDefault(); nextFind(); } else if (event.key === 'Escape') { event.preventDefault(); closeFind(); } });
+    dom.editFindInput.addEventListener('keydown', event => { if (composing || event.isComposing || event.keyCode === 229) return; if (event.key === 'Enter') { event.preventDefault(); nextFind(event.shiftKey, true); } else if (event.key === 'Escape') { event.preventDefault(); closeFind(); } });
     A.dom.visualEditor.addEventListener('keydown', event => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || event.keyCode === 229 || state.mode !== 'visual') return;
       const tag = ({ b: 'b', i: 'i' })[event.key.toLowerCase()]; if (tag) { event.preventDefault(); format(tag); }
