@@ -181,10 +181,42 @@ test('workspace shell preserves editing state across panels and delivery steps',
       const title = await label.textContent();
       assert.equal(await label.locator('..').getAttribute('title'), title + '\ntopics/long-title-compatibility.dita');
       assert.equal(await page.locator('#tree').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      await page.check('#mapWrap');
+      assert.ok((await label.boundingBox()).height > 50);
+      assert.equal(await page.locator('#tree').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      await page.uncheck('#mapWrap');
+      const disclosure = page.locator('#tree .map-disclosure').first();
+      const state = () => page.evaluate(() => {
+        const { activePath, selectedMapSourcePath } = window.DitaApp.state;
+        return { activePath, selectedMapSourcePath };
+      });
+      const before = await state();
+      await disclosure.click();
+      assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+      assert.equal(await label.isVisible(), false);
+      assert.deepEqual(await state(), before);
       await page.fill('#search', 'no_such_manual_ui_audit'); assert.match(await page.locator('#tree [role=status]').innerText(), /没有匹配/);
       await page.fill('#search', '兼容性'); assert.equal(await label.isVisible(), true);
+      assert.equal(await label.locator('mark').textContent(), '兼容性');
+      assert.ok((await label.boundingBox()).height > 50);
+      await page.fill('#search', '');
+      assert.equal(await label.isVisible(), false, 'filtering must preserve the original fold');
+      await disclosure.press('ArrowRight');
+      assert.equal(await label.isVisible(), true);
+      await disclosure.press('ArrowRight');
+      const activePath = () => page.evaluate(() => document.activeElement.dataset.sourcePath);
+      assert.equal(await activePath(), 'test.4');
+      await page.keyboard.press('ArrowUp');
+      assert.equal(await activePath(), 'test.5');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await label.isVisible(), false);
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await activePath(), 'test.5');
+      assert.deepEqual(await state(), before);
       assert.equal(await page.locator('#mapSelect').getAttribute('title'), await page.locator('#mapSelect option:checked').innerText());
     } finally {
+      await page.uncheck('#mapWrap');
       await page.evaluate(children => { const a = window.DitaApp; a.session.upsertMap({ ...a.state.maps.find(map => map.path === a.state.selectedMap), children }); a.maps.updateTree(''); }, original);
       await page.fill('#search', '');
     }

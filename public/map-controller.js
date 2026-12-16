@@ -13,6 +13,9 @@
     const { state, session, dom, setStatus, setFileContent, openFile } = A;
     const fetch = A.api.request, responseError = A.api.error;
     let operationGeneration = 0, busy = false;
+    // A new map snapshot owns new entries. Reordering an old path cannot fold a different chapter.
+    /** @type {WeakSet<Entry>} */
+    const collapsed = new WeakSet();
     A.events.on('workspace:willChange', () => { operationGeneration++; busy = false; });
 function renderMapPicker() {
   dom.mapPicker.replaceChildren();
@@ -52,11 +55,73 @@ function renderMapPicker() {
   dom.mapPicker.append(label);
 }
 
+// Search temporarily reveals matching branches without changing the user's folds.
+/** @param {Entry} entry @param {HTMLButtonElement} button @param {HTMLElement[]} children
+ * @param {boolean} filtering @param {number} id */
+function branch(entry, button, children, filtering, id) {
+  const group = document.createElement('div'), row = document.createElement('div');
+  const toggle = document.createElement('button'), body = document.createElement('div');
+  group.className = 'map-branch';
+  row.className = 'map-branch-row';
+  toggle.type = 'button';
+  toggle.className = 'map-disclosure';
+  body.id = 'map-children-' + id;
+  body.className = 'children';
+  body.append(...children);
+  toggle.setAttribute('aria-controls', body.id);
+  const label = button.textContent;
+  /** @param {boolean} folded */
+  function display(folded) {
+    body.hidden = folded;
+    toggle.setAttribute('aria-expanded', String(!folded));
+    toggle.title = (folded ? '展开 ' : '折叠 ') + label;
+    toggle.setAttribute('aria-label', toggle.title);
+  }
+  display(!filtering && collapsed.has(entry));
+  toggle.addEventListener('click', () => {
+    display(!body.hidden);
+    if (filtering) return;
+    if (body.hidden) collapsed.add(entry);
+    else collapsed.delete(entry);
+  });
+  row.append(toggle, button);
+  group.append(row, body);
+  return group;
+}
+
+dom.tree.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || !(event.target instanceof HTMLButtonElement)) return;
+  const current = event.target;
+  const row = current.closest('.map-branch-row');
+  const toggle = row?.querySelector('button.map-disclosure');
+  /** @param {Element|null|undefined} group */
+  function focusNode(group) {
+    const button = group?.querySelector('button.map-node');
+    if (button instanceof HTMLButtonElement) button.focus();
+  }
+  if (event.key === 'ArrowRight') {
+    if (!(toggle instanceof HTMLButtonElement)) return;
+    if (toggle.getAttribute('aria-expanded') === 'false') toggle.click();
+    else focusNode(row?.nextElementSibling);
+  } else if (event.key === 'ArrowLeft') {
+    if (toggle instanceof HTMLButtonElement && toggle.getAttribute('aria-expanded') === 'true') toggle.click();
+    else focusNode(current.closest('.children')?.previousElementSibling);
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const visible = Array.from(dom.tree.querySelectorAll('button.map-node')).filter(item => !item.closest('[hidden]'));
+    const index = visible.indexOf(row?.querySelector('button.map-node') || current);
+    const next = visible[index + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next instanceof HTMLButtonElement) next.focus();
+  } else return;
+  event.preventDefault();
+});
+
 /** @param {readonly Entry[]} nodes */
 function renderTree(nodes, filter = '') {
   /** @type {HTMLElement[]} */
   const result = [];
   const term = filter.trim().toLowerCase();
+  const highlight = term && new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  let branchId = 0;
   /** @type {Map<string,string>} */
   const titles = new Map();
   /** @param {readonly Entry[]} nodes */
@@ -82,7 +147,15 @@ function renderTree(nodes, filter = '') {
       nodeButton.type = 'button';
       nodeButton.className = 'map-node';
       nodeButton.dataset.sourcePath = node.sourcePath || '';
-      const text = document.createElement('span'); text.className = 'map-node-label'; text.textContent = title; nodeButton.append(text);
+      const text = document.createElement('span');
+      text.className = 'map-node-label';
+      const match = highlight && highlight.exec(title);
+      if (match) {
+        const mark = document.createElement('mark');
+        mark.textContent = match[0];
+        text.append(title.slice(0, match.index), mark, title.slice(match.index + match[0].length));
+      } else text.textContent = title;
+      nodeButton.append(text);
       nodeButton.title = node.path && node.path !== title ? title + '\n' + node.path : title;
       nodeButton.dataset.path = node.path || '';
       nodeButton.dataset.kind = node.type || '';
@@ -90,16 +163,9 @@ function renderTree(nodes, filter = '') {
       nodeButton.addEventListener('click', () => {
         session.selectMapSource(node.sourcePath || '');
         if (node.type === 'file') Promise.resolve(openFile(node.path)).catch(error=>setStatus(error.message,true));
-        else updateTree();
+        else syncSelection();
       });
-      output.push(nodeButton);
-      if (children.length) {
-        const childContainer = document.createElement('div');
-        childContainer.className = 'children';
-        childContainer.append(...children);
-        output.push(childContainer);
-      }
-
+      output.push(children.length ? branch(node, nodeButton, children, Boolean(term), ++branchId) : nodeButton);
     }
     return output;
   }
@@ -116,11 +182,17 @@ function updateTree(filter = dom.search.value) {
     empty.textContent = filter.trim() ? '没有匹配的文档，试试标题或文件路径。' : state.selectedMap ? '当前手册暂无章节，可在目录结构工具中添加引用。' : '暂无文档，可新建文档或加载文档库。';
     dom.tree.append(empty);
   }
-  for (const button of dom.tree.querySelectorAll('button')) {
+  syncSelection();
+}
+
+function syncSelection() {
+  for (const button of dom.tree.querySelectorAll('button.map-node')) {
+    if (!(button instanceof HTMLButtonElement)) continue;
     const selected = state.selectedMapSourcePath ? button.dataset.sourcePath === state.selectedMapSourcePath : Boolean(state.activePath && button.dataset.path === state.activePath);
     button.classList.toggle('selected', selected);
     if (state.activePath && button.dataset.path === state.activePath) button.setAttribute('aria-current', 'page');
-    if (selected) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    else button.removeAttribute('aria-current');
+    if (selected && !button.closest('.children[hidden]')) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   updateMapToolbar();
 }

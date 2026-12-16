@@ -52,6 +52,8 @@
         <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg>
         <input id="search" type="search" placeholder="过滤文件和节点" autocomplete="off" aria-label="过滤文件和节点" />
       </div>
+      <div class="map-tree-options">
+      <label class="map-wrap"><input type="checkbox" id="mapWrap" aria-controls="tree">标题换行</label>
       <details class="map-structure-tools"><summary>目录结构工具</summary>
       <div id="mapToolbar" class="map-toolbar">
         <button id="moveMapUpButton" type="button" title="上移选中的 Map 节点">上移</button>
@@ -63,7 +65,8 @@
         <button id="addTopicheadButton" type="button" title="添加 topichead 分组">加分组</button>
       </div>
       </details>
-      <div id="tree" class="tree"></div>
+      </div>
+      <div id="tree" class="tree" role="group" aria-label="文档目录"></div>
       </div>
       <div id="outlineView" class="view-panel" hidden>
         <div class="panel-title">文档大纲</div>

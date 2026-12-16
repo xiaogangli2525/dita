@@ -51,7 +51,7 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; back
 .tree button { display:flex; align-items:flex-start; gap:9px; width:100%; min-width:0; padding:10px; text-align:left; line-height:1.55; color:var(--text); }
 .map-node-label { flex:1; min-width:0; overflow-wrap:anywhere; }
 .tree button::before { content:'▤'; color:var(--muted); flex:none; }
-.tree button[data-kind="container"]::before { content:'▾'; }
+
 .tree button.selected { background:var(--accent-soft); color:var(--accent); font-weight:600; box-shadow:inset 3px 0 var(--accent); }
 .tree .children { margin-left:10px; padding-left:6px; border-left:1px solid var(--border); }
 .sidebar-empty { padding:10px; margin:0; color:var(--muted); font-size:12px; line-height:1.8; }
@@ -282,11 +282,29 @@ kbd { border:1px solid var(--border); border-radius:4px; padding:2px 4px; font-s
   border:1px solid currentColor; border-radius:2px;
   background:linear-gradient(currentColor,currentColor) center 4px / 5px 1px no-repeat;
 }
-.tree button.map-node-parent::before,.tree button[data-kind="container"]::before {
+.tree button.map-disclosure::before {
   content:""; width:7px; height:7px; margin:4px 3px 0 1px;
   border:solid currentColor; border-width:0 1px 1px 0; border-radius:0;
   background:none; transform:rotate(45deg);
 }
+.map-tree-options { position:relative; flex:none; }
+.map-tree-options .map-wrap {
+  position:absolute; top:3px; right:17px; display:flex; align-items:center; gap:5px;
+  color:var(--muted); font-size:12px; cursor:pointer; padding:4px 0;
+}
+.map-wrap input { margin:0; width:13px; height:13px; accent-color:var(--accent); }
+.map-branch-row { display:flex; align-items:flex-start; }
+.tree button.map-disclosure { width:26px; flex:none; height:32px; align-items:center; justify-content:center; padding:0; }
+.tree button.map-disclosure::before { margin:-3px 0 0; color:currentColor; }
+.tree button.map-disclosure[aria-expanded="false"]::before { transform:rotate(-45deg); margin:0 2px 0 0; }
+.tree .map-branch-row .map-node { padding-inline-start:3px; }
+.tree .map-branch-row .map-node::before { content:none; }
+.tree .map-branch:has(.selected) > .map-branch-row { color:var(--accent); }
+.tree .map-branch:has(.selected) > .map-branch-row .map-disclosure { color:inherit; }
+.tree button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+.tree .children .children .children .children { margin-left:3px; padding-left:3px; }
+.tree .map-node-label mark { color:inherit; background:color-mix(in srgb,var(--accent) 20%,transparent); border-radius:3px; }
+#mapView:has(#mapWrap:checked) .map-node-label,.tree .map-node-label:has(mark) { white-space:normal; }
 .tree .map-node-label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 :root[data-theme="forest"] :is(#mapSelect,#repositorySelect,#branchSelect,#authoringToolbar select) {
   background:var(--surface); border-color:var(--border);
