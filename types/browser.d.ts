@@ -1,5 +1,7 @@
 export {};
 declare global {
+  var DitaMarkdownStructures: typeof import('../public/delivery/markdown-structures');
+  var DitaDeliveryImages: typeof import('../public/delivery/delivery-images');
   var DitaEditorFind: typeof import('../public/editor/editor-find');
   var DitaWorkspaceView: typeof import('../public/workspace/workspace-view');
   var DitaKnowledgeChunkPreview: typeof import('../public/knowledge/knowledge-chunk-preview');
