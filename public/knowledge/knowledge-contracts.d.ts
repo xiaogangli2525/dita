@@ -8,6 +8,12 @@ export interface KnowledgeEntry { readonly revisionHistory?: boolean; readonly s
 export interface SearchRecord { readonly sharedKey?: string; readonly structure?: import('./knowledge-structure').KnowledgeStructure; readonly sourcePath?:string; readonly title: string; readonly text: string; readonly manualId: string; readonly manualTitle?: string;
   readonly anchor?: string; readonly kind?: string; readonly mode?: string; readonly module?: string;
   readonly aliases?: readonly string[]; readonly symbols?: readonly string[]; readonly definedSymbols?: readonly string[] }
+export interface ReaderSearchControls {
+  kbSearch: HTMLInputElement; kbSubmit: HTMLButtonElement; kbSuggestions: HTMLElement;
+  kbScope: HTMLSelectElement; kbModule: HTMLSelectElement; kbMode: HTMLSelectElement;
+  kbLocalSemantic: HTMLInputElement | null; kbResults: HTMLElement; kbSearchTitle: HTMLElement;
+  kbSearchMeta: HTMLElement; kbResultList: HTMLElement; kbBack: HTMLButtonElement; kbSymbols: HTMLElement;
+}
 export interface SearchIndex { readonly schema: 2; readonly compiled: object }
 export interface EntryOverride { readonly fingerprint: string; readonly kind: string; readonly aliases: readonly string[]; readonly definedSymbols: readonly string[] }
 export interface KnowledgeRecipe {

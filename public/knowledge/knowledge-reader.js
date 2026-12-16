@@ -1,20 +1,48 @@
+// @ts-check
 'use strict';
 (function (root) {
   const search = typeof module !== 'undefined' ? require('./knowledge-search') : root.DitaKnowledgeSearch;
   const highlights = typeof module !== 'undefined' ? require('./knowledge-highlights') : root.DitaKnowledgeHighlights;
   const readerSearch = typeof module !== 'undefined' ? require('./knowledge-reader-search') : root.DitaKnowledgeReaderSearch;
-  const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  /** @typedef {import('./knowledge-contracts').KnowledgeBook} Book
+   * @typedef {import('./knowledge-contracts').KnowledgeBookManual} Manual
+   * @typedef {Pick<Manual,'id'|'title'|'toc'|'entries'> & Partial<Manual>} ReadManual
+   * @typedef {Omit<Book,'manuals'|'index'> & {manuals:readonly ReadManual[],index?:Book['index']}} ReaderBook
+   * @typedef {Pick<Manual,'id'|'title'|'toc'|'body'> & {owners:string[]}} Shared
+   * @typedef {ReturnType<typeof search.createSearchEngine>} Engine
+   * @param {string} value */
+  const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] || char);
+  /** @param {ReaderBook} book @param {Engine} engine @param {typeof highlights.createHighlights} createHighlights
+   * @param {typeof readerSearch.bindSearch} bindSearch */
   function mount(book, engine, createHighlights, bindSearch) {
     const { prepare, clearHit, revealHit } = createHighlights(engine.highlightTerms);
-    const get = id => document.getElementById(id), make = (tag, text, className) => {
-      const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
-    };
+    /** @typedef {import('./knowledge-contracts').ReaderSearchControls & {kbSymbolQuery:HTMLInputElement} &
+     * Record<'kbSymbolList'|'kbSymbolCount'|'kbCatalogToggle'|'kbMenu'|'kbShell'|'kbCloseMenu'|'kbReading'|'kbHome'|
+     * 'kbBreadcrumb'|'kbSidebar'|'kbHomeButton'|'kbReferenceMissing'|'kbManualTitle'|'kbManualMeta'|'kbCommonLinks'|
+     * 'kbArticle'|'kbNavigation'|'kbArticleToc'|'kbCommon'|'kbCommonList'|'kbVersions'|'kbScopeSummary'|'kbVersionList'|
+     * 'kbManualCards'|'kbScrim', HTMLElement>} Controls */
+    /** @template {keyof Controls} K @param {K} id @returns {Controls[K]} */
+    function get(id) {
+      const element = document.getElementById(id);
+      if (!element && id !== 'kbLocalSemantic') throw Error('缺少阅读器控件 ' + id);
+      return /** @type {Controls[K]} */ (element);
+    }
+    /** @template {keyof HTMLElementTagNameMap} K @param {K} tag @param {string} [text] @param {string} [className] */
+    function make(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
     const manuals = new Map(book.manuals.map(manual => [manual.id, manual]));
-    const commonLinks = new Map(), sharedViews = new Map();
+    /** @type {Map<string,Map<string,{view:Shared,anchor:string}>>} */
+    const commonLinks = new Map();
+    /** @type {Map<string,Shared>} */
+    const sharedViews = new Map();
     for (const chapter of book.commonChapters || []) {
       const owner = chapter.sources[0], canonical = owner.ids;
       const view = { id: 'common/' + canonical[0], title: chapter.title, body: chapter.body, toc: [{ title: chapter.title, anchor: canonical[0] }],
-        owners: chapter.sources.map(source => manuals.get(source.manualId).title) };
+        owners: chapter.sources.map(source => manuals.get(source.manualId)?.title || source.manualId) };
       sharedViews.set(view.id, view);
       for (const source of chapter.sources) {
         const links = commonLinks.get(source.manualId) || new Map();
@@ -26,19 +54,30 @@
       }
     }
     const records = book.manuals.flatMap(manual => manual.entries.map(entry => ({ ...entry, manualId: manual.id, manualTitle: manual.title, mode: manual.mode, module: manual.module })));
-    let current = '', catalogTimer, renderedManual = '', viewVersion = 0;
-    const bodies = new Map(), metadata = new Map();
+    // Legacy readers may have complete chapter data but no precompiled keyword index.
+    const index = book.index?.schema === 2 ? book.index : engine.build(records);
+    let current = '', renderedManual = '', viewVersion = 0;
+    /** @type {ReturnType<typeof setTimeout>|undefined} */
+    let catalogTimer;
+    /** @typedef {typeof records[number]} Row */
+    /** @type {Map<string,Promise<string>>} */
+    const bodies = new Map();
+    /** @type {Map<Row,ReturnType<Engine['metadata']>>} */
+    const metadata = new Map();
+    /** @param {Row} record */
     function inScope(record) { return (!get('kbScope').value || record.manualId === get('kbScope').value) && (!get('kbMode').value || record.mode === get('kbMode').value) && (!get('kbModule').value || record.module === get('kbModule').value); }
     function catalog() {
-      const list = get('kbSymbolList'), symbolMap = new Map(), fragment = document.createDocumentFragment();
+      /** @type {Map<string,{record:Row,defined:boolean,symbol:string}>} */
+      const symbolMap = new Map();
+      const list = get('kbSymbolList'), fragment = document.createDocumentFragment();
       const needle = get('kbSymbolQuery').value.trim().toLowerCase();
       for (const record of records.filter(inScope)) {
-        if (!metadata.has(record)) metadata.set(record, engine.metadata(record));
-        const info = metadata.get(record);
+        const info = metadata.get(record) || engine.metadata(record);
+        metadata.set(record, info);
         for (const symbol of info.symbols) {
           if (needle && !symbol.toLowerCase().includes(needle)) continue;
           const defined = info.definedSymbols.includes(symbol), key = symbol.toLowerCase();
-          if (!symbolMap.has(key) || defined && !symbolMap.get(key).defined) symbolMap.set(key, { symbol, record, defined });
+          if (!symbolMap.has(key) || defined && !symbolMap.get(key)?.defined) symbolMap.set(key, { symbol, record, defined });
         }
       }
       const values = [...symbolMap.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
@@ -50,6 +89,7 @@
       if (!values.length) fragment.append(make('p', '当前范围没有匹配符号。', 'empty'));
       list.replaceChildren(fragment);
     }
+    /** @param {boolean} open */
     function setMenu(open) {
       document.body.classList.toggle('nav-open', open);
       get('kbMenu').setAttribute('aria-expanded', String(open));
@@ -59,7 +99,7 @@
     }
     function route(id = '', anchor = '', find = '') {
       const params = new URLSearchParams(); if (id) params.set('manual', id); if (anchor) params.set('anchor', anchor); if (find) params.set('find', find);
-      const next = '#' + params.toString(); if (location.hash === next) renderRoute(); else location.hash = next;
+      const next = '#' + params.toString(); if (location.hash === next || (next === '#' && !location.hash)) renderRoute(); else location.hash = next;
       if (document.body.classList.contains('nav-open')) setMenu(false);
     }
     function home() {
@@ -69,7 +109,9 @@
       get('kbHomeButton').setAttribute('aria-current', 'page');
       window.scrollTo(0, 0);
     }
+    /** @param {string} text @param {HTMLButtonElement} button */
     async function copy(text, button) {
+      /** @type {ReturnType<typeof setTimeout>|undefined} */
       let timer;
       try {
         if (navigator.clipboard?.writeText) await Promise.race([navigator.clipboard.writeText(text), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('clipboard timeout')), 1200); })]);
@@ -81,7 +123,8 @@
       } finally { clearTimeout(timer); }
       button.textContent = '已复制'; setTimeout(() => { button.textContent = '复制代码'; }, 1600);
     }
-    function focusAnchor(article, anchor, query) {
+    /** @param {HTMLElement} article @param {string} anchor @param {string} query @param {Manual['toc']} headings */
+    function focusAnchor(article, anchor, query, headings) {
       clearHit(article);
       article.querySelector('.anchor-focus')?.classList.remove('anchor-focus');
       const target = anchor && document.getElementById(anchor);
@@ -89,27 +132,28 @@
       let chapter = '';
       if (target && article.contains(target)) {
         target.classList.add('anchor-focus');
-        const hit = query && revealHit(article, target, (manuals.get(current) || sharedViews.get(current)).toc, query);
+        const hit = query && revealHit(article, target, headings, query);
         if (query) {
           const context = hit ? hit.closest('tr') || hit.closest('p,li,pre,h1,h2,h3,h4,h5,h6') : target;
           context?.classList.add('kb-hit-context');
         }
         (hit || target).scrollIntoView({ block: hit && !target.contains(hit) ? 'center' : 'start' });
-        for (const entry of (manuals.get(current) || sharedViews.get(current)).toc) {
+        for (const entry of headings) {
           const heading = document.getElementById(entry.anchor);
           if (heading && (heading === target || (heading.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING))) chapter = entry.anchor;
         }
       } else window.scrollTo(0, 0);
       for (const button of document.querySelectorAll('#kbNavigation [data-kb-anchor], #kbArticleToc [data-kb-anchor]')) {
-        if (chapter && button.dataset.kbAnchor === chapter && button.dataset.kbOwner === current) button.setAttribute('aria-current', 'location');
+        if (button instanceof HTMLElement && chapter && button.dataset.kbAnchor === chapter && button.dataset.kbOwner === current) button.setAttribute('aria-current', 'location');
         else button.removeAttribute('aria-current');
       }
     }
+    /** @param {ReadManual|Shared} manual @param {string} anchor @param {string} query @param {number} version */
     async function read(manual, anchor, query, version) {
       current = manual.id; get('kbHome').hidden = true; get('kbResults').hidden = true; get('kbReading').hidden = false;
       get('kbBack').hidden = !get('kbSearch').value.trim(); get('kbBreadcrumb').textContent = '文档中心 / ' + manual.title;
       get('kbManualTitle').textContent = manual.title;
-      get('kbManualMeta').textContent = manual.owners ? (manual.title === '修订记录' ? '所属手册：' : '适用于：') + manual.owners.join('、') : [book.model, manual.version ? '文档 ' + manual.version : '', manual.source.repository, manual.source.commit ? 'Git ' + manual.source.commit.slice(0, 8) + (manual.source.dirty ? ' · 含未提交内容' : '') : '未取得 Git 提交'].filter(Boolean).join('  ·  ');
+      get('kbManualMeta').textContent = 'owners' in manual ? (manual.title === '修订记录' ? '所属手册：' : '适用于：') + manual.owners.join('、') : [book.model, manual.version ? '文档 ' + manual.version : '', manual.source?.repository, manual.source?.commit ? 'Git ' + manual.source.commit.slice(0, 8) + (manual.source.dirty ? ' · 含未提交内容' : '') : '未取得 Git 提交'].filter(Boolean).join('  ·  ');
       const references = get('kbCommonLinks'); references.replaceChildren();
       for (const chapter of book.commonChapters || []) {
         const source = chapter.sources.find(item => item.manualId === manual.id);
@@ -121,23 +165,24 @@
       const article = get('kbArticle');
       get('kbHomeButton').removeAttribute('aria-current');
       for (const button of get('kbNavigation').querySelectorAll('[data-kb-manual]')) {
-        if (button.dataset.kbManual === manual.id) {
+        if (button instanceof HTMLElement && button.dataset.kbManual === manual.id) {
           if (anchor) button.removeAttribute('aria-current'); else button.setAttribute('aria-current', 'page');
-          button.closest('details').open = true;
+          const group = button.closest('details'); if (group) group.open = true;
         } else button.removeAttribute('aria-current');
       }
-      if (renderedManual === manual.id) { focusAnchor(article, anchor, query); return; }
+      if (renderedManual === manual.id) { focusAnchor(article, anchor, query, manual.toc); return; }
       let body = manual.body;
       if (body === undefined) {
         article.replaceChildren(make('p', '正在加载手册…')); get('kbArticleToc').replaceChildren(); renderedManual = '';
         try {
-          if (!bodies.has(manual.id)) bodies.set(manual.id, fetch('/content/' + encodeURIComponent(manual.id) + '.html').then(response => {
+          const pending = bodies.get(manual.id) || fetch('/content/' + encodeURIComponent(manual.id) + '.html').then(response => {
             if (!response.ok) throw Error('手册加载失败，请重试');
             return response.text();
-          }).catch(error => { bodies.delete(manual.id); throw error; }));
-          body = await bodies.get(manual.id);
+          }).catch(error => { bodies.delete(manual.id); throw error; });
+          bodies.set(manual.id, pending);
+          body = await pending;
         } catch (error) {
-          if (version === viewVersion) { const retry = make('button', '重新加载'); retry.type = 'button'; retry.addEventListener('click', renderRoute); article.replaceChildren(make('p', error.message), retry); }
+          if (version === viewVersion) { const retry = make('button', '重新加载'); retry.type = 'button'; retry.addEventListener('click', renderRoute); article.replaceChildren(make('p', error instanceof Error ? error.message : String(error)), retry); }
           return;
         }
         if (version !== viewVersion) return;
@@ -161,14 +206,14 @@
           if (opening) {
             const root = new DOMParser().parseFromString(opening + '</svg>', 'image/svg+xml').documentElement;
             const absoluteLength = /^\d+(?:\.\d+)?(?:px|pt|pc|in|cm|mm)?$/i;
-            if (absoluteLength.test(root.getAttribute('width') || '') && absoluteLength.test(root.getAttribute('height') || '')) {
+            if (root instanceof SVGSVGElement && absoluteLength.test(root.getAttribute('width') || '') && absoluteLength.test(root.getAttribute('height') || '')) {
               width = root.width?.baseVal.value; height = root.height?.baseVal.value;
             }
           }
         }
-        if (width > 0 && height > 0 && width < 100000 && height < 100000) { img.width = Math.round(width); img.height = Math.round(height); }
+        if (width && height && width > 0 && height > 0 && width < 100000 && height < 100000) { img.width = Math.round(width); img.height = Math.round(height); }
       }
-      for (const link of content.querySelectorAll('a[href]')) if (!link.getAttribute('href').startsWith('#')) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
+      for (const link of content.querySelectorAll('a[href]')) if (link instanceof HTMLAnchorElement && !link.getAttribute('href')?.startsWith('#')) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
       for (const pre of content.querySelectorAll('pre')) {
         const wrapper = make('div', undefined, 'code-frame'), button = make('button', '复制代码', 'code-copy'); button.type = 'button';
         const text = pre.textContent; button.addEventListener('click', () => { void copy(text, button); }); pre.before(wrapper); wrapper.append(button, pre);
@@ -178,11 +223,11 @@
       const toc = document.createDocumentFragment(); toc.append(make('span', '本页目录', 'eyebrow'));
       for (const entry of manual.toc) toc.append(chapterButton(manual, entry));
       get('kbArticleToc').replaceChildren(toc); renderedManual = manual.id;
-      focusAnchor(article, anchor, query);
+      focusAnchor(article, anchor, query, manual.toc);
     }
     function renderRoute() {
       searchUI.reset(); viewVersion++;
-      const params = new URLSearchParams(location.hash.slice(1)), id = params.get('manual'), anchor = params.get('anchor');
+      const params = new URLSearchParams(location.hash.slice(1)), id = params.get('manual') || '', anchor = params.get('anchor') || '';
       const common = commonLinks.get(id)?.get(anchor);
       const manual = common?.view || manuals.get(id) || sharedViews.get(id);
       get('kbReferenceMissing').hidden = !id || Boolean(manual);
@@ -195,6 +240,7 @@
       get('kbSidebar').querySelectorAll('[aria-current]').forEach(node => node.removeAttribute('aria-current'));
       get('kbBreadcrumb').textContent = '文档中心 / 搜索';
     }
+    /** @param {{id:string}} manual @param {Manual['toc'][number]} entry */
     function chapterButton(manual, entry) {
       const button = make('button', entry.title); button.type = 'button';
       button.dataset.kbAnchor = entry.anchor; button.dataset.kbOwner = manual.id;
@@ -206,7 +252,8 @@
       const nav = make('details', undefined, 'nav-group'); nav.append(make('summary', '公共说明'));
       for (const chapter of book.commonChapters) {
         if (chapter.title === '修订记录') continue;
-        const source = chapter.sources[0], view = commonLinks.get(source.manualId).get(source.ids[0]).view;
+        const source = chapter.sources[0], view = commonLinks.get(source.manualId)?.get(source.ids[0])?.view;
+        if (!view) continue;
         const button = chapterButton(view, view.toc[0]); links.append(button);
         if (chapter.sources.length < book.manuals.length) links.append(make('small', '（' + view.owners.join('、') + '）'));
         nav.append(chapterButton(view, view.toc[0]));
@@ -253,13 +300,18 @@
       card.append(icon, body, arrow);
       card.addEventListener('click', () => route(manual.id)); get('kbManualCards').append(card);
     }
-    const searchUI = bindSearch({ get, book, records, engine, prepare, showResults, renderRoute, catalog, route });
-    for (const value of [...new Set(records.map(record => record.module).filter(Boolean))].sort()) { const option = make('option', value); option.value = value; get('kbModule').append(option); }
+    const searchUI = bindSearch({ get, book: { model: book.model, index }, records, engine, prepare, showResults, renderRoute, catalog, route });
+    const modules = records.map(record => record.module || '').filter(Boolean);
+    for (const value of [...new Set(modules)].sort()) {
+      const option = make('option', value);
+      option.value = value;
+      get('kbModule').append(option);
+    }
     get('kbCatalogToggle').addEventListener('click', () => { get('kbSymbols').hidden = !get('kbSymbols').hidden; get('kbCatalogToggle').setAttribute('aria-expanded', String(!get('kbSymbols').hidden)); if (!get('kbSymbols').hidden) { catalog(); get('kbSymbolQuery').focus(); } });
     const scheduleCatalog = () => { clearTimeout(catalogTimer); catalogTimer = setTimeout(catalog, 100); };
     get('kbSymbolQuery').addEventListener('compositionstart', () => clearTimeout(catalogTimer));
     get('kbSymbolQuery').addEventListener('compositionend', scheduleCatalog);
-    get('kbSymbolQuery').addEventListener('input', event => { if (!event.isComposing) scheduleCatalog(); });
+    get('kbSymbolQuery').addEventListener('input', event => { if (!(event instanceof InputEvent && event.isComposing)) scheduleCatalog(); });
     get('kbHomeButton').addEventListener('click', () => { get('kbSearch').value = ''; searchUI.reset(); route(); });
     get('kbMenu').addEventListener('click', () => setMenu(true));
     get('kbCloseMenu').addEventListener('click', () => setMenu(false));
@@ -274,11 +326,12 @@
         event.preventDefault(); if (menuOpen) setMenu(false); get('kbSearch').focus();
       }
     });
-    get('kbArticle').addEventListener('click', event => { const link = event.target.closest('a[href^="#"]'); if (link && current) { event.preventDefault(); route(current, link.getAttribute('href').slice(1)); } });
+    get('kbArticle').addEventListener('click', event => { const link = event.target instanceof Element && event.target.closest('a[href^="#"]'); if (link && current) { event.preventDefault(); route(current, link.getAttribute('href')?.slice(1)); } });
     window.addEventListener('hashchange', renderRoute); renderRoute();
-    const warm = () => engine.prepare(records, book.index);
+    const warm = () => engine.prepare(records, index);
     if (window.requestIdleCallback) window.requestIdleCallback(warm); else setTimeout(warm, 200);
   }
+  /** @param {ReaderBook} book @param {{localSemantic?:boolean}} [options] */
   function renderPage(book, { localSemantic = false } = {}) {
     const semanticOption = localSemantic ? '<label><input id="kbLocalSemantic" type="checkbox" checked> 本机语义检索</label>' : '';
     const css = `
@@ -489,7 +542,7 @@ mark { color: #27392e; background: #fde8a8; border-radius: 2px }
 <main class="main"><div class="context-bar"><div id="kbBreadcrumb" class="breadcrumb">文档中心</div><div class="filterbar">${semanticOption}<label>开发方式<select id="kbMode" class="scope"><option value="">全部方式</option><option value="AT">AT 命令</option><option value="OC">OpenCPU</option><option value="other">通用</option></select></label><label>功能模块<select id="kbModule" class="scope"><option value="">全部模块</option></select></label></div></div>
 <section id="kbSymbols" class="symbol-panel" hidden><h2>命令与接口索引</h2><p>优先定位到定义，其余符号可查看原文出现位置。</p><input id="kbSymbolQuery" type="search" aria-label="筛选接口或命令" placeholder="输入前缀，如 AT+MHTTP、cm_fs_" maxlength="200"><p id="kbSymbolCount" role="status"></p><div id="kbSymbolList" class="symbol-list"></div></section>
 <p id="kbReferenceMissing" role="status" hidden>当前知识库版本找不到此引用，请通过目录或搜索重新定位。</p><section id="kbHome"><div class="hero"><div class="hero-copy"><div class="hero-model">${escape(book.model)} / 开发文档</div><h1>${escape(book.title)}</h1><div class="version-row"><span>SDK ${escape(book.sdkVersion)}</span><span>${book.manuals.length} 本手册</span><span>${count} 个章节</span></div></div><div class="plates" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="section-heading"><h2>功能手册</h2></div><div id="kbManualCards" class="manual-grid"></div><section class="common-panel" id="kbCommon" hidden><h2>公共说明</h2><div id="kbScopeSummary"></div><div id="kbCommonList"></div><details id="kbVersionList"><summary>各手册版本与修订记录</summary><table><thead><tr><th>手册</th><th>版本</th><th>修订记录</th></tr></thead><tbody id="kbVersions"></tbody></table></details></section></section>
-<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>发布于 ${escape(book.generatedAt.slice(0, 10))}</span></footer></main></div>
+<section id="kbResults" hidden><h1 id="kbSearchTitle" class="search-title"></h1><p id="kbSearchMeta" class="search-meta" role="status"></p><div id="kbResultList"></div></section><section id="kbReading" hidden><div class="reading-header"><h1 id="kbManualTitle"></h1><p id="kbManualMeta"></p><div id="kbCommonLinks" class="common-links"></div></div><div class="reading-grid"><article id="kbArticle" class="article"></article><aside id="kbArticleToc" class="article-toc" aria-label="本手册章节"></aside></div></section><footer class="page-footer"><span>${escape(book.model)} · SDK ${escape(book.sdkVersion)}</span><span>${book.generatedAt ? '发布于 ' + escape(book.generatedAt.slice(0, 10)) : ''}</span></footer></main></div>
 <script type="application/json" id="kbData">${json}</script><script>(${mount.toString()})(JSON.parse(document.getElementById('kbData').textContent),${search.runtimeSource()},${highlights.createHighlights.toString()},${readerSearch.bindSearch.toString()});</script></body></html>`;
   }
   const api = { renderPage };

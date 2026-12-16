@@ -43,6 +43,10 @@ test('search-only legacy data remains readable but cannot launch an incomplete r
   fs.writeFileSync(path.join(dir, 'index.html'), '<script type="application/json" id="kbData">' + data + '</script>');
   assert.equal(flatten(bookFromPath(dir))[0].text, '连接说明');
   await assert.rejects(startReader(dir), /阅读页缺少手册正文或目录/);
+  const badToc = JSON.parse(data);
+  Object.assign(badToc.manuals[0], { body: '<p>连接说明</p>', toc: [{ title: 42, anchor: 'a' }] });
+  fs.writeFileSync(path.join(dir, 'index.html'), '<script type="application/json" id="kbData">' + JSON.stringify(badToc) + '</script>');
+  await assert.rejects(startReader(dir), /手册目录格式无效/);
 });
 
 test('published HTML, JSON and manifest identify the same retrieval rules', async () => {
