@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 (function (root) {
   const xml = typeof module !== 'undefined' ? require('../xml-source') : root.DitaXmlSource;
@@ -11,24 +12,41 @@
   const inline = new Set('b i u tt sup sub ph keyword term codeph cmdname msgph varname parmname apiname cite q xref uicontrol option userinput systemoutput filepath menucascade wintitle tm'.split(' '));
   const skip = new Set(['prolog', 'foreign', 'unknown', 'indexterm', 'draft-comment', 'required-cleanup']);
   const conditionNames = ['product', 'platform', 'audience', 'otherprops', 'props'];
+  /** @typedef {import('../data-contracts').XmlSourceElement} ElementNode
+   * @typedef {import('../data-contracts').MapEntry} MapEntry
+   * @typedef {import('../data-contracts').FileContent} FileContent
+   * @typedef {import('../data-contracts').NoteRulesSnapshot['config']} Rules
+   * @typedef {Parameters<typeof size>[0]} Input
+   * @typedef {{from:number,length:number,start:number,width:number}} Run
+   * @typedef {{path:string,kind:string}} Owner
+   * @typedef {{runs:Run[],text:string,kind:string,conditions:string[],xmlPath:string,owner:Owner,symbols:string[]}} Block
+   * @typedef {{input:Input,runs:Run[],start:number,end:number,offset:number,split:boolean,xmlPath:string,commands:string[]}} ScanRecord
+   * @param {string} source @param {number} offset */
   const line = (source, offset) => source.slice(0, offset).split(/\r\n?|\n/).length;
+  /** @param {ElementNode} node */
   const conditionsOf = node => conditionNames.filter(key => node.attrs[key]).map(key => key + '=' + decode(node.attrs[key]));
 
+  /** @param {MapEntry|null} [map] */
   function mapScopes(map) {
+    /** @type {Map<string,Set<string>>} */
     const scopes = new Map();
     if (!map?.source) return scopes;
+    /** @type {Map<string,string[]>} */
     const indexed = new Map();
+    /** @param {ElementNode} node @param {string} path @param {string[]} inherited */
     function index(node, path, inherited) {
       const conditions = [...new Set([...inherited, ...conditionsOf(node)])];
       indexed.set(path, conditions);
       node.children.filter(child => child.kind === 'element').forEach((child, i) => index(child, path ? path + '.' + i : String(i), conditions));
     }
     index(xml.inspectSource(map.source), '', []);
+    /** @param {readonly MapEntry[]} entries */
     function visit(entries) {
       for (const entry of entries) {
         if (entry.type === 'file' && entry.processingRole !== 'resource-only') {
-          if (!scopes.has(entry.path)) scopes.set(entry.path, new Set());
-          scopes.get(entry.path).add((indexed.get(entry.sourcePath) || []).join(' & '));
+          const variants = scopes.get(entry.path) || new Set();
+          variants.add((entry.sourcePath !== undefined ? indexed.get(entry.sourcePath) || [] : []).join(' & '));
+          scopes.set(entry.path, variants);
         }
         visit(entry.children || []);
       }
@@ -37,7 +55,9 @@
     return scopes;
   }
 
+  /** @param {FileContent} file @param {Rules|null} [config] @param {string[]} [warnings] */
   function noteScopes(file, config, warnings = []) {
+    /** @type {Map<string,string>} */
     const labels = new Map();
     const rules = config?.rules?.filter(rule => rule.path === file.path);
     if (!rules?.length) return labels;
@@ -60,22 +80,26 @@
 
   // Retain a sparse map between decoded UTF-16 text and XML. Only markup
   // boundaries and entities break linear runs. CDATA stays literal.
+  /** @param {Block} block @param {string} raw @param {string} text @param {number} start */
   function appendText(block, raw, text, start) {
     const base = block.text.length;
     let consumed = 0, offset = 0;
+    /** @param {number} length */
     function run(length, width = length) {
       if (length) block.runs.push({ from: base + offset, length, start: start + consumed, width });
       offset += length; consumed += width;
     }
     if (raw !== text) for (const entity of raw.matchAll(/&[^;\s]+;/g)) {
       run(entity.index - consumed);
-      run(text.codePointAt(offset) > 0xffff ? 2 : 1, entity[0].length);
+      run((text.codePointAt(offset) ?? 0) > 0xffff ? 2 : 1, entity[0].length);
     }
     run(text.length - offset);
     block.text += text;
   }
 
+  /** @param {Run[]} runs @param {number} from @param {number} length */
   function sourceRange(runs, from, length) {
+    /** @param {number} index @param {boolean} last */
     function at(index, last) {
       let lo = 0, hi = runs.length;
       while (lo + 1 < hi) {
@@ -90,17 +114,24 @@
     return { start: at(from, false), end: at(from + length - 1, true) };
   }
 
+  /** @param {ScanRecord} record @param {string} quote */
   function quoteRange(record, quote) {
     const text = record.input.text, index = text.indexOf(quote);
     if (!quote || index < 0 || index !== text.lastIndexOf(quote)) return { start: record.start, end: record.end };
     return sourceRange(record.runs, record.offset + index, quote.length);
   }
 
+  /** @param {readonly FileContent[]} files @param {MapEntry|null} [map] @param {Rules|null} [config] */
   function collect(files, map, config) {
-    const records = [], warnings = [];
+    /** @type {ScanRecord[]} */
+    const records = [];
+    /** @type {string[]} */
+    const warnings = [];
     const scopes = mapScopes(map);
     // IDs are labels only. Cache reuse also requires the exact batch and source.
+    /** @type {Map<number,number>} */
     const occurrences = new Map();
+    /** @param {string} path @param {string} kind @param {string[]} conditions @param {string} text */
     function evidenceId(path, kind, conditions, text) {
       const key = JSON.stringify([path, kind, conditions, text]);
       let hash = 2166136261;
@@ -118,7 +149,8 @@
         warnings.push(file.path + ' · 非 Topic 正文'); continue;
       }
       const labels = noteScopes(file, config, warnings);
-      const title = tree.children.find(node => node.name === 'title');
+      const title = tree.children.find(node => node.kind === 'element' && node.name === 'title');
+      /** @param {ElementNode} node @returns {string} */
       function visible(node) {
         if (skip.has(node.name) || node.name === 'fn') return '';
         return node.children.map(child => {
@@ -127,8 +159,10 @@
           return child.kind === 'element' ? (inline.has(child.name) ? visible(child) : ' ' + visible(child) + ' ') : '';
         }).join('');
       }
-      const primary = title ? commands(visible(title)) : [];
-      let pending = null, unsupported = false, oversized = false;
+      const primary = title?.kind === 'element' ? commands(visible(title)) : [];
+      /** @type {Block|null} */
+      let pending = null;
+      let unsupported = false, oversized = false;
       const before = records.length;
       function flush() {
         if (!pending) return;
@@ -156,19 +190,22 @@
         }
         pending = null;
       }
+      /** @param {ElementNode} node @param {string} path @param {Owner|null} owner @param {string[]} conditions
+       * @param {string} [note] @param {string[]} [symbols] */
       function visit(node, path, owner, conditions, note = '', symbols = primary.length === 1 ? primary : []) {
         if (skip.has(node.name)) return;
         if (node.attrs.conkeyref || node.attrs.keyref) { unsupported = true; return; }
         if (node.attrs.conref || node.name === 'xref' && decode(node.attrs.type) === 'fn') return; // Dependency sources are captured once.
         const next = conditionsOf(node);
-        if (node.name === 'fn' && labels.has(path)) next.push(labels.get(path));
+        const label = node.name === 'fn' && labels.get(path);
+        if (label) next.push(label);
         // A mention in a data row (e.g. a revision log) only belongs to
         // that fragment. Only headings can scope the whole section or table.
         if (['section', 'example', 'table', 'simpletable', 'tgroup'].includes(node.name)) {
-          const title = node.children.find(child => child.name === 'title');
-          const header = node.children.find(child => child.name === 'thead' || child.name === 'sthead');
+          const title = node.children.find(child => child.kind === 'element' && child.name === 'title');
+          const header = node.children.find(child => child.kind === 'element' && (child.name === 'thead' || child.name === 'sthead'));
           for (const anchor of [title, header]) {
-            if (!anchor) continue;
+            if (anchor?.kind !== 'element') continue;
             const local = commands(visible(anchor));
             if (local.length) symbols = local.length === 1 ? local : [];
           }
@@ -203,36 +240,56 @@
     return { records, warnings };
   }
 
+  /** @param {unknown} value @returns {value is Record<string,unknown>} */
+  function object(value) { return !!value && typeof value === 'object' && !Array.isArray(value); }
+
+  /** @returns {never} */
+  function invalidBatch() { throw Object.assign(new Error('扫描批次格式或范围无效'), { status: 400 }); }
+
+  /** @param {unknown} batch @returns {ReturnType<typeof plan>['batches'][number]} */
   function validateBatch(batch) {
-    const fail = () => { throw Object.assign(new Error('扫描批次格式或范围无效'), { status: 400 }); };
-    if (!batch || !['section', 'cross'].includes(batch.phase) || !Array.isArray(batch.evidence) ||
-      !batch.evidence.length || batch.evidence.length > limits.items ||
-      (batch.phase === 'cross' && (typeof batch.command !== 'string' || !/^(?:AT\+[A-Z][A-Z0-9_]{0,63}|cm_[a-zA-Z]\w{0,63})$/.test(batch.command)))) fail();
+    if (!object(batch) || (batch.phase !== 'section' && batch.phase !== 'cross') || !Array.isArray(batch.evidence) ||
+      !batch.evidence.length || batch.evidence.length > limits.items) return invalidBatch();
     const ids = new Set(); let total = 0;
-    const evidence = batch.evidence.map(item => {
-      if (!item || typeof item.id !== 'string' || !/^e\d{1,10}(?:_\d{1,7})?$/.test(item.id) || ids.has(item.id) ||
+    /** @type {Input[]} */
+    const evidence = [];
+    for (const item of batch.evidence) {
+      if (!object(item) || typeof item.id !== 'string' || !/^e\d{1,10}(?:_\d{1,7})?$/.test(item.id) || ids.has(item.id) ||
         typeof item.path !== 'string' || !item.path || item.path.length > 512 ||
         typeof item.kind !== 'string' || !item.kind || item.kind.length > 64 ||
         typeof item.text !== 'string' || !item.text.trim() || item.text.length > limits.text ||
-        !Array.isArray(item.conditions) || item.conditions.length > 20 || item.conditions.some(value => typeof value !== 'string' || value.length > 1024)) fail();
-      ids.add(item.id); total += size(item);
-      return { id: item.id, path: item.path, kind: item.kind, text: item.text, conditions: item.conditions };
-    });
-    if (total > limits.batch || batch.phase === 'cross' && new Set(evidence.map(item => item.path)).size < 2) fail();
-    return { phase: batch.phase, ...(batch.phase === 'cross' ? { command: batch.command } : {}), evidence };
+        !Array.isArray(item.conditions) || item.conditions.length > 20 ||
+        !item.conditions.every(value => typeof value === 'string' && value.length <= 1024)) return invalidBatch();
+      const input = { id: item.id, path: item.path, kind: item.kind, text: item.text, conditions: item.conditions };
+      ids.add(input.id); total += size(input);
+      if (total > limits.batch) return invalidBatch();
+      evidence.push(input);
+    }
+    if (batch.phase === 'section') return { phase: 'section', evidence };
+    // Accept only a complete, canonical symbol recognized by the planner.
+    const command = batch.command;
+    if (typeof command !== 'string' || command.length > 67 || !commands(command).includes(command) ||
+        new Set(evidence.map(item => item.path)).size < 2) return invalidBatch();
+    return { phase: 'cross', command, evidence };
   }
 
   // Match the exact source and model conditions again. Repeated passages need
   // an unchanged offset as well, so a duplicate cannot inherit another's action.
+  /** @param {FileContent} file @param {string} current @param {readonly ScanRecord[]} records
+   * @param {MapEntry|null} [map] @param {Rules|null} [config] */
   function rebase(file, current, records, map, config) {
-    const source = file.current, matches = new Map();
+    const source = file.current;
+    /** @type {Map<string,ScanRecord>} */
+    const matches = new Map();
+    /** @param {string} text @param {readonly ScanRecord[]} entries */
     const index = (text, entries) => {
+      /** @type {Map<string,ScanRecord[]>} */
       const groups = new Map();
       for (const record of entries) {
         const { kind, conditions, text: excerpt } = record.input;
         const key = JSON.stringify([record.commands, kind, conditions, excerpt, text.slice(record.start, record.end)]);
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(record);
+        const group = groups.get(key) || [];
+        group.push(record); groups.set(key, group);
       }
       return groups;
     };

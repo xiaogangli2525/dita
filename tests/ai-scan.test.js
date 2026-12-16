@@ -388,3 +388,25 @@ test('only table headings scope other rows, while an explicit row command stays 
   assert.deepEqual(names('修订 cm_send'), ['cm_send']);
   assert.deepEqual(names('版本号'), []);
 });
+
+test('cross-chapter comparisons preserve AT prefix identity from headings through evidence validation', () => {
+  for (const prefix of ['^', '%', '+']) {
+    const command = 'AT' + prefix + 'TIMEOUT';
+    const other = prefix === '+' ? 'AT%TIMEOUT' : 'AT+TIMEOUT';
+    const files = [
+      file('guide.dita', '<topic><title>' + command + '</title><body><p>超时30秒</p></body></topic>'),
+      file('usage.dita', '<topic><title>示例</title><body><p>' + command.toLowerCase() + ' 超时60秒</p><p>' + other + ' 超时90秒</p></body></topic>')
+    ];
+    const { batches } = core.plan(core.collect(files).records, true);
+    const comparisons = batches.filter(b => b.phase === 'cross');
+    assert.deepEqual(comparisons.map(b => b.command), [command]);
+    const batch = core.validateBatch(comparisons[0]);
+    assert.ok(batch.evidence.some(item => item.text === '超时30秒'));
+    assert.ok(!batch.evidence.some(item => item.text.includes('90秒')));
+    const evidence = batch.evidence.filter(item => item.text.includes('超时')).map(item => ({ id: item.id, quote: item.text }));
+    const finding = { category: 'technical', summary: '超时参数待核对', suggestion: '核对时间', evidence };
+    assert.deepEqual(core.validateFindings({ findings: [finding] }, batch).findings, [finding]);
+    assert.equal(core.validateFindings({ findings: [finding] }, { ...batch, command: other }).omitted, 1);
+    assert.throws(() => core.validateBatch({ ...batch, command: command + '=30' }), { status: 400 });
+  }
+});
