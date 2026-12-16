@@ -120,3 +120,12 @@ test('legacy quantity headers label only rows with known column positions', () =
   assert.equal(units[0].text, '类型：UART\n最大组数：4\n说明：含日志口');
   assert.equal(units[1].text, 'SPI\n9600');
 });
+
+test('malformed structure notes and partial index metadata produce actionable validation results', () => {
+  const entry = record(extract('<p>UART 配置</p>'));
+  entry.structure.units[0].notes.push(null);
+  assert.throws(() => blocks.validate(entry), /章节结构块无效.*AT\+TEST/);
+  for (const index of [null, 1, '1', { schema: 1 }, { schema: 2, profile: null }, { schema: 2, profile: {} }]) {
+    assert.equal(semantic.compatible(index), false);
+  }
+});

@@ -1,7 +1,23 @@
+// @ts-check
 'use strict';
 // Adapted from the user-provided SDK_Offline_Docs_Starter search 1.1.0.
 // Kept as a pure factory so one engine serves build-time and offline queries.
 (function (root) {
+  /** @typedef {import('./knowledge-retrieval').SdkRecord} Row */
+  /** @typedef {import('./knowledge-retrieval').SdkHit & {_index:number}} Ranked */
+  /** @typedef {Record<string,string>} Terms */
+  /** @typedef {{dictionary?:readonly string[],stopWords?:readonly string[],synonyms?:Terms,technicalAliases?:Terms,minCoverage?:number}} Options */
+  /** @typedef {{manualId?:string,mode?:string,module?:string,limit?:number}} Scope */
+  /** @typedef {{text:string,words:Set<string>,grams:Set<string>}} Features */
+  /** @typedef {{record:Row,index:number,fields:Record<string, {text:string,words:Set<string>}>,words:Set<string>,grams:Set<string>,
+   *   symbols:Set<string>,defined:Set<string>,aliases:Set<string>,module:string,mode:string}} Entry */
+  /** @typedef {Map<string,Set<number>>} Postings */
+  /** @typedef {{entries:Entry[],postings:Postings,symbols:Postings,suggestions:Map<string,string>}} State */
+  /** @typedef {{index:number,title:string,fields:Record<string,string[]>,symbols:string[],defined:string[],aliases:string[],module:string,mode:string}} Saved */
+  /** @typedef {{format:string,recordCount:number,fingerprint:string,options:Options,entries:Saved[],
+   *   postings:[string,number[]][],suggestions:[string,string][]}} Compiled */
+  /** @typedef {{manual:string,moduleName:string,category:string,accepts:(entry:Entry)=>boolean,
+   *   suggestions:()=>Map<string,string>,positions:()=>number[]}} Selection */
   function createSdkSearch() {
     "use strict";
   
@@ -24,19 +40,23 @@
       "处理 问题 这个 那个 里面 相关 关于 时候 一个 什么 的 了 和 与 及 " +
       "或 呢 么 吗 在 把 将 有 时 中 到 为 对 从 下 上 是 要 不 都 不能 无法 为什么 怎么 模块 模组 一直 总是 怎么办 查看 有哪些 多少 哪些 已经 适合 意思 是什么 在哪里 加"
     ).split(/\s+/);
+    /** @type {Record<string,number>} */
     var FIELD_WEIGHTS = { title: 9, aliases: 7, symbols: 7, docTitle: 2, text: 1 };
     var INDEX_FORMAT = "sdk-search/1.2.2";
     var TASK_TERMS = new Set(("创建 删除 打开 读取 写入 关闭 移动 重命名 上传 下载 " +
       "初始化 同步 刷新 挂载 分配 释放 失败 超时 阻塞").split(/\s+/));
   
+    /** @param {string} value */
     function normalize(value) {
       var text = value == null ? "" : String(value);
       return (text.normalize ? text.normalize("NFKC") : text).toLowerCase().trim();
     }
+    /** @param {string} value */
     function technicalTokens(value) {
       return normalize(value).match(/(?:at\+)?[a-z_][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*|-?(?:0x[0-9a-f]+|\d+(?:\.\d+)*)/g) || [];
     }
-    function normalizeTechnicalTerms(value, aliases) {
+    /** @param {string} value @param {Terms} [aliases] */
+    function normalizeTechnicalTerms(value, aliases = {}) {
       var text = normalize(value);
       Object.keys(aliases || {}).forEach(function (alias) {
         text = text.split(alias).join(" " + aliases[alias] + " ");
@@ -44,6 +64,7 @@
       return text.trim();
     }
     // Query routing and candidate generation must use exactly the same rules.
+    /** @param {string} query */
     function queryConstraints(query) {
       var raw = normalize(query), numericPattern = /^-?(?:0x[0-9a-f]+|\d+(?:\.\d+)*)$/;
       var numeric = numericPattern.test(raw);
@@ -52,18 +73,24 @@
         ? Array.from(new Set(technicalTokens(raw).filter(function (term) { return numericPattern.test(term); }))) : [];
       return { numeric: numeric, symbol: symbol, codes: codes, requiresLexical: numeric || symbol || codes.length > 0 };
     }
-    function array(value) { return Array.isArray(value) ? value : value ? [value] : []; }
+    /** @param {string|readonly string[]|undefined} value @returns {readonly string[]} */
+    function array(value) { return Array.isArray(value) ? value : typeof value === "string" && value ? [value] : []; }
+    /** @param {string} value */
     function mode(value) {
       value = normalize(value);
       return value === "opencpu" || value === "open cpu" ? "oc" : value;
     }
+    /** @param {number|undefined} value @param {number} fallback */
     function clampLimit(value, fallback) {
       return Number.isFinite(Number(value)) ? Math.max(0, Math.min(200, Math.floor(Number(value)))) : fallback;
     }
   
+    /** @param {Options} options */
     function makeTokenizer(options) {
+      /** @type {Terms} */
       var replacements = Object.assign({ "新建": "创建", "文件夹": "目录" }, options.synonyms || {});
       var replaceKeys = Object.keys(replacements).sort(function (a, b) { return b.length - a.length; });
+      /** @param {string} value */
       function canonical(value) {
         var result = normalizeTechnicalTerms(value, options.technicalAliases);
         replaceKeys.forEach(function (key) {
@@ -72,6 +99,7 @@
         return result;
       }
       var trie = Object.create(null);
+      /** @param {string} word @param {boolean} stop */
       function addWord(word, stop) {
         word = canonical(word);
         if (!word) return;
@@ -81,6 +109,7 @@
       }
       DEFAULT_WORDS.concat(array(options.dictionary)).forEach(function (word) { addWord(word, false); });
       STOP_WORDS.concat(array(options.stopWords)).forEach(function (word) { addWord(word, true); });
+      /** @param {string} run @param {number} start */
       function wordAt(run, start) {
         var node = trie, found = null;
         for (var i = start; i < run.length && node[run[i]]; i++) {
@@ -89,8 +118,9 @@
         }
         return found;
       }
+      /** @param {string} value */
       function features(value) {
-        var text = canonical(value), words = new Set(), grams = new Set();
+        var text = canonical(value), words = /** @type {Set<string>} */ (new Set()), grams = /** @type {Set<string>} */ (new Set());
         var latin = technicalTokens(text);
         latin.forEach(function (word) {
           words.add(word);
@@ -121,7 +151,9 @@
       return { canonical: canonical, features: features };
     }
   
+    /** @param {Row} record @param {Map<string,string>} suggestions */
     function collectSuggestions(record, suggestions) {
+      /** @param {string} value */
       function add(value) {
         var key = normalize(value);
         if (key && !suggestions.has(key)) suggestions.set(key, String(value));
@@ -132,22 +164,26 @@
       array(record.aliases).forEach(add);
     }
 
+    /** @param {readonly Row[]} records @param {Options} options @param {ReturnType<typeof makeTokenizer>} tokenizer @returns {State} */
     function buildIndex(records, options, tokenizer) {
-      var entries = [], postings = new Map(), symbols = new Map();
+      var entries = /** @type {Entry[]} */ ([]), postings = /** @type {Postings} */ (new Map()), symbols = /** @type {Postings} */ (new Map());
       var suggestions = new Map();
+      /** @param {string} key @param {number} id */
       function post(key, id) {
-        if (!postings.has(key)) postings.set(key, new Set());
-        postings.get(key).add(id);
+        var ids = postings.get(key);
+        if (!ids) { ids = new Set(); postings.set(key, ids); }
+        ids.add(id);
       }
       records.forEach(function (record, index) {
         if (!record || typeof record !== "object") return;
-        var fields = {
+        var fields = /** @type {Record<string,Features>} */ ({
           title: tokenizer.features(record.title),
           aliases: tokenizer.features(array(record.aliases).join(" ")),
           symbols: tokenizer.features(array(record.symbols).concat(array(record.definedSymbols)).join(" ")),
           docTitle: tokenizer.features(record.docTitle),
           text: tokenizer.features(record.text)
-        };
+        });
+        /** @type {Entry} */
         var entry = {
           record: record, index: index, fields: fields,
           words: new Set(), grams: new Set(),
@@ -165,18 +201,21 @@
         entry.words.forEach(function (term) { post("w:" + term, id); });
         entry.grams.forEach(function (term) { post("g:" + term, id); });
         entry.symbols.forEach(function (symbol) {
-          if (!symbols.has(symbol)) symbols.set(symbol, new Set());
-          symbols.get(symbol).add(id);
+          var ids = symbols.get(symbol);
+          if (!ids) { ids = new Set(); symbols.set(symbol, ids); }
+          ids.add(id);
         });
         collectSuggestions(record, suggestions);
       });
       return { entries: entries, postings: postings, symbols: symbols, suggestions: suggestions };
     }
   
+    /** @param {Options} options */
     function indexingOptions(options) {
       return { dictionary: array(options.dictionary), stopWords: array(options.stopWords), synonyms: options.synonyms || {},
         technicalAliases: options.technicalAliases || {} };
     }
+    /** @param {readonly Row[]} records @param {Options} options */
     function fingerprint(records, options) {
       // A cache-invalidation fingerprint, not a security or authenticity signature.
       // Including full records catches ID, content, URL, alias, and metadata changes.
@@ -188,6 +227,7 @@
       }
       return text.length + ":" + (a >>> 0).toString(16) + ":" + (b >>> 0).toString(16);
     }
+    /** @param {readonly Row[]} records @param {Options} [options] @returns {Compiled} */
     function compile(records, options) {
       if (!Array.isArray(records)) throw new TypeError("SDKSearch.compile expects an array of records");
       options = options || {};
@@ -198,7 +238,7 @@
         fingerprint: fingerprint(records, settings),
         options: settings,
         entries: state.entries.map(function (entry) {
-          var fields = {};
+          var fields = /** @type {Record<string,string[]>} */ ({});
           Object.keys(FIELD_WEIGHTS).forEach(function (field) { fields[field] = Array.from(entry.fields[field].words); });
           return { index: entry.index, title: entry.fields.title.text, fields: fields,
             symbols: Array.from(entry.symbols), defined: Array.from(entry.defined), aliases: Array.from(entry.aliases),
@@ -208,6 +248,7 @@
         suggestions: Array.from(state.suggestions)
       };
     }
+    /** @param {readonly Row[]} records @param {Compiled} compiled @returns {State} */
     function restoreIndex(records, compiled) {
       if (!Array.isArray(compiled.entries) || !Array.isArray(compiled.postings) || !Array.isArray(compiled.suggestions)) {
         throw new Error("Incomplete compiled search index");
@@ -215,26 +256,28 @@
       if (compiled.entries.length !== records.filter(function (record) { return record && typeof record === "object"; }).length) {
         throw new Error("Compiled record count differs");
       }
-      var symbols = new Map(), seen = new Set();
+      var symbols = /** @type {Postings} */ (new Map()), seen = new Set();
       var entries = compiled.entries.map(function (saved, id) {
         if (!Number.isInteger(saved.index) || !records[saved.index] || seen.has(saved.index)) throw new Error("Invalid record index");
         seen.add(saved.index);
-        var fields = {}, words = new Set();
+        var fields = /** @type {Entry["fields"]} */ ({}), words = new Set();
         Object.keys(FIELD_WEIGHTS).forEach(function (field) {
           if (!saved.fields || !Array.isArray(saved.fields[field])) throw new Error("Missing field tokens");
-          fields[field] = { words: new Set(saved.fields[field]) };
+          fields[field] = { words: new Set(saved.fields[field]), text: "" };
           fields[field].words.forEach(function (word) { words.add(word); });
         });
         if (typeof saved.title !== "string" || !Array.isArray(saved.symbols) || !Array.isArray(saved.defined) || !Array.isArray(saved.aliases)) {
           throw new Error("Invalid compiled record");
         }
         fields.title.text = saved.title;
+        /** @type {Entry} */
         var entry = { record: records[saved.index], index: saved.index, fields: fields, words: words, grams: new Set(),
           symbols: new Set(saved.symbols), defined: new Set(saved.defined), aliases: new Set(saved.aliases),
           module: saved.module, mode: saved.mode };
         entry.symbols.forEach(function (symbol) {
-          if (!symbols.has(symbol)) symbols.set(symbol, new Set());
-          symbols.get(symbol).add(id);
+          var ids = symbols.get(symbol);
+          if (!ids) { ids = new Set(); symbols.set(symbol, ids); }
+          ids.add(id);
         });
         return entry;
       });
@@ -254,6 +297,7 @@
     }
   
     // Keep these helpers inside the factory: the offline reader embeds its source.
+    /** @param {string[]} sorted @param {string} prefix */
     function prefixMatches(sorted, prefix) {
       var lo = 0, hi = sorted.length;
       while (lo < hi) {
@@ -268,15 +312,22 @@
 
     // A single lazy scope per engine keeps repeated keystrokes cheap without
     // retaining an extra copy of every manual/module/mode combination.
+    /** @param {Entry[]} entries @param {Map<string,string>} allSuggestions @returns {(scope?:Scope)=>Selection} */
     function createScopeLookup(entries, allSuggestions) {
+      /** @type {Selection|undefined} */
       var previous;
-      return function (settings) {
+      return function (settings = {}) {
         settings = settings || {};
-        var manual = settings.manualId || "", moduleName = normalize(settings.module), category = mode(settings.mode);
+        var manual = settings.manualId || "", moduleName = normalize(settings.module || ""), category = mode(settings.mode || "");
         if (moduleName === "*" || moduleName === "all") moduleName = "";
         if (category === "*" || category === "all") category = "";
         if (previous && previous.manual === manual && previous.moduleName === moduleName && previous.category === category) return previous;
-        var positions, names, unrestricted = !manual && !moduleName && !category;
+        /** @type {number[]|undefined} */
+        var positions;
+        /** @type {Map<string,string>|undefined} */
+        var names;
+        var unrestricted = !manual && !moduleName && !category;
+        /** @param {Entry} entry */
         function accepts(entry) {
           return (!manual || entry.record.manualId === manual) && (!moduleName || entry.module === moduleName) &&
             (!category || entry.mode === category);
@@ -288,10 +339,11 @@
         function scopedSuggestions() {
           if (unrestricted) return allSuggestions;
           if (names) return names;
-          names = new Map();
+          var current = new Map();
           entries.forEach(function (entry) {
-            if (accepts(entry)) collectSuggestions(entry.record, names);
+            if (accepts(entry)) collectSuggestions(entry.record, current);
           });
+          names = current;
           return names;
         }
         previous = { manual: manual, moduleName: moduleName, category: category, accepts: accepts,
@@ -300,7 +352,8 @@
       };
     }
 
-    function create(records, options) {
+    /** @param {readonly Row[]} records @param {Options & {compiled?:Compiled}} [options] */
+    function create(records, options = {}) {
       options = options || {};
       if (!Array.isArray(records)) throw new TypeError("SDKSearch.create expects an array of records");
       var compiled = options.compiled;
@@ -317,17 +370,21 @@
       var entries = state.entries, postings = state.postings, symbols = state.symbols, suggestions = state.suggestions;
       var symbolNames = Array.from(symbols.keys()).sort();
       var wordNames = Array.from(postings.keys()).filter(function (key) { return key.slice(0, 2) === "w:"; }).map(function (key) { return key.slice(2); });
+      /** @type {Map<number,string[]>} */
       var wordNamesByLength = new Map();
       wordNames.forEach(function (word) {
-        if (!wordNamesByLength.has(word.length)) wordNamesByLength.set(word.length, []);
-        wordNamesByLength.get(word.length).push(word);
+        var bucket = wordNamesByLength.get(word.length);
+        if (!bucket) { bucket = []; wordNamesByLength.set(word.length, bucket); }
+        bucket.push(word);
       });
+      /** @type {Record<string,number>} */
       var averageFieldLengths = {};
       Object.keys(FIELD_WEIGHTS).forEach(function (field) {
         averageFieldLengths[field] = entries.length ? entries.reduce(function (sum, entry) { return sum + entry.fields[field].words.size; }, 0) / entries.length : 1;
       });
   
       var scopeFor = createScopeLookup(entries, suggestions);
+      /** @param {Ranked[]} results @param {number} limit */
       function finalize(results, limit) {
         results.sort(function (a, b) { return b.score - a.score || a._index - b._index; });
         var seen = new Set(), output = [];
@@ -340,19 +397,21 @@
         }
         return output;
       }
+      /** @param {string} query @param {Scope} [settings] */
       function search(query, settings) {
         settings = settings || {};
         var raw = normalize(query), limit = clampLimit(settings.limit, 20);
         if (!raw || !limit) return [];
         var accepts = scopeFor(settings).accepts;
-        var features = tokenizer.features(query), candidates = new Set(), exact = symbols.get(raw);
+        var features = tokenizer.features(query), candidates = /** @type {Set<number>} */ (new Set()), exact = symbols.get(raw);
         var constraints = queryConstraints(query), codeQuery = constraints.symbol, numericQuery = constraints.numeric;
         // Known symbols bypass text frequency. A definition always precedes its usages.
         if (exact || codeQuery) {
           var names = exact ? [raw] : prefixMatches(symbolNames, raw);
+          /** @type {Ranked[]} */
           var direct = [];
           names.forEach(function (name) {
-            symbols.get(name).forEach(function (id) {
+            symbols.get(name)?.forEach(function (id) {
               var entry = entries[id];
               if (!accepts(entry)) return;
               var defined = entry.defined.has(name), api = /^(api|interface)$/.test(normalize(entry.record.kind));
@@ -368,6 +427,7 @@
           // A misspelled code symbol may not have a prefix hit; let it reach fuzzy token matching.
         }
         if (numericQuery) {
+          /** @type {Ranked[]} */
           var numeric = [];
           (postings.get("w:" + raw) || []).forEach(function (id) {
             var entry = entries[id];
@@ -390,6 +450,7 @@
         if (!features.words.size) return [];
         // Lightweight typo tolerance: match a missing query token to indexed terms
         // within one edit. Exact terms always win; short single-character noise is ignored.
+        /** @type {Map<number,{queryTerm:string,matchedTerm:string}[]>} */
         var fuzzyByEntry = new Map();
         features.words.forEach(function (term) {
           if (postings.has("w:" + term) || term.length < 2 || term.length > 32 || /^-?\d/.test(term) || /[\u3400-\u9fff]/.test(term)) return;
@@ -398,16 +459,19 @@
               if (candidateTerm === term || !withinOneEdit(term, candidateTerm)) return;
               (postings.get("w:" + candidateTerm) || []).forEach(function (id) {
                 candidates.add(id);
-                if (!fuzzyByEntry.has(id)) fuzzyByEntry.set(id, []);
-                fuzzyByEntry.get(id).push({ queryTerm: term, matchedTerm: candidateTerm });
+                var pairs = fuzzyByEntry.get(id);
+                if (!pairs) { pairs = []; fuzzyByEntry.set(id, pairs); }
+                pairs.push({ queryTerm: term, matchedTerm: candidateTerm });
               });
             });
           }
         });
+        /** @type {Ranked[]} */
         var results = [], minCoverage = typeof options.minCoverage === "number" ? options.minCoverage : 2 / 3;
         var requiredTasks = Array.from(features.words).filter(function (term) { return TASK_TERMS.has(term); });
         // Long queries must retain their distinctive topic. Otherwise common words
         // such as “同一” and “文件” can make a build guide match a threading question.
+        /** @type {string[]} */
         var rareAnchors = [];
         if (features.words.size >= 3) {
           var leastCount = Infinity;
@@ -443,6 +507,7 @@
           Object.keys(FIELD_WEIGHTS).forEach(function (field) {
             var set = entry.fields[field].words, averageLength = averageFieldLengths[field] || 1;
             var documentLength = set.size, lengthNorm = 1.2 * (0.25 + 0.75 * documentLength / averageLength);
+            /** @param {string} term @param {number} boost */
             function addBm25(term, boost) {
               if (!set.has(term)) return;
               var documentFrequency = (postings.get("w:" + term) || new Set()).size;
@@ -463,6 +528,7 @@
         return finalize(results, limit);
       }
   
+      /** @param {string} a @param {string} b */
       function withinOneEdit(a, b) {
         if (Math.abs(a.length - b.length) > 1) return false;
         var i = 0, j = 0, differences = 0;
@@ -475,8 +541,9 @@
         }
         return differences + (i < a.length || j < b.length ? 1 : 0) <= 1;
       }
+      /** @param {string} query @param {number} [requestedLimit] @param {Scope} [settings] */
       function suggest(query, requestedLimit, settings) {
-        var q = normalize(query), limit = clampLimit(requestedLimit, 6), found = [];
+        var q = normalize(query), limit = clampLimit(requestedLimit, 6), found = /** @type {{display:string,priority:number,length:number}[]} */ ([]);
         if (!q || !limit || /^-?\d+$/.test(q)) return [];
         scopeFor(settings).suggestions().forEach(function (display, normalized) {
           var priority = normalized === q ? 0 : normalized.indexOf(q) === 0 ? 1 : normalized.indexOf(q) >= 0 ? 2 : -1;
@@ -487,6 +554,7 @@
         return found.slice(0, limit).map(function (item) { return item.display; });
       }
   
+      /** @param {Scope} settings */
       function scopedPositions(settings) {
         return scopeFor(settings).positions().slice();
       }

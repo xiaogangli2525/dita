@@ -1,5 +1,11 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @typedef {import('./knowledge-contracts').SearchRecord} RecordEntry */
+  /** @typedef {import('./knowledge-semantic').SemanticIndex} Index */
+  /** @typedef {import('./knowledge-semantic').SemanticChunk} Chunk */
+  /** @typedef {import('./knowledge-semantic').SemanticProfile} Profile */
+  /** @typedef {(text:string)=>Promise<number>|number} Counter */
   const structure = typeof module !== 'undefined' ? require('./knowledge-structure') : root.DitaKnowledgeStructure;
   const LEGACY_PROFILE = Object.freeze({ id: 'bge-small-zh-int8-cls-v2', model: 'Xenova/bge-small-zh-v1.5',
     revision: '75c43b069aac4d136ba6bc1122f995fedcfd2781', dimensions: 512, dtype: 'q8',
@@ -8,24 +14,43 @@
     queryPrefix: '为这个句子生成表示以用于检索相关文章：' });
   const PROFILE = Object.freeze({ ...LEGACY_PROFILE, id: 'bge-small-zh-int8-cls-v3', structure: 'published-blocks-v1', maxInputChars: 8192 });
   const COMPACT_SCHEMA = 2;
+  /** @param {unknown} value */
   const sourceText = value => String(value || '').replace(/\s+/g, ' ').trim();
+  /** @param {string} text */
   const normalizeInput = text => text.normalize('NFKC').replace(/[A-Z]/g, char => char.toLowerCase());
-  const sameProfile = (index, profile) => !!index?.profile && Object.keys(profile).every(name => index.profile[name] === profile[name]);
-  const compatible = index => (index?.schema === 1 || index?.schema === COMPACT_SCHEMA) && (sameProfile(index, PROFILE) || sameProfile(index, LEGACY_PROFILE));
+  /** @param {unknown} candidate @param {Profile} profile */
+  function sameProfile(candidate, profile) {
+    if (!candidate || typeof candidate !== 'object') return false;
+    return Object.entries(profile).every(([name, value]) => Reflect.get(candidate, name) === value);
+  }
+  /** @param {unknown} index */
+  function compatible(index) {
+    if (!index || typeof index !== 'object' || !('schema' in index) || !('profile' in index)) return false;
+    return (index.schema === 1 || index.schema === COMPACT_SCHEMA) &&
+      (sameProfile(index.profile, PROFILE) || sameProfile(index.profile, LEGACY_PROFILE));
+  }
+  /** @param {number} schema */
   const bytesPerValue = schema => schema === COMPACT_SCHEMA ? 1 : 4;
+  /** @param {number} chunks */
   const encodedVectorLength = (chunks, schema = 1) => 4 * Math.ceil(chunks * PROFILE.dimensions * bytesPerValue(schema) / 3);
+  /** @param {number} schema */
   const vectorEncoding = schema => schema === COMPACT_SCHEMA ? 'int8' : 'float32';
+  /** @param {readonly string[]} context @param {string} body */
   const chunkText = (context, body) => [...context, body].filter(Boolean).join('\n');
+  /** @param {string} text @param {number} at */
   const splitsCharacter = (text, at) => at > 0 && at < text.length &&
     text.charCodeAt(at - 1) >= 0xd800 && text.charCodeAt(at - 1) <= 0xdbff &&
     text.charCodeAt(at) >= 0xdc00 && text.charCodeAt(at) <= 0xdfff;
+  /** @param {string} text @param {number} at */
   const characterEnd = (text, at) => splitsCharacter(text, at) ? at - 1 : at;
+  /** @param {string} text @param {number} start @param {number} end */
   const overlapStart = (text, start, end) => {
     const at = end - Math.min(PROFILE.overlap, end - start - 1);
     return splitsCharacter(text, at) ? at + 1 : at;
   };
   // Previously exported indexes may use a UTF-16 overlap boundary. Continue
   // accepting their exact source binding while new indexes use whole characters.
+  /** @param {string} text @param {number} start @param {number} end @param {Chunk} [next] */
   const compatibleOverlap = (text, start, end, next) => {
     const old = end - Math.min(PROFILE.overlap, end - start - 1);
     return next?.start === old ? old : overlapStart(text, start, end);
@@ -33,9 +58,11 @@
 
   // The caller supplies the model's exact tokenizer. Character counts alone cannot
   // bound WordPiece input, especially when titles contain long technical strings.
+  /** @param {readonly RecordEntry[]} records @param {Counter} countTokens @returns {Promise<Chunk[]>} */
   async function legacyChunksFor(records, countTokens) {
     if (typeof countTokens !== 'function') throw Error('生成语义片段需要模型分词器');
-    const chunks = [];
+    const chunks = /** @type {Chunk[]} */ ([]);
+    /** @param {string} text @param {number} budget */
     async function prefix(text, budget) {
       let low = 0, high = Math.min(text.length, 160);
       while (low < high) {
@@ -70,6 +97,7 @@
     return chunks;
   }
 
+  /** @param {readonly RecordEntry[]} records @param {readonly Chunk[]} chunks */
   function validateLegacyChunks(records, chunks) {
     if (!Array.isArray(chunks) || chunks.length > 12000) throw Error('语义片段数据无效');
     let cursor = 0;
@@ -92,17 +120,22 @@
     if (cursor !== chunks.length) throw Error('语义索引与当前正文不一致，请重新生成');
   }
 
+  /** @param {RecordEntry} record */
   function unitsFor(record) {
     const source = structure.validate(record);
     if (source) return source.units;
     const text = sourceText(record.text);
     return text ? [{ id: 'legacy-' + structure.fingerprint(text), kind: 'legacy', text, section: [], context: [], notes: [], sourceAnchor: record.anchor || '', fingerprint: structure.fingerprint(text) }] : [];
   }
+  /** @param {import('./knowledge-structure').StructureUnit} unit */
   const unitNotes = unit => unit.notes.map(note => '注脚：' + note.text).join('\n');
+  /** @param {readonly string[]} context @param {string} body @param {string} notes */
   const unitText = (context, body, notes) => [...context, body, notes].filter(Boolean).join('\n');
+  /** @param {readonly RecordEntry[]} records @param {Counter} countTokens @returns {Promise<Chunk[]>} */
   async function chunksFor(records, countTokens) {
     if (typeof countTokens !== 'function') throw Error('生成语义片段需要模型分词器');
-    const chunks = [];
+    const chunks = /** @type {Chunk[]} */ ([]);
+    /** @param {string} text @param {number} budget */
     async function prefix(text, budget) {
       let end = Math.min(text.length, 160);
       while (end && await countTokens(text.slice(0, end)) > budget) end--;
@@ -139,6 +172,7 @@
     }
     return chunks;
   }
+  /** @param {readonly RecordEntry[]} records @param {readonly Chunk[]} chunks */
   function validateStructuredChunks(records, chunks) {
     if (!Array.isArray(chunks) || chunks.length > 12000) throw Error('语义片段数据无效');
     let cursor = 0;
@@ -163,6 +197,7 @@
     if (cursor !== chunks.length) throw Error('语义索引与当前结构或正文不一致，请重新生成');
   }
 
+  /** @param {readonly number[][]} vectors */
   function encodeVectors(vectors) {
     const bytes = new Uint8Array(vectors.length * PROFILE.dimensions * 4), view = new DataView(bytes.buffer);
     vectors.forEach((row, index) => {
@@ -174,23 +209,27 @@
     });
     return encodeBytes(bytes);
   }
+  /** @param {Uint8Array} bytes */
   function encodeBytes(bytes) {
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
     return btoa(binary);
   }
 
+  /** @param {readonly RecordEntry[]} records @param {Index} index */
   function validateChunks(records, index) {
     if (!compatible(index)) throw Error('语义索引模型或编码配置不兼容，请使用 --build-index 重新生成');
     if (index.profile.id === LEGACY_PROFILE.id) validateLegacyChunks(records, index.chunks); else validateStructuredChunks(records, index.chunks);
   }
 
+  /** @param {Index} index */
   function vectorBytes(index) {
     const binary = atob(index.vectors || '');
     if (binary.length !== index.chunks.length * PROFILE.dimensions * bytesPerValue(index.schema)) throw Error('语义向量数据长度无效');
     return binary;
   }
 
+  /** @param {readonly RecordEntry[]} records @param {Index} index */
   function validate(records, index) {
     validateChunks(records, index);
     const binary = vectorBytes(index);
@@ -210,6 +249,9 @@
     return vectors;
   }
 
+  /** @overload @param {string} binary @param {true} [expand] @returns {Float32Array} */
+  /** @overload @param {string} binary @param {false} expand @returns {null} */
+  /** @param {string} binary */
   function decodeCompact(binary, expand = true) {
     const vectors = expand ? new Float32Array(binary.length) : null, dims = PROFILE.dimensions;
     for (let offset = 0; offset < binary.length; offset += dims) {
@@ -227,6 +269,7 @@
     return vectors;
   }
 
+  /** @param {readonly RecordEntry[]} records @param {Index} index @returns {Index} */
   function compactIndex(records, index) {
     if (index.schema === COMPACT_SCHEMA) {
       // Rechecking an already quantized archive only requires the peak invariant,
@@ -239,6 +282,7 @@
     return { ...index, schema: COMPACT_SCHEMA, vectors: encodeBytes(quantize(vectors)) };
   }
 
+  /** @param {Float32Array} vectors */
   function quantize(vectors) {
     const quantized = new Int8Array(vectors.length), dims = PROFILE.dimensions;
     for (let offset = 0; offset < vectors.length; offset += dims) {
@@ -253,6 +297,7 @@
     return new Uint8Array(quantized.buffer);
   }
 
+  /** @param {readonly Chunk[]} chunks @param {readonly number[][]} vectors @param {Profile} [profile] @returns {Index} */
   function createIndex(chunks, vectors, profile = PROFILE) {
     if (chunks.length > 12000 || vectors.length !== chunks.length) throw Error('语义片段与向量数量无效');
     return { schema: 1, profile, chunks, vectors: encodeVectors(vectors) };
@@ -260,11 +305,13 @@
 
   // Allocate the final payload once, after the archive budget has been checked.
   // Incoming Float32 vectors are validated and released one manual at a time.
+  /** @param {number} count @param {boolean} [compact] @param {Profile} [profile] */
   function createAssembly(count, compact = false, profile = PROFILE) {
     if (!Number.isSafeInteger(count) || count < 0 || count > 12000) throw Error('语义索引片段数量无效');
     const schema = compact ? COMPACT_SCHEMA : 1, stride = profile.dimensions * bytesPerValue(schema);
-    const bytes = new Uint8Array(count * stride), view = new DataView(bytes.buffer), chunks = [];
+    const bytes = new Uint8Array(count * stride), view = new DataView(bytes.buffer), chunks = /** @type {Chunk[]} */ ([]);
     let position = 0;
+    /** @param {readonly RecordEntry[]} records @param {Index} index */
     function append(records, index) {
       if (index?.profile?.id !== profile.id) throw Error('合并包的分片配置不一致，请统一重建');
       if (!Array.isArray(index.chunks) || chunks.length + index.chunks.length > count) throw Error('语义索引片段超出预估数量');
@@ -275,6 +322,7 @@
       for (const chunk of index.chunks) chunks.push({ ...chunk, position: chunk.position + position });
       position += records.length;
     }
+    /** @returns {Index} */
     function finish() {
       if (chunks.length !== count) throw Error('语义索引片段数量与预估不一致');
       return { schema, profile, chunks, vectors: encodeBytes(bytes) };
@@ -282,6 +330,7 @@
     return { append, finish };
   }
 
+  /** @param {readonly (readonly RecordEntry[])[]} groups @param {readonly Index[]} indexes @returns {Index} */
   function combineIndexes(groups, indexes) {
     if (!groups.length || groups.length !== indexes.length || groups.length > 30) throw Error('组合向量的手册数量无效');
     const profile = indexes[0]?.profile?.id === LEGACY_PROFILE.id ? LEGACY_PROFILE : PROFILE;
@@ -300,6 +349,7 @@
     return assembly.finish();
   }
 
+  /** @satisfies {typeof import('./knowledge-semantic') & {unitsFor:typeof unitsFor,validateChunks:typeof validateChunks}} */
   const api = { PROFILE, LEGACY_PROFILE, COMPACT_SCHEMA, sourceText, normalizeInput, compatible, chunksFor, legacyChunksFor, unitsFor,
     createIndex, validateChunks, validate, compactIndex, encodedVectorLength, vectorEncoding, combineIndexes, createAssembly };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaKnowledgeSemantic = api;
