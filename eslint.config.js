@@ -30,7 +30,7 @@ const renderingBoundaries = [
   { names: ['delivery/template-core', 'delivery/markdown-literals', 'delivery/document-structure', 'delivery/delivery-document', 'delivery/release-store'], imports: [] },
   { names: ['delivery/template-pdf'], imports: ['template-core', 'template-pdf-v1'] },
   { names: ['delivery/template-pdf-v1'], imports: ['template-core'] },
-  { names: ['ai/ai-scan-evidence', 'ai/ai-scan-view', 'knowledge/knowledge-highlights'], imports: [] },
+  { names: ['ai/ai-scan-evidence', 'ai/ai-composer', 'ai/ai-scan-filters', 'ai/ai-scan-view', 'knowledge/knowledge-highlights'], imports: [] },
   { names: ['ai/ai-scan-plan'], imports: ['ai-scan-evidence'] },
   { names: ['ai/ai-proposal-view'], imports: ['../diff-core'] },
   { names: ['ai/ai-conversation'], imports: ['ai-edit-core'] },

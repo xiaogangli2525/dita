@@ -8,6 +8,7 @@
     let controller = null, generation = 0, opening = 0, configuration = null, opener = null, busy = false, applying = false;
     let transcript = [], taskOwner = null, saveTimer, manualRecovery = null, scanRecovery = false, recoveryBlocked = '';
     const checked = new Set();
+    const composer = root.DitaAiComposer.bind(get('aiReply'), get('aiSend'), () => { controls(); scheduleSave(); }, send);
     const home = dialog.parentNode, anchor = dialog.nextSibling;
     let docked = false;
     function undock() {
@@ -202,7 +203,7 @@
       get('aiCandidates').replaceChildren();
       for (const hit of hits.slice(0, 8)) {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate'; button.textContent = candidateLabel(hit) + ' · ' + hit.text.slice(0, 160);
-        button.addEventListener('click', () => { try { chooseDocument(hit, instruction); fresh(); generate(true); } catch (error) { say(error.message, true); } });
+        button.addEventListener('click', () => { try { chooseDocument(hit, instruction); fresh(); generate(); } catch (error) { say(error.message, true); } });
         get('aiCandidates').append(button);
       }
       say(hits.length ? '当前打开的是整份手册，有多个相关章节。先选一个章节，我会接着这条要求给出方案。' : '没有找到可编辑章节，请打开具体 Topic 后直接聊天。');
@@ -229,7 +230,7 @@
           const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate';
           const title = document.createElement('strong'), excerpt = document.createElement('span');
           title.textContent = candidateLabel(hit); excerpt.textContent = hit.text.slice(0, 240); button.append(title, excerpt);
-          button.addEventListener('click', () => { try { choose(hit); fresh(); if (get('aiReply').value.trim()) generate(true); } catch (error) { selected = null; controls(); say(error.message, true); } });
+          button.addEventListener('click', () => { try { choose(hit); fresh(); if (get('aiReply').value.trim()) generate(); } catch (error) { selected = null; controls(); say(error.message, true); } });
           button.setAttribute('aria-pressed', 'false'); get('aiCandidates').append(button);
         }
         say((result.hits.length ? '找到 ' + result.hits.length + ' 处候选，请选择需要修改的原文。' : '未找到匹配原文，请改用命令、参数或原文关键词。') + (result.truncated ? ' 已显示前 30 处，请缩小关键词范围。' : '') + (result.warnings.length ? ' ' + result.warnings.join('；') : ''));
@@ -298,9 +299,9 @@
       }
       get('aiAcceptArea').hidden = !result.changes.length;
     }
-    async function generate(followup = true, applyCommand = '') {
+    async function generate(applyCommand = '') {
       if (busy || connection.saving || (targetChanged() && !selected)) return;
-      const input = get('aiReply'), instruction = input.value.trim();
+      const draft = composer.capture(), { instruction } = draft;
       const id = ++generation, targetModel = get('aiModel').value.trim();
       try {
         fresh(); busy = true; controls(); say('正在结合当前内容处理这条要求…');
@@ -319,16 +320,16 @@
         const next = result.changes.length ? store.createProposal({ file: fileSnapshot, workspaceToken, content: result.content, instruction }, A.validateXml) : null;
         thread.record(instruction, raw); clearResult(); proposal = next;
         appendTurn(instruction, raw); renderResult(result); get('aiTask').open = false; get('aiSource').open = false;
-        if (followup && input.value.trim() === instruction) input.value = '';
+        draft.consume();
         say(result.changes.length ? '方案和修改提案已生成。可继续纠正，确认后应用。' : result.questions.length ? '直接补充这些信息，我会接着处理。' : result.blockedReason ? '当前范围的限制已说明，可继续调整要求。' : '可以继续纠正方案，或说“按这个改”执行方案。');
-        if (applyCommand && proposal && !result.changes.some(change => change.reviewFlags.length)) { controller = null; busy = false; controls(); await apply(applyCommand); }
+        if (applyCommand && proposal && !result.changes.some(change => change.reviewFlags.length)) { controller = null; busy = false; controls(); await apply(applyCommand, undefined, draft); }
         else if (applyCommand && proposal) { get('aiDiff').open = true; say('方案已生成具体修改，涉及技术信息变化，请先核对对照，再应用。'); }
       } catch (error) { if (id === generation) say(error.name === 'AbortError' ? '已取消本轮，保留已有对话和提案。' : error.message, error.name !== 'AbortError'); }
       finally {
-        if (id === generation) { controller = null; busy = false; controls(); scheduleSave(); if (get('aiConversation').children.length) { get('aiReply').focus({ preventScroll: true }); dialog.scrollTop = dialog.scrollHeight; } }
+        if (id === generation) { controller = null; busy = false; controls(); scheduleSave(); if (get('aiConversation').children.length) composer.resume(); }
       }
     }
-    async function apply(command = '', only) {
+    async function apply(command = '', only, draft = composer.capture()) {
       if (!proposal || busy || connection.saving) return;
       if (!checked.size) { get('aiDiff').open = true; say('请先核对原文并勾选需要应用的修改。'); return; }
       const captured = selected, history = thread.context(), id = ++generation;
@@ -360,7 +361,7 @@
           manual = revisedManual || null; manualRecovery = recovery || null;
           scanTask?.partial();
           proposal = remaining; renderResult(split.result, []); get('aiDiff').open = true; drawSource();
-          if (command && get('aiReply').value.trim() === command) get('aiReply').value = '';
+          if (command) draft.consume();
           const message = '已应用 ' + split.accepted.changes.length + ' 处，剩余 ' + split.result.changes.length + ' 处待核对。可撤销，保存后写入文件。';
           appendActivity(message); say(message); return;
         }
@@ -370,7 +371,7 @@
           thread = conversationCore.create(selected, { instructions: history.instructions, previousResult: { ...history.previousResult, edits: [] } });
         } catch { selected = null; thread = null; /* A deliberately emptied range has no editable text left. */ }
         drawSource();
-        if (command && get('aiReply').value.trim() === command) get('aiReply').value = '';
+        if (command) draft.consume();
         appendActivity((command ? '已按“' + command + '”应用修改' : '以上修改已应用到编辑区') + ' · 可撤销');
         say(selected ? '已应用，可继续对话修改同一位置；正常保存才写入文件。' : '已应用，此处已无可编辑文字，请重新定位。');
         A.setStatus('AI 修改已应用 · 可撤销 · 请核对后保存');
@@ -379,7 +380,7 @@
           close(); completed.applied();
         }
       } catch (error) { if (id === generation) say(error.message, true); }
-      finally { if (id === generation) { busy = false; controls(); saveTask(); if (selected) get('aiReply').focus({ preventScroll: true }); } }
+      finally { if (id === generation) { busy = false; controls(); saveTask(); if (selected) composer.resume(); } }
     }
     async function show() {
       if (dialog.open && docked) { get('aiReply').focus(); return; }
@@ -426,10 +427,10 @@
       // model text for this command, or infer consent from an ambiguous "好".
       if (/^(?:应用这版|应用修改|按这个改|就按这个改)[。！!]?$/u.test(instruction)) {
         if (proposal) return apply(instruction);
-        if (thread?.context().previousResult && !thread.context().previousResult.questions.length) return generate(true, instruction);
+        if (thread?.context().previousResult && !thread.context().previousResult.questions.length) return generate(instruction);
         say('当前没有可应用的修改，请先补充缺少的信息或说明具体修改要求。', true); return;
       }
-      return generate(true);
+      return generate();
     }
     get('aiClose').addEventListener('click', () => close());
     get('aiPin').addEventListener('click', toggleDock);
@@ -452,7 +453,7 @@
     get('aiSettingsButton').addEventListener('click', configure);
     get('aiScanButton').addEventListener('click', () => { close(); scanner.open(); });
     get('aiLocate').addEventListener('click', locate);
-    get('aiSend').addEventListener('click', send); get('aiApply').addEventListener('click', () => apply());
+    get('aiApply').addEventListener('click', () => apply());
     get('aiCancel').addEventListener('click', () => { stop(); saveTask(); say('已取消本轮，保留已有对话和提案。'); });
     get('aiReject').addEventListener('click', () => {
       if (selected && thread) thread = conversationCore.create(selected, { instructions: thread.context().instructions, previousResult: { summary: '用户已放弃上一版提案，请根据接下来的要求重新修改。', questions: [], edits: [] } });
@@ -464,9 +465,7 @@
       if (selected?.kind === 'document' || recoveryBlocked) { filePath = selected?.path || filePath; selected = selection = manual = null; get('aiScope').value = /\.ditamap$/i.test(filePath) ? 'manual' : 'topic'; }
       manualRecovery = null; scanRecovery = false; resetThread(); get('aiReply').value = draft; storageMessage(); drawSource(); controls(); scheduleSave(); get('aiReply').focus(); say('可以直接输入新的修改要求。');
     });
-    get('aiReply').addEventListener('input', () => { controls(); scheduleSave(); });
     get('aiSearch').addEventListener('input', scheduleSave);
-    get('aiReply').addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing && !get('aiSend').disabled) { event.preventDefault(); send(); } });
     get('aiModel').addEventListener('input', () => { if (get('aiConversation').children.length) resetThread(); controls(); scheduleSave(); });
     document.querySelectorAll('[data-ai-start]').forEach(button => button.addEventListener('click', () => { get('aiReply').value = button.dataset.aiStart; controls(); send(); }));
     get('aiScope').addEventListener('change', () => { const expanded = get('aiTask').open; selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); get('aiTask').open = expanded; drawSource(); get('aiCandidates').replaceChildren(); scheduleSave(); });

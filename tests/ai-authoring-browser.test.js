@@ -171,6 +171,14 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.click('#aiNewTask'); assert.equal(await page.locator('.ai-turn').count(), 0);
     assert.equal(await page.locator('#aiReply').inputValue(), '保留新的待办要求'); assert.equal(await page.locator('#aiScope').inputValue(), 'topic');
   });
+  await t.test('a docked response leaves focus in the editor and preserves a retyped draft', async st => {
+    const page = await fresh(st); await select(page); await page.click('#aiPin');
+    await page.fill('#aiReply', '慢速润色'); await page.click('#aiSend');
+    await page.fill('#aiReply', '下一条'); await page.fill('#aiReply', '慢速润色');
+    await page.focus('#editor');
+    await page.locator('#aiApply:enabled').waitFor();
+    assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.querySelector('#aiReply').value]), ['editor', '慢速润色']);
+  });
   await t.test('in-flight generation is not restarted automatically after reload', async st => {
     const page = await fresh(st); await select(page);
     const sent = page.waitForRequest(request => request.url().endsWith('/api/ai/propose'));
@@ -276,6 +284,19 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await conflict.locator('code').textContent(), 'AT+MHTTPREQUEST');
     assert.deepEqual(await conflict.locator('mark').allTextContents(), ['秒', '毫秒']);
     assert.deepEqual(await conflict.locator('pre').allTextContents(), ['超时单位为秒', '示例使用毫秒']);
+    // An older debounce and independent report refresh must ignore uncommitted IME candidates.
+    await page.locator('#aiScanQuery').evaluate(input => {
+      input.value = 'at'; input.dispatchEvent(new InputEvent('input'));
+      input.dispatchEvent(new CompositionEvent('compositionstart'));
+      input.value = 'no-such-command'; input.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    });
+    await page.waitForTimeout(240);
+    assert.equal(await conflict.count(), 1);
+    await page.selectOption('#aiScanState', 'pending');
+    assert.equal(await conflict.count(), 1);
+    await page.dispatchEvent('#aiScanQuery', 'compositionend');
+    await page.getByRole('button', { name: '显示全部建议' }).waitFor();
+    await page.selectOption('#aiScanState', 'all');
     await page.fill('#aiScanQuery', 'at+mhttprequest');
     await page.waitForFunction(() => document.querySelector('.ai-scan-summary').textContent.includes('匹配 1 条'));
     await page.setViewportSize({ width: 390, height: 780 });
