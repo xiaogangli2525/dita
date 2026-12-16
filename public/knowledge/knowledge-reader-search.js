@@ -3,9 +3,7 @@
 (function (root) {
   // This function is also embedded verbatim in standalone HTML. Keep it self-contained.
   /** @typedef {import('./knowledge-contracts').SearchHit} Hit
-   * @typedef {{kbSearch:HTMLInputElement,kbSubmit:HTMLButtonElement,kbSuggestions:HTMLElement,kbScope:HTMLSelectElement,
-   * kbModule:HTMLSelectElement,kbMode:HTMLSelectElement,kbLocalSemantic:HTMLInputElement|null,kbResults:HTMLElement,
-   * kbSearchTitle:HTMLElement,kbSearchMeta:HTMLElement,kbResultList:HTMLElement,kbBack:HTMLButtonElement,kbSymbols:HTMLElement}} Controls
+   * @typedef {import('./knowledge-contracts').ReaderSearchControls} Controls
    * @param {{get:<K extends keyof Controls>(id:K)=>Controls[K],book:Pick<import('./knowledge-contracts').KnowledgeBook,'model'|'index'>,
    * records:readonly import('./knowledge-contracts').SearchRecord[],engine:ReturnType<typeof import('./knowledge-search').createSearchEngine>,
    * prepare:ReturnType<typeof import('./knowledge-highlights').createHighlights>['prepare'],

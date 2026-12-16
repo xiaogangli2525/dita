@@ -83,6 +83,21 @@ test('reader retains anchor DOM, defers IME searches and ignores stale lazy manu
   assert.equal(await field.inputValue(), 'UA');
   assert.equal(await field.getAttribute('aria-expanded'), 'false');
   await field.press('Escape'); assert.equal(await field.inputValue(), '');
+  // Older HTML exports include chapter text and navigation but no compiled index.
+  const legacy = structuredClone(book);
+  delete legacy.index;
+  await fs.writeFile(file, renderPage(legacy));
+  await page.reload();
+  await field.fill('UART'); await page.click('#kbSubmit');
+  await page.locator('.search-result').first().waitFor({ timeout: 2500 });
+  assert.equal(await page.locator('.search-result').count(), 2);
+  await page.locator('.search-result').first().click();
+  await page.locator('#kbArticle mark').first().waitFor();
+  for (let i = 0; i < 2; i++) {
+    await page.click('#kbHomeButton'); await page.locator('#kbHome').waitFor({ timeout: 2000 });
+    await field.fill('UART'); await page.click('#kbSubmit'); await page.locator('#kbResults').waitFor();
+  }
+  await page.click('#kbHomeButton'); await page.locator('#kbHome').waitFor({ timeout: 2000 });
   const lazy = structuredClone(book); lazy.manuals.forEach(manual => delete manual.body);
   const requests = [], waiting = [];
   await page.route('http://reader.test/**', async route => {

@@ -23,11 +23,22 @@ def serve(path, *, expected=None):
     html, book = (read_book(docs / name, expected=expected) for name in ("index.html", "knowledge.json"))
 
     def identity(value):
-        return (value["model"], value["sdkVersion"],
+        return (value.get("model"), value.get("sdkVersion"),
                 [(row["manualId"], row["anchor"], row["title"], row["text"]) for row in flatten(value)])
 
     if identity(html) != identity(book):
         raise ValueError("阅读页与知识库正文版本不一致，请重新解压同一份包")
+    for manual in html["manuals"]:
+        toc = manual.get("toc")
+        if not isinstance(manual.get("body"), str) or not isinstance(toc, list):
+            raise ValueError("阅读页缺少手册正文或目录，请重新发布知识库")
+        if any(not isinstance(entry, dict) or not isinstance(entry.get("title"), str)
+               or not isinstance(entry.get("anchor"), str) for entry in toc):
+            raise ValueError("手册目录格式无效，请重新发布知识库")
+    html.setdefault("title", "开发者文档")
+    html.setdefault("generatedAt", "")
+    html.setdefault("model", "")
+    html.setdefault("sdkVersion", "")
     bodies = {manual["id"]: manual.pop("body").encode("utf-8") for manual in html["manuals"]}
     manuals = {manual["id"] for manual in book["manuals"]}
     pending_lock = Lock()

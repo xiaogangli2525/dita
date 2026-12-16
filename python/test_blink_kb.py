@@ -155,6 +155,20 @@ class OfflineKB(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertIn("WRONG", result.stderr)
 
+    def test_reader_rejects_incomplete_pages_before_model_setup(self):
+        from blink_kb.reader import serve
+
+        root = self.path.parent
+        data = read_book(self.path)
+        (root / "knowledge.json").write_text(json.dumps(data), encoding="utf-8")
+        for fields, message in [({}, "缺少手册正文或目录"),
+                                ({"body": "<p>UART</p>", "toc": [{"anchor": "b", "title": 42}]}, "手册目录格式无效")]:
+            data["manuals"][0].update(fields)
+            page = '<script type="application/json" id="kbData">' + json.dumps(data) + '</script>'
+            (root / "index.html").write_text(page, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, message):
+                serve(root)
+
     def test_bridge_reader_checks_both_files_before_listening(self):
         book = read_book(self.path)
         for mismatch in ("index.html", "knowledge.json"):
