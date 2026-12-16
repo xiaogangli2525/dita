@@ -126,3 +126,9 @@
 #visualEditor table > tbody > tr:not([data-dita-outputclass~="has_bgc"]):has(> td.author-selected, > td .author-selected) > td:not(.author-selected) {
   background-color:color-mix(in srgb, var(--accent) 6%, var(--paper));
 }
+#visualEditor table > thead th.active-column:not(.author-selected) {
+  background:color-mix(in srgb,var(--accent) 12%,var(--table-header));
+  color:var(--paper-ink);
+  text-decoration:underline var(--accent) 2px;
+  text-underline-offset:.25em;
+}

@@ -471,3 +471,17 @@
 @media(max-height:360px) {
   :is(.workspace-dialog:not(.note-rules-dialog),.note-create-dialog) :is(.dialog-actions,.footnote-dialog-actions) { position:static; }
 }
+/* Keep row and column actions aligned, with destructive actions in the last column. */
+.context-toolbar:has(> .context-label):where(:not([hidden])) {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+}
+.context-toolbar .context-label {
+  grid-column:1 / -1; margin:0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font-size:12px; line-height:1.6; color:var(--text); font-variant-numeric:tabular-nums;
+}
+.context-toolbar:has(> .context-label) button { min-height:32px; height:100%; padding:4px; }
+.context-toolbar [data-context-action="header"] { grid-column:span 2; }
+.context-toolbar :is([data-context-action$="-delete"],[data-context-action="delete"]):enabled { color:var(--danger); }
+.context-toolbar :is([data-context-action$="-delete"],[data-context-action="delete"]):enabled:hover {
+  background:var(--danger-soft); border-color:var(--danger-border);
+}

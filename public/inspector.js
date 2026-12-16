@@ -1,39 +1,67 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @typedef {ReturnType<typeof DitaAuthorCommands.createController>} Commands */
+  /** @typedef {ReturnType<Commands['capture']>} Target */
+  /**
+   * @param {{
+   *   state: Pick<import('./data-contracts').WorkspaceState,'root'|'mode'> & {selectedVisualElement:Element|null},
+   *   dom:{visualEditor:HTMLElement,attributesPanel:HTMLElement,contextToolbar:HTMLElement,inspectorElement:HTMLElement},
+   *   commands: Commands, editResource(element:Element):void, openNotes():void, status(message:string, error?:boolean):void
+   * }} options
+   */
   function createController({ state, dom, commands, editResource, openNotes, status }) {
+    /** @type {Record<string,string>} */
     const names = { p: '段落', title: '标题', table: '表格', entry: '单元格', image: '图片', xref: '链接', note: '说明', li: '列表项', ul: '无序列表', ol: '有序列表', codeblock: '代码块', section: '章节', b: '粗体文字', i: '斜体文字', codeph: '行内代码', ph: '短语' };
-    let target = null, selectedKey = null;
+    /** @type {Target|null} */
+    let target = null;
+    /** @type {string|null} */
+    let selectedKey = null;
+    /** @type {HTMLTableCellElement|null} */
+    let activeHeading = null;
+    /** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} [text] @param {string} [cls] */
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
-    function attempt(action) { try { action(); } catch (error) { status(error.message, true); } }
+    /** @param {() => void} action */
+    function attempt(action) { try { action(); } catch (error) { status(error instanceof Error ? error.message : String(error), true); } }
+    /** @param {string} action @param {string} label */
     function actionButton(action, label, reason = '') {
       const button = el('button', label); button.type = 'button'; button.dataset.contextAction = action;
       button.disabled = Boolean(reason); if (reason) button.title = reason; dom.contextToolbar.append(button);
     }
+    /** @param {string} text */
     function hint(text) { dom.attributesPanel.append(el('p', text, 'inspector-hint')); }
+    /** @param {string} label @param {string|null} value */
     function summary(label, value) {
       const row = el('div', '', 'content-setting-summary'); row.append(el('span', label), el('p', value || '未填写')); dom.attributesPanel.append(row);
     }
+    /** @param {Target} previous @param {boolean} advancedOpen */
     function restoreTarget(previous, advancedOpen) {
       const element = Array.from(previous.surface.querySelectorAll('*')).find(node => node.ditaSourcePath === previous.xmlPath);
       render(element || null, { advancedOpen });
     }
+    /** @param {string} name @param {string} value */
     function writeAttribute(name, value) {
       const previous = target, advancedOpen = dom.attributesPanel.querySelector('details')?.open || false;
       if (!previous) return;
-      const focused = dom.attributesPanel.contains(document.activeElement), selector = document.activeElement?.dataset.attribute ? '[data-attribute="' + CSS.escape(name) + '"]' : ['contentNoteType', 'contentNoteTitle'].includes(document.activeElement?.id) ? '#' + document.activeElement.id : null;
+      const active = document.activeElement;
+      const focused = active instanceof HTMLElement && dom.attributesPanel.contains(active);
+      const selector = !focused ? null : active.dataset.attribute ? '[data-attribute="' + CSS.escape(name) + '"]'
+        : ['contentNoteType', 'contentNoteTitle'].includes(active.id) ? '#' + active.id : null;
       attempt(() => {
         commands.attribute(previous, name, value);
         restoreTarget(previous, advancedOpen);
-        if (focused && selector) dom.attributesPanel.querySelector(selector)?.focus();
+        const restored = selector && dom.attributesPanel.querySelector(selector);
+        if (restored instanceof HTMLElement) restored.focus();
         status('设置已更新，可撤销；保存后写入工作区');
       });
     }
     function render(element = state.selectedVisualElement, { advancedOpen = false } = {}) {
       const previousKey = selectedKey, wasOpen = dom.attributesPanel.querySelector('details')?.open || false;
+      activeHeading?.classList.remove('active-column'); activeHeading = null;
       state.selectedVisualElement?.classList.remove('author-selected'); target = null; selectedKey = null;
       state.selectedVisualElement = element && dom.visualEditor.contains(element) ? element : null;
       dom.attributesPanel.replaceChildren(); dom.contextToolbar.replaceChildren(); dom.contextToolbar.hidden = true;
-      if (!state.selectedVisualElement || state.mode !== 'visual') {
+      if (!element || !state.selectedVisualElement || state.mode !== 'visual') {
         dom.inspectorElement.textContent = '未选择内容'; hint('在正文中选择段落、表格、图片或链接，查看对应设置。'); return;
       }
       const marker = element.closest('.fn-ref,[data-dita-source="fn"]');
@@ -46,22 +74,34 @@
       const owner = element.closest('[data-dita-source="image"],[data-dita-source="xref"]') || (!element.closest('[data-dita-source="table"]') && element.closest('[data-dita-source="note"]'));
       if (owner) { element = owner; state.selectedVisualElement = owner; }
       try { target = commands.capture(element); }
-      catch (error) { dom.inspectorElement.textContent = '引用或修订内容'; hint(error.message); return; }
+      catch (error) { dom.inspectorElement.textContent = '引用或修订内容'; hint(error instanceof Error ? error.message : String(error)); return; }
       element.classList.add('author-selected'); const node = target.node, resource = ['image', 'xref'].includes(node.localName);
-      const table = !resource && node.closest('table'), cell = table && node.closest('entry');
+      const table = resource ? null : node.closest('table'), cell = table ? node.closest('entry') : null;
       selectedKey = [state.root, target.file.path, target.xmlPath].join('\0');
       dom.inspectorElement.textContent = table ? cell ? '单元格' : '表格' : names[node.localName] || '当前内容';
       dom.contextToolbar.hidden = false;
       if (table) {
-        let blocked = ''; try { root.DitaTableCore.inspect(table); } catch (error) { blocked = error.message; }
+        let blocked = '', grid;
+        try { grid = root.DitaTableCore.inspect(table); } catch (error) { blocked = error instanceof Error ? error.message : String(error); }
         const reason = blocked || (!cell ? '请先选择一个单元格' : '');
-        dom.contextToolbar.append(el('span', '表格操作', 'context-label'));
-        for (const [action, label] of [['row-before', '上方插行'], ['row-after', '下方插行'], ['row-delete', '删除行'], ['col-before', '左侧插列'], ['col-after', '右侧插列'], ['col-delete', '删除列'], ['header', cell?.parentElement.parentElement.localName === 'thead' ? '改为正文行' : '设为表头']]) actionButton(action, label, reason);
+        const location = el('span', '表格操作', 'context-label');
+        dom.contextToolbar.append(location);
+        for (const [action, label] of [['row-before', '上方插行'], ['row-after', '下方插行'], ['row-delete', '删除行'], ['col-before', '左侧插列'], ['col-after', '右侧插列'], ['col-delete', '删除列'], ['header', cell?.parentElement?.parentElement?.localName === 'thead' ? '改为正文行' : '设为表头']]) actionButton(action, label, reason);
         actionButton('delete', '删除表格');
         if (blocked) hint(blocked);
-        if (cell && !blocked) {
-          const label = el('label', '当前列宽', 'content-setting-field'), input = el('input'), index = Array.from(cell.parentElement.children).indexOf(cell);
-          input.value = root.DitaTableCore.inspect(table).specs[index]?.getAttribute('colwidth') || '1*'; input.setAttribute('aria-label', '当前列宽'); input.placeholder = '例如 1*、2*、30mm';
+        if (cell?.parentElement && grid) {
+          const row = cell.parentElement;
+          const index = Array.from(row.children).filter(child => child.localName === 'entry').indexOf(cell);
+          const section = row.parentElement?.localName === 'thead' ? '表头' : '正文';
+          const rowIndex = grid.rows.filter(item => item.parentElement === row.parentElement).indexOf(row);
+          const head = element.closest('table')?.tHead;
+          activeHeading = head?.rows[head.rows.length - 1]?.cells[index] ?? null;
+          activeHeading?.classList.add('active-column');
+          const heading = activeHeading?.textContent?.trim().replace(/\s+/g, ' ');
+          location.textContent = section + '第 ' + (rowIndex + 1) + ' 行 · 第 ' + (index + 1) + ' 列' + (heading ? ' · ' + heading : '');
+          location.title = location.textContent;
+          const label = el('label', '当前列宽', 'content-setting-field'), input = el('input');
+          input.value = grid.specs[index]?.getAttribute('colwidth') || '1*'; input.setAttribute('aria-label', '当前列宽'); input.placeholder = '例如 1*、2*、30mm';
           input.addEventListener('change', () => context('width', input.value.trim())); label.append(input); dom.attributesPanel.append(label);
           hint('1* 表示等分列宽，2* 表示两倍比例，30mm 表示固定宽度。');
         }
@@ -75,7 +115,7 @@
         if (node.localName !== 'title') actionButton('remove', '删除' + (names[node.localName] || '当前内容'));
         if (node.localName === 'note') {
           const label = el('label', '说明类型', 'content-setting-field'), select = el('select'); select.id = 'contentNoteType';
-          const types = { ...root.DitaDocumentPresentation.noteTypes }, current = node.getAttribute('type') || 'note';
+          const types = /** @type {Record<string,string>} */ ({ ...root.DitaDocumentPresentation.noteTypes }), current = node.getAttribute('type') || 'note';
           if (!Object.hasOwn(types, current)) types[current] = '当前类型：' + current;
           for (const [value, text] of Object.entries(types)) { const option = el('option', text); option.value = value; select.append(option); }
           select.value = current; select.addEventListener('change', () => writeAttribute('type', select.value)); label.append(select); dom.attributesPanel.append(label);
@@ -87,7 +127,7 @@
         hint(node.localName === 'codeblock' ? '在正文中编辑代码；Enter 换行，Tab / Shift+Tab 调整缩进。' : '文字直接在正文中修改；新增内容使用顶部“插入…”，调整正文类型使用“转换…”。');
       }
       const conditions = [];
-      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) { const product = ancestor.getAttribute('product')?.trim(); if (product) conditions.unshift(product); }
+      for (let ancestor = /** @type {Element|null} */ (node); ancestor; ancestor = ancestor.parentElement) { const product = ancestor.getAttribute('product')?.trim(); if (product) conditions.unshift(product); }
       if (conditions.length) {
         const callout = el('div', '', 'content-condition'); callout.append(el('strong', '型号条件：' + conditions.join(' ∩ ')), el('p', '此条件会约束其中的注脚；当前按型号交付不据此隐藏整段正文。注脚自身的型号请在型号注脚面板修改。')); dom.attributesPanel.append(callout);
       }
@@ -104,6 +144,7 @@
       form.addEventListener('submit', event => { event.preventDefault(); writeAttribute(name.value.trim(), value.value); }); advanced.append(form); dom.attributesPanel.append(advanced);
       if (!dom.contextToolbar.querySelector('button')) dom.contextToolbar.hidden = true;
     }
+    /** @param {Parameters<Commands['context']>[1]|'open-notes'|'edit-resource'} action @param {string} [value] */
     function context(action, value) {
       if (action === 'open-notes') return openNotes();
       if (!target) return;
@@ -117,5 +158,6 @@
     }
     return { render, context };
   }
-  root.DitaInspector = { createController };
-})(window);
+  const api = { createController };
+  if (typeof module !== 'undefined') module.exports = api; else root.DitaInspector = api;
+})(typeof window === 'undefined' ? globalThis : window);

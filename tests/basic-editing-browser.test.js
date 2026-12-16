@@ -90,6 +90,40 @@ test('basic writing commands preserve content, structure, applicability and undo
     await select('#conditioned', 1, 2, '#different'); await paste('拒绝'); assert.equal(await current(), original); assert.match(await page.locator('#status').textContent(), /适用条件/);
     await select('#plain', 3, 3, '#tail'); await paste('外部\n文字', '<p><strong>外部</strong></p><p>文字</p>'); assert.match(await current(), /<p><b>外部<\/b><\/p>/); assert.match(await current(), /<ph id="tail">JKL<\/ph>/); await undo(); assert.equal(await current(), original);
   });
+  await t.test('keyboard navigation retargets table actions before inserting a column', async () => {
+    await select('#params td:first-child', 0);
+    await require('./browser-ui').openProperties(page);
+    await select('#params td:first-child', 0);
+    await page.keyboard.press('Tab');
+    const heading = page.locator('#params thead .active-column');
+    assert.deepEqual(await heading.allTextContents(), ['说明']);
+    await page.keyboard.press('Shift+Tab');
+    assert.deepEqual(await heading.allTextContents(), ['参数']);
+    await page.keyboard.press('Tab');
+    const label = await page.locator('#contextToolbar .context-label').innerText();
+    assert.equal(await current(), original);
+    await page.click('[data-context-action="col-after"]');
+    assert.deepEqual(await page.locator('#params tbody td').allTextContents(), ['A', 'B', '']);
+    assert.match(label, /正文第 1 行.*第 2 列.*说明/);
+    await undo();
+    assert.equal(await current(), original);
+    const fixture = original.replace('<entry>说明</entry>', '<entry>' + '长参数说明'.repeat(20) + '</entry>');
+    await page.evaluate(content => { const A = window.DitaApp; A.setFileContent(A.state.filesMap.get('a.dita'), content); }, fixture);
+    await select('#params td:last-child', 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    try {
+      await require('./browser-ui').openProperties(page);
+      assert.ok(await page.locator('#contextToolbar').evaluate(node => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1));
+      const positions = await page.locator('#contextToolbar button').evaluateAll(nodes => nodes.map(node => node.offsetLeft));
+      assert.deepEqual(positions.slice(0, 3), positions.slice(3, 6));
+      assert.equal(positions[2], positions[7]);
+      assert.ok((await page.locator('#contextToolbar .context-label').getAttribute('title')).endsWith('长参数说明'.repeat(20)));
+    } finally { await page.setViewportSize({ width: 1440, height: 1000 }); }
+    await select('#plain', 0);
+    assert.equal(await heading.count(), 0);
+    assert.equal(await current(), fixture);
+    await require('./browser-ui').closePanel(page);
+  });
   await t.test('Tab moves across header, body and empty cells without cloning or editing the topic', async () => {
     const source = original.replace('<entry>A</entry><entry>B</entry>', '<entry/><entry><p>B</p></entry>');
     await page.evaluate(source => { const A = window.DitaApp; A.setFileContent(A.state.filesMap.get('a.dita'), source); }, source);
