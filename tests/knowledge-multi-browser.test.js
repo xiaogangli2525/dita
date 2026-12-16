@@ -182,6 +182,21 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     await attention.click();
     assert.equal(await visible.count(), 0);
     assert.match(await page.locator('#knowledgeFilterSummary').innerText(), /没有匹配/);
+    await page.click('#knowledgeFilterClear');
+    assert.equal(await visible.count(), 2);
+    assert.equal(await query.evaluate(el => document.activeElement === el), true);
+    await query.evaluate(el => {
+      el.dispatchEvent(new CompositionEvent('compositionstart'));
+      el.value = '未上屏';
+      el.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    });
+    assert.equal(await visible.count(), 2);
+    await query.evaluate(el => {
+      el.value = 'ＴＣＰ文档库';
+      el.dispatchEvent(new CompositionEvent('compositionend'));
+    });
+    assert.equal(await visible.count(), 1);
+    await attention.click();
     await query.fill('tcp文档库');
     assert.equal(await visible.count(), 1);
     assert.equal(await visible.getAttribute('data-source-state'), 'error');

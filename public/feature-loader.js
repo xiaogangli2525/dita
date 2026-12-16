@@ -46,6 +46,7 @@
       '/knowledge/knowledge-metadata-ui.js',
       '/knowledge/knowledge-source-data.js',
       '/knowledge/knowledge-operations.js',
+      '/knowledge/knowledge-collection.js',
       '/knowledge/knowledge-batch.js',
       '/knowledge/knowledge-bulk-sources.js',
       '/knowledge/knowledge-sources.js',

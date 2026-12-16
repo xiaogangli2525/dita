@@ -26,7 +26,7 @@
       if (plan.sources.length && !validModel(plan.model)) throw Error('包含手册来源的方案须填写有效的交付型号，例如 ML307G。');
       error('');
       get('knowledgeQuickIssues').replaceChildren();
-      resetCollectionFilter();
+      collection.reset();
       parts.clear(); recipes.clear(); preferences.clear(); sourceStates.clear(); for (const recipe of plan.sources) recipes.set(sourceKey(recipe.repositoryRoot, recipe.path), recipe);
       get('knowledgeMergeFront').checked = plan.mergeFrontMatter !== false;
       get('knowledgeSemantic').checked = plan.semantic === true;
@@ -149,50 +149,21 @@
       }
       details.append(summary, list); parent.append(details);
     }
-    const query = get('knowledgeCollectionQuery'), attention = get('knowledgeNeedsAttention');
-    function resetCollectionFilter() {
-      query.value = '';
-      attention.setAttribute('aria-pressed', 'false');
-    }
-    // Filters affect visibility only. Validation, retry and delivery always use the complete plan.
-    function filterCollection() {
-      const list = get('knowledgeCollection'), summary = get('knowledgeFilterSummary');
-      const text = query.value.trim().toLowerCase(), pending = attention.getAttribute('aria-pressed') === 'true';
-      let visible = 0;
-      for (const card of list.querySelectorAll('.knowledge-part')) {
-        card.hidden = (pending && card.dataset.needsAttention !== 'true') || !card.dataset.filterText.includes(text);
-        if (!card.hidden) visible++;
-      }
-      list.scrollTop = 0;
-      summary.hidden = !pending && !text;
-      summary.textContent = visible ? '显示 ' + visible + '/' + recipes.size + ' 份 · 筛选不影响核对与导出范围' : '没有匹配的手册，请调整筛选条件。';
-    }
-    query.addEventListener('input', filterCollection);
-    attention.addEventListener('click', () => {
-      attention.setAttribute('aria-pressed', String(attention.getAttribute('aria-pressed') !== 'true'));
-      filterCollection();
+    const collection = root.DitaKnowledgeCollection.bind({
+      query: get('knowledgeCollectionQuery'), attention: get('knowledgeNeedsAttention'), clear: get('knowledgeFilterClear'),
+      list: get('knowledgeCollection'), tools: get('knowledgeCollectionTools'), summary: get('knowledgeFilterSummary')
     });
     function renderCollection() {
       let pending = 0;
       const cards = new Map();
-      const list = get('knowledgeCollection'); list.replaceChildren();
+      const list = get('knowledgeCollection'), scrollTop = list.scrollTop;
+      list.replaceChildren();
       get('knowledgeCount').textContent = parts.size + '/' + recipes.size + ' 份已核对';
       if (!recipes.size) { const p = document.createElement('p'); p.className = 'knowledge-empty'; p.textContent = '从左侧选择功能手册，加入本次发布。\n切换文档库后，可以继续加入其它仓库的手册。'; list.append(p); }
       for (const [key, recipe] of recipes) {
         const raw = parts.get(key), part = raw && root.DitaKnowledgeMetadata.applyMetadata(raw, recipe);
-        const card = document.createElement('article'), title = document.createElement('strong'), source = document.createElement('small'), details = document.createElement('p'), actions = document.createElement('div');
-        card.className = 'knowledge-part'; card.dataset.sourceState = sourceStates.get(key)?.state || (part ? 'success' : 'pending'); title.textContent = recipe.title;
-        card.dataset.filterText = [recipe.title, recipe.repository, recipe.branch, recipe.path, recipe.module].join(' ').toLowerCase();
-        const needsAttention = !part || part.staleMetadata.length > 0;
-        card.dataset.needsAttention = String(needsAttention);
+        const { card, action, actions, progress, needsAttention } = root.DitaKnowledgeCollection.createCard(recipe, part, sourceStates.get(key));
         if (needsAttention) pending++;
-        source.textContent = recipe.repository + (recipe.branch ? ' @ ' + recipe.branch : '') + ' · ' + recipe.path;
-        details.textContent = (part ? '已核对 · ' + part.entries.length + ' 章节 · ' + part.report.included + ' 注脚' : '待重新核对来源') + ' · ' + (recipe.version || '未填文档版本') + ' · ' + (recipe.mode === 'other' ? '通用' : recipe.mode) + ' / ' + (recipe.module || recipe.title);
-        const policy = document.createElement('small'); policy.textContent = (recipe.revision ? '' : '来源：已保存文件；') + '正文：' + (recipe.filterPath || '不过滤') + '；注脚：' + (recipe.prefixes ? '明确型号前缀筛选' : '独立规则') + (part ? '；核对于 ' + new Date(part.capturedAt).toLocaleString('zh-CN', { hour12: false }) : '');
-        if (part?.staleMetadata.length) details.textContent += ' · 检索属性已过期，需核对';
-        if (part?.report.unmarked) details.textContent += ' · ' + part.report.unmarked + ' 条未标适用范围（按交付策略保留）';
-        if (part?.report.oxygenRevisions) details.textContent += ' · 含 ' + part.report.oxygenRevisions + ' 处 Oxygen 修订，请核对发布内容';
-        function action(label, handler) { const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.addEventListener('click', handler); actions.append(button); }
         action(part ? '重新核对' : '核对来源', () => batch([key]));
         action('编辑来源', () => sources.show(recipe));
         if (recipe.repositoryRoot !== A.state.root || (!recipe.revision && recipe.branch !== (A.state.currentBranch || ''))) action('关联当前库', () => {
@@ -204,22 +175,11 @@
         });
         if (part) action('检索属性', () => metadata.show(key, raw, recipe));
         action('移除', () => { parts.delete(key); recipes.delete(key); sourceStates.delete(key); if (!recipes.size) chosenModel = ''; invalidate(); renderCollection(); });
-        const progress = document.createElement('p'); progress.className = 'knowledge-source-state'; progress.textContent = sourceStates.get(key)?.message || '';
-        const disclosure = document.createElement('details'), summary = document.createElement('summary');
-        disclosure.className = 'knowledge-source-policy';
-        summary.textContent = recipe.revision ? '已锁定 Git 版本：' + recipe.revision + ' · 查看过滤条件' : '查看来源与过滤条件';
-        disclosure.append(summary, policy);
-        card.append(title, source, details, progress, disclosure);
         cards.set(key, { card, progress });
         renderNoteIssues(card, sourceStates.get(key)?.noteIssues, recipe, related => batch([key, ...related]));
-        actions.className = 'knowledge-part-actions'; card.append(actions); list.append(card);
+        card.append(actions); list.append(card);
       }
-      get('knowledgeCollectionTools').hidden = recipes.size < 2;
-      if (recipes.size < 2) resetCollectionFilter();
-      attention.textContent = '只看待处理 ' + pending;
-      attention.disabled = pending === 0;
-      if (!pending) attention.setAttribute('aria-pressed', 'false');
-      filterCollection();
+      collection.refresh(recipes.size, pending, scrollTop);
       controls();
       return cards;
     }
