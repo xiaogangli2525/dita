@@ -31,6 +31,7 @@ declare global {
   var DitaVisualCore: typeof import('../public/app-core');
   var DitaDeliveryCore: typeof import('../public/delivery/delivery-core');
   var DitaNoteRulesCore: typeof import('../public/note-rules-core');
+  var DitaProject: typeof import('../public/project');
   var DitaDrafts: typeof import('../public/drafts');
   var DitaDraftStore: typeof import('../public/draft-store');
   var DitaMenuController: typeof import('../public/menu-controller');
