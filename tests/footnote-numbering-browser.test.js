@@ -76,10 +76,50 @@ test('manual footnote numbers share source identity across Author, panel and dia
     await page.evaluate(() => window.DitaApp.openFile('b.dita')); await ready(page); assert.equal(await marker(page, 'B_INLINE').innerText(), '[3]', 'a chapter keeps its selected manual numbering');
     await page.evaluate(() => window.DitaApp.openFile('c.dita')); await ready(page); assert.equal(await marker(page, 'C_INLINE').innerText(), '[1]', 'a Topic outside the selected manual has its own scope');
   });
+  await t.test('filters wait for IME input, reveal hidden hits and reset across manuals', async subtest => {
+    const page = await fresh(subtest);
+    await page.click('#footnotesButton'); await page.waitForSelector('.footnote-card');
+    const search = page.locator('#footnoteSearch');
+    await search.fill('b_inline');
+    assert.deepEqual(await cards(page), ['3']);
+    assert.equal(await page.locator('.footnote-card > .footnote-text mark').innerText(), 'B_INLINE');
+    await search.evaluate(input => {
+      input.dispatchEvent(new CompositionEvent('compositionstart'));
+      input.value = 'A_CMD';
+      input.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    });
+    assert.deepEqual(await cards(page), ['3']);
+    await search.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend')));
+    assert.equal(await page.locator('.footnote-card-context[open] mark').first().innerText(), 'A_CMD');
+    await page.selectOption('#footnoteModel', 'M100');
+    await page.check('#footnoteUnassignedOnly');
+    await page.click('#footnoteFilterClear');
+    assert.equal(await search.evaluate(input => input === document.activeElement), true);
+    assert.deepEqual(await cards(page), ['1', '2', '3', '4']);
+    assert.equal(await page.locator('.footnote-card-context[open]').count(), 0);
+    await page.setViewportSize({ width: 390, height: 480 });
+    const last = page.locator('.footnote-edit-button').last();
+    await last.scrollIntoViewIfNeeded();
+    assert.equal(await last.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + 4, rect.y + 4) === button;
+    }), true);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await search.fill('B_INLINE');
+    await page.selectOption('#mapSelect', 'other.ditamap'); await page.click('.map-open-author');
+    await page.locator('.footnote-card').filter({ hasText: 'C_INLINE' }).waitFor();
+    assert.equal(await search.inputValue(), '');
+    assert.deepEqual(await cards(page), ['1']);
+  });
   await t.test('invalid references show unknown numbers and switching manuals starts a clean sequence', async subtest => {
     const page = await fresh(subtest); await page.click('#footnotesButton'); await page.waitForSelector('.footnote-card');
     await page.evaluate(() => { const a = window.DitaApp, f = a.state.filesMap.get('b.dita'); a.setFileContent(f, f.current.replace('a.dita#a/shared', 'a.dita#a/missing')); });
     await page.waitForFunction(() => document.getElementById('footnotesMessage').textContent.includes('找不到注脚'));
+    await page.setViewportSize({ width: 1100, height: 520 });
+    assert.equal(await page.isVisible('#footnotesMessage'), true);
+    assert.equal(await page.locator('#footnoteList').innerText(), '');
+    assert.equal(await page.locator('#footnoteCount').innerText(), '—');
+    await page.setViewportSize({ width: 1440, height: 1000 });
     assert.equal(await page.locator('#visualEditor [data-fn-number]').count(), 0, 'never leave a plausible stale number after a failed projection');
     await page.selectOption('#mapSelect', 'other.ditamap'); await page.click('.map-open-author'); await page.waitForSelector('.map-topic-surface[data-map-topic-path="c.dita"]'); await ready(page);
     assert.equal(await marker(page, 'C_INLINE').innerText(), '[1]'); await page.click('#previewButton'); await ready(page); assert.equal(await marker(page, 'C_INLINE').innerText(), '[1]');
