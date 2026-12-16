@@ -65,8 +65,16 @@
       A.footnotes?.syncMode();
     });
     dom.visualEditor.addEventListener('keyup', event => {
+      if (state.mode !== 'visual' || event.isComposing) return;
+      // Keyboard events target the editing host. Structural actions must follow the caret.
+      if (['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+        const node = root.getSelection()?.focusNode;
+        const element = selectedAuthorElement(node instanceof Element ? node : node?.parentElement);
+        if (element !== state.selectedVisualElement) { renderInspector(element); A.footnotes?.syncMode(); }
+        return;
+      }
       const element = selectedAuthorElement(event.target);
-      if (element && state.mode === 'visual') { renderInspector(element); A.footnotes?.syncMode(); }
+      if (element) { renderInspector(element); A.footnotes?.syncMode(); }
     });
     dom.visualEditor.addEventListener('focusout', () => {
       if (state.mode !== 'visual') renderInspector(null);
