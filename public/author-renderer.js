@@ -117,6 +117,55 @@
     return marker;
   }
 
+  /** @type {Readonly<Record<string,number>>} */
+  const pixels = { px: 1, in: 96, mm: 96 / 25.4, cm: 96 / 2.54, pt: 96 / 72, pc: 16 };
+
+  /** @param {Element} table */
+  function columnSpecs(table) {
+    const group = elementChildren(table).find(child => child.localName === 'tgroup') || table;
+    /** @type {(Element|null)[]} */
+    const specs = [];
+    // Sparse CALS colnums leave implicit columns. Bound gaps just as in delivery.
+    /** @param {number} count */
+    function fillTo(count) {
+      if (!Number.isInteger(count) || count > 1024) return;
+      while (specs.length < count) specs.push(null);
+    }
+    for (const spec of elementChildren(group)) {
+      if (spec.localName !== 'colspec') continue;
+      const number = Number(spec.getAttribute('colnum'));
+      if (number <= 1024) fillTo(number - 1);
+      specs.push(spec);
+    }
+    if (specs.length) fillTo(Number(group.getAttribute('cols')));
+    return specs;
+  }
+
+  // Only the editing projection is fitted. XML and the width inspector keep
+  // the original CALS values, including omitted widths (one relative unit).
+  /** @param {(Element|null)[]} specs */
+  function columnWidths(specs) {
+    const columns = specs.map(spec => {
+      const width = spec?.getAttribute('colwidth')?.trim() || '';
+      const match = /^(\d+(?:\.\d+)?)(mm|cm|in|pt|pc|px|\*)$/.exec(width);
+      const size = match && Number(match[1]);
+      if (!match || !size || !Number.isFinite(size)) return { fixed: 0, weight: 1 };
+      return match[2] === '*' ? { fixed: 0, weight: size } : { fixed: size * pixels[match[2]], weight: 0 };
+    });
+    const total = columns.reduce((sum, item) => sum + item.fixed, 0);
+    const weights = columns.reduce((sum, item) => sum + item.weight, 0);
+    const flexible = columns.filter(item => item.weight).length;
+    const fraction = (columns.length - flexible) / columns.length;
+    return columns.map(({ fixed, weight }) => {
+      if (weight) return weight / weights * 100 + '%';
+      const share = fixed / total;
+      if (!flexible) return share * 100 + '%';
+      // Keep fixed lengths until the flexible columns have less than 6rem
+      // each on average. On phones reserve their share of the available space.
+      return 'min(' + fixed + 'px, max(' + fraction * share * 100 + 'cqi, ' + share * 100 + 'cqi - ' + flexible * share * 6 + 'rem))';
+    });
+  }
+
   /** @param {Node} node @param {Document} documentRef @param {Context} [ctx] @returns {HTMLElement|Text|null} */
   function renderDitaNode(node, documentRef, ctx = createAuthorContext()) {
     const rendered = renderAuthorNode(node, documentRef, ctx);
@@ -212,14 +261,12 @@
       };
       collectRows(node);
       const htmlTable = documentRef.createElement('table');
-      const specs = Array.from(node.querySelectorAll('colspec')), names = specs.map(spec => spec.getAttribute('colname'));
+      const specs = columnSpecs(node), names = specs.map(spec => spec?.getAttribute('colname'));
       if (specs.length) {
         const colgroup = documentRef.createElement('colgroup');
-        const total = specs.reduce((sum, spec) => sum + (/^\d+(?:\.\d+)?\*$/.test(spec.getAttribute('colwidth') || '') ? parseFloat(spec.getAttribute('colwidth') || '') : 0), 0);
-        for (const spec of specs) {
-          const col = documentRef.createElement('col'), width = spec.getAttribute('colwidth') || '';
-          if (col.style && /^\d+(?:\.\d+)?(?:mm|cm|in|pt|pc|px)$/.test(width)) col.style.width = width;
-          else if (col.style && /^\d+(?:\.\d+)?\*$/.test(width) && total) col.style.width = (parseFloat(width) / total * 100) + '%';
+        for (const width of columnWidths(specs)) {
+          const col = documentRef.createElement('col');
+          if (col.style) col.style.width = width;
           colgroup.appendChild(col);
         }
         htmlTable.appendChild(colgroup);
@@ -238,7 +285,7 @@
           const cell = documentRef.createElement(item.section === 'thead' ? 'th' : 'td');
           cell.ditaSourcePath = sourcePath(entry, ctx);
           cell.setAttribute('data-dita-source', 'entry');
-          const first = names.indexOf(entry.getAttribute('namest')), last = names.indexOf(entry.getAttribute('nameend'));
+          const first = names.indexOf(entry.getAttribute('namest') || ''), last = names.indexOf(entry.getAttribute('nameend') || '');
           if (first >= 0 && last > first) cell.setAttribute('colspan', String(last - first + 1));
           if (/^\d+$/.test(entry.getAttribute('morerows') || '')) cell.setAttribute('rowspan', String(Number(entry.getAttribute('morerows')) + 1));
           cell.setAttribute('data-dita-entry-attrs', JSON.stringify(Object.fromEntries(Array.from(entry.attributes || []).map(attribute => [attribute.name, attribute.value]))));

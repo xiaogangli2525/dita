@@ -8,7 +8,12 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-writing-reliability-')), repo = path.join(temp, 'docs'); await fs.mkdir(repo);
   const source = '<?xml version="1.0" encoding="UTF-8"?>\r\n<!--keep--><topic id="a"><title>MQTT 功能</title><body><p id="text" product="M100">前置 TCP<b>协议</b> 中文 &amp; 保留<fn product="M100">型号差异</fn></p><p id="tail">后续段落</p><table id="params"><title>参数表</title><tgroup cols="2"><colspec colname="left" colnum="1" colwidth="1*"/><colspec colname="right" colnum="2" colwidth="2*"/><tbody><row id="r"><entry id="c" colname="left">参数</entry><entry colname="right">说明</entry></row><row><entry>MQTT</entry><entry>1883</entry></row></tbody></tgroup></table><table id="merged"><tgroup cols="2"><colspec colname="c1"/><colspec colname="c2"/><tbody><row><entry namest="c1" nameend="c2">合并</entry></row></tbody></tgroup></table></body></topic>\r\n<?tail keep?>';
   const second = '<topic id="b"><title>HTTP 功能</title><body><p id="second">另一章节 保持不变</p></body></topic>', map = '<map><title>功能手册</title><topicref href="a.dita"/><topicref href="b.dita"/></map>';
-  await fs.writeFile(path.join(repo, 'a.dita'), source); await fs.writeFile(path.join(repo, 'b.dita'), second); await fs.writeFile(path.join(repo, 'main.ditamap'), map);
+  const wide = second.replace('</body>',
+    '<table id="fixed"><tgroup cols="2"><colspec colwidth="254mm"/><colspec colwidth="1440pt"/>' +
+    '<tbody><row><entry>名称</entry><entry>末列</entry></row></tbody></tgroup></table>' +
+    '<table id="mixed"><tgroup cols="3"><colspec colwidth="240px"/><colspec colnum="3" colwidth="2*"/>' +
+    '<tbody><row><entry>指令</entry><entry>参数</entry><entry>描述</entry></row></tbody></tgroup></table></body>');
+  await fs.writeFile(path.join(repo, 'a.dita'), source); await fs.writeFile(path.join(repo, 'b.dita'), wide); await fs.writeFile(path.join(repo, 'main.ditamap'), map);
   const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' }); git('init'); git('add', '.'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture');
   const port = await new Promise(resolve => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const n = s.address().port; s.close(() => resolve(n)); }); });
   const server = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, DOCS_ROOT: repo, REPOSITORIES_ROOT: temp, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -30,6 +35,30 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
   };
   const paste = async (html, text) => { await page.evaluate(async ({ html, text }) => { const data = { 'text/plain': new Blob([text], { type: 'text/plain' }) }; if (html) data['text/html'] = new Blob([html], { type: 'text/html' }); await navigator.clipboard.write([new ClipboardItem(data)]); }, { html, text }); await page.keyboard.press('Control+v'); };
   await open('main.ditamap');
+  await t.test('fixed and mixed CALS columns fit the chapter and preserve original widths on save', async () => {
+    const measure = id => page.locator('#' + id).evaluate(wrapper => {
+      const cells = Array.from(wrapper.querySelectorAll('td'), cell => cell.getBoundingClientRect());
+      return { overflow: cells.at(-1).right - wrapper.getBoundingClientRect().right, widths: cells.map(cell => cell.width) };
+    });
+    try {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const fixed = await measure('fixed'), mixed = await measure('mixed');
+        assert.ok(Math.abs(fixed.overflow) < 2, 'fixed column overflow ' + fixed.overflow);
+        assert.ok(Math.abs(fixed.widths[1] / fixed.widths[0] - 2) < 0.05);
+        assert.ok(Math.abs(mixed.overflow) < 2 && Math.min(...mixed.widths) > 35);
+        assert.ok(Math.abs(mixed.widths[2] / mixed.widths[1] - 2) < 0.05);
+        if (width === 1440) assert.ok(Math.abs(mixed.widths[0] - 240) < 2);
+      }
+      await select('#fixed td:last-child', 2);
+      await page.keyboard.insertText('补充');
+      await page.click('#saveButton'); await page.waitForSelector('#saveScopeDialog[open]'); await page.click('#saveScopeForm button[type=submit]');
+      await page.waitForFunction(() => !window.DitaApp.saving);
+      assert.equal(await fs.readFile(path.join(repo, 'b.dita'), 'utf8'), wide.replace('末列', '末列补充'));
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
+  });
   await t.test('Map property edits reach the right buffer, undo/redo and filesystem save', async () => {
     await page.locator('#text').click(); await ui.openAdvancedProperties(page); const input = page.locator('input[data-attribute="product"]'); await input.fill('M200'); await input.press('Tab');
     assert.match(await current(), /id="text" product="M200"/); assert.equal(await page.evaluate(() => window.DitaApp.state.activePath), 'main.ditamap');
