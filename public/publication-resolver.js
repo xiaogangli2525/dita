@@ -1,12 +1,24 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @typedef {import('./data-contracts').XmlSourceElement} Xml */
+  /** @typedef {import('./data-contracts').MapEntry} MapNode */
+  /** @typedef {import('./data-contracts').ManualSnapshot['files']} Files */
+  /** @typedef {ReturnType<typeof DitaProfiling.compile>|null} Profile */
+  /** @typedef {{path:string,start:number}} Origin */
+  /** @typedef {Origin & {name:string}} Site */
+  /** @typedef {{path:string,node:Xml,key:string}} Reuse */
+  /** @typedef {(path:string,node:Xml,attrs:Record<string,string>)=>string|void} ReuseGuard */
+  /** @typedef {{tree:Xml,source:string,ids:Map<string,Xml>}} Source */
   const xml = typeof module !== 'undefined' ? require('./xml-source') : root.DitaXmlSource;
   const sax = typeof module !== 'undefined' ? require('./vendor/sax') : root.sax;
   const mapContext = typeof module !== 'undefined' ? require('./map-context') : root.DitaMapContext;
   const manual = typeof module !== 'undefined' ? require('./manual-core') : root.DitaManualCore;
   const topics = new Set(['topic', 'concept', 'task', 'reference']);
   function decode(value = '') { let out = ''; const p = sax.parser(true); p.ontext = s => { out += s; }; p.write('<v>' + value + '</v>').close(); return out; }
+  /** @param {string} value */
   const escape = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  /** @param {string} href @param {string} path */
   function localTarget(href, path) {
     const hash = href.indexOf('#');
     const raw = decodeURIComponent(hash < 0 ? href : href.slice(0, hash));
@@ -19,12 +31,16 @@
     }
     return { path: raw ? parts.join('/') : path, fragment: hash < 0 ? '' : decodeURIComponent(href.slice(hash + 1)) };
   }
+  /** @param {Xml} node @param {(node:Xml,ancestors:Xml[])=>void} visit @param {Xml[]} [ancestors] */
   function walk(node, visit, ancestors = []) {
     visit(node, ancestors);
     for (const child of node.children) if (child.kind === 'element') walk(child, visit, [...ancestors, node]);
   }
+  /** @param {string} source @param {string} path @param {Profile} [profile] @param {{deferInvalidConrefs?:boolean}} [options] */
   function dependencies(source, path, profile, { deferInvalidConrefs = false } = {}) {
+    /** @type {Set<string>} */
     const found = new Set();
+    /** @param {Xml} node */
     function visit(node) {
       if (profile && !profile.keep(node)) return;
       const href = node.attrs.conref || (node.name === 'xref' && decode(node.attrs.type) === 'fn' ? node.attrs.href : '');
@@ -40,6 +56,7 @@
     visit(xml.inspectSource(source));
     return [...found];
   }
+  /** @param {Files} files @param {(path:string)=>Promise<string|null|undefined>} read @param {Profile} [profile] @param {{deferInvalidConrefs?:boolean}} [options] */
   async function loadDependencies(files, read, profile, options) {
     const loaded = new Map(files), requested = new Set(loaded.keys());
     let size = 0;
@@ -52,12 +69,14 @@
           const current = await read(dependency);
           if (current != null) loaded.set(dependency, { path: dependency, current });
         }
-      } catch (e) { throw new Error(path + '：' + e.message, { cause: e }); }
+      } catch (e) { throw new Error(path + '：' + (e instanceof Error ? e.message : String(e)), { cause: e }); }
     }
     return loaded;
   }
+  /** @param {string|undefined} source @param {string} [model] @param {Profile} [profile] */
   function inspectMap(source, model, profile) {
     const excluded = new Set(); let filteredBranches = 0;
+    /** @param {Xml} node @param {string} sourcePath @param {ReturnType<typeof mapContext.inherit>} [parent] */
     function visit(node, sourcePath, parent) {
       const profileAllowed = !profile || profile.keep(node);
       const modelAllowed = !profileAllowed || (sourcePath && !mapContext.isReference(node.name)) || !node.attrs.product || manual.matches([decode(node.attrs.product)], model, profile);
@@ -78,9 +97,12 @@
     if (source) visit(xml.inspectSource(source), '', undefined);
     return { excluded, filteredBranches };
   }
+  /** @param {string} source @param {string} [model] */
   function validateMap(source, model) { inspectMap(source, model); }
+  /** @param {Pick<MapNode,'source'|'children'>} map @param {string} [model] @param {Profile} [profile] */
   function planMap(map, model, profile) {
     const { excluded, filteredBranches } = inspectMap(map.source, model, profile);
+    /** @param {readonly MapNode[]} entries @returns {MapNode[]} */
     function children(entries) {
       return entries.flatMap(entry => {
         if (typeof entry.sourcePath !== 'string') throw new Error('无法匹配 Map 引用位置，请重新打开手册再交付');
@@ -94,10 +116,17 @@
     }
     return { children: excluded.size ? children(map.children || []) : map.children || [], filteredBranches, filtered: excluded.size > 0 };
   }
+  /** @param {Files} files @param {ReturnType<typeof planMap>} plan @param {Profile} [profile] @returns {Files} */
   function scopeFiles(files, plan, profile) {
     if (!plan.filtered) return files;
+    /** @type {Map<string,import('./data-contracts').FileContent>} */
     const scoped = new Map();
-    function add(path) { if (files.has(path) && !scoped.has(path)) scoped.set(path, files.get(path)); }
+    /** @param {string} path */
+    function add(path) {
+      const file = files.get(path);
+      if (file && !scoped.has(path)) scoped.set(path, file);
+    }
+    /** @param {readonly MapNode[]} entries */
     function include(entries) {
       for (const entry of entries) {
         if (entry.type === 'file' && /\.(dita|xml)$/i.test(entry.path)) add(entry.path);
@@ -107,17 +136,30 @@
     include(plan.children);
     for (const [path, file] of scoped) {
       try { dependencies(file.current, path, profile, { deferInvalidConrefs: true }).forEach(add); }
-      catch (error) { throw new Error(path + '：' + error.message, { cause: error }); }
+      catch (error) { throw new Error(path + '：' + (error instanceof Error ? error.message : String(error)), { cause: error }); }
     }
     return scoped;
   }
+  /** @param {Files} files @param {Profile} [profile] @param {ReuseGuard} [guardReuse] */
   function resolveConrefsDetailed(files, profile, guardReuse) {
-    const documents = new Map(), output = new Map(), origins = new Map(), sites = new Map();
-    const issues = new Map(), maxIssues = 100;
+    const documents = /** @type {Map<string,Source>} */ (new Map());
+    const output = /** @type {Map<string,import('./data-contracts').FileContent>} */ (new Map());
+    const origins = /** @type {Map<string,Origin[]>} */ (new Map());
+    const sites = /** @type {Map<string,Site[]>} */ (new Map());
+    /** @type {Map<string,{path:string,message:string,location:{source:string,start:number,end:number}}>} */
+    const issues = new Map();
+    const maxIssues = 100;
     let omittedIssues = false;
-    let activeOrigins = [], activeSites = [];
+    let activeOrigins = /** @type {Origin[]} */ ([]), activeSites = /** @type {Site[]} */ ([]);
+    /** @param {string} path */
+    function documentAt(path) {
+      const doc = documents.get(path);
+      if (!doc) throw new Error('无法读取：' + path);
+      return doc;
+    }
+    /** @param {Xml} tree @param {string} path */
     function indexIds(tree, path) {
-      const ids = new Map();
+      const ids = /** @type {Map<string,Xml>} */ (new Map());
       walk(tree, (node, ancestors) => {
         const topic = [...ancestors, node].reverse().find(n => topics.has(n.name));
         const id = decode(node.attrs.id);
@@ -133,14 +175,16 @@
       const tree = xml.inspectSource(file.current), ids = indexIds(tree, path);
       documents.set(path, { source: file.current, tree, ids });
     }
+    /** @param {string} href @param {string} from @param {string} to */
     function rebase(href, from, to) {
       if (from === to || !href || /^[a-z][a-z\d+.-]*:|^\//i.test(href)) return href;
       const target = localTarget(href, from), base = to.split('/').slice(0, -1), parts = target.path.split('/');
       while (base.length && parts.length && base[0] === parts[0]) { base.shift(); parts.shift(); }
       return [...base.map(() => '..'), ...parts].map(encodeURIComponent).join('/') + (target.fragment ? '#' + target.fragment : '');
     }
+    /** @param {string} path @param {Xml} node @param {string} message */
     function referenceProblem(path, node, message) {
-      const { source } = documents.get(path);
+      const { source } = documentAt(path);
       const key = path + '\n' + node.start;
       if (!issues.has(key)) {
         if (issues.size < maxIssues) issues.set(key, { path, message, location: { source, start: node.start, end: node.end } });
@@ -150,8 +194,9 @@
       return source.slice(node.start, node.close?.end ?? node.end);
     }
     let expansions = 0;
+    /** @param {Xml} node @param {string} origin @param {string} destination @param {string[]} [chain] @param {Reuse[]} [reuseTargets] @returns {string} */
     function render(node, origin, destination, chain = [], reuseTargets) {
-      const doc = documents.get(origin);
+      const doc = documentAt(origin);
       if (profile && !profile.keep(node)) {
         // Leave excluded source intact until the publication pass removes it.
         // Provenance arrays must still line up with its fn/xref source nodes.
@@ -168,7 +213,7 @@
       if (attrs.conref != null) {
         let target;
         try { target = localTarget(decode(attrs.conref), origin); }
-        catch (error) { return referenceProblem(origin, node, '内容引用无效：' + error.message); }
+        catch (error) { return referenceProblem(origin, node, '内容引用无效：' + (error instanceof Error ? error.message : String(error))); }
         const key = target.path + '#' + target.fragment;
         if (chain.includes(key) || chain.length >= 24) return referenceProblem(origin, node, '内容引用循环或层级过深：' + key);
         const targetDoc = documents.get(target.path);
@@ -191,7 +236,7 @@
           if (name !== 'conref' && decode(value) !== '-dita-use-conref-target') attrs[name] = name === 'href' ? escape(rebase(decode(value), origin, destination)) : value;
         }
         delete attrs.conref;
-        if (targets && !reuseTargets) {
+        if (targets && !reuseTargets && guardReuse) {
           // Only the outer conref has the final attribute overrides for this chain.
           for (const target of targets) {
             const blocked = guardReuse(target.path, target.node, attrs);
@@ -218,7 +263,7 @@
       return opening + content + source.slice(node.close.start, node.close.end);
     }
     for (const [path, file] of files) {
-      const doc = documents.get(path);
+      const doc = documentAt(path);
       activeOrigins = [];
       activeSites = [];
       try {
@@ -228,7 +273,7 @@
           indexIds(xml.inspectSource(content), path);
           output.set(path, { ...file, current: content }); origins.set(path, activeOrigins); sites.set(path, activeSites);
         }
-      } catch (e) { throw new Error(path + '：' + e.message, { cause: e }); }
+      } catch (e) { throw new Error(path + '：' + (e instanceof Error ? e.message : String(e)), { cause: e }); }
     }
     if (issues.size) {
       const found = [...issues.values()], first = found[0];
@@ -237,6 +282,7 @@
     }
     return { files: output, origins, sites };
   }
+  /** @param {Files} files */
   function resolveConrefs(files) { return resolveConrefsDetailed(files).files; }
   const api = { decode, escape, walk, localTarget, dependencies, loadDependencies, resolveConrefs, resolveConrefsDetailed, validateMap, planMap, scopeFiles };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaPublicationResolver = api;

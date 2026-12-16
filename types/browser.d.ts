@@ -111,6 +111,7 @@ declare global {
   var DitaReleaseStore: typeof import('../public/delivery/release-store');
   var DitaSave: typeof import('../public/save');
   var DitaManualService: typeof import('../public/manual-service');
+  var DitaPublication: typeof import('../public/publication-core');
   var DitaPublicationResolver: typeof import('../public/publication-resolver');
   var DitaManualDomain: typeof import('../public/manual-domain');
   var DitaManualCore: typeof import('../public/manual-core');

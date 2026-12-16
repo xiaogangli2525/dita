@@ -1,38 +1,47 @@
+// @ts-check
 'use strict';
 (function (root) {
-  const { parseXml, serializeXmlNode, xmlNodePath, visitElementPaths } = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
+  const { parseXml, serializeXmlNode, xmlNodePath, visitElementPaths, isElement, elementChildren } = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
   const assetCore = typeof module !== 'undefined' ? require('./asset-core') : root.DitaAssetCore;
   const presentation = typeof module !== 'undefined' ? require('./document-presentation') : root.DitaDocumentPresentation;
   const { normalizeOxyPIs } = typeof module !== 'undefined' ? require('./oxygen-core') : root.DitaOxygenCore;
   const BODY_TAGS = presentation.bodies, resolveAssetPath = assetCore.resolveAssetPath;
   /** @type {WeakMap<Element, Record<string, string>>} */
   const inertAttributes = new WeakMap();
+  /** @typedef {{topicPath:string,fnCounter:number,sourcePaths?:WeakMap<Element,string>}} Context */
+  /** @param {Node} node @returns {node is Text} */
+  const isText = node => node.nodeType === 3 || node.nodeType === 4;
+  /** @returns {Context} */
   const createAuthorContext = (topicPath = '') => ({ topicPath, fnCounter: 0 });
-  const sourcePath = (node, ctx) => ctx.sourcePaths ? ctx.sourcePaths.get(node) : xmlNodePath(node);
+  /** @param {Element|null} node @param {Context} ctx */
+  const sourcePath = (node, ctx) => ctx.sourcePaths ? (node ? ctx.sourcePaths.get(node) : undefined) : xmlNodePath(node);
 
   // Review decorations map displayed characters back to source text tokens.
   // Keep this identity off attributes so it can never enter serialized DITA.
+  /** @param {Text} node @param {Document} documentRef @param {Context} ctx */
   function authorText(node, documentRef, ctx, exact = false) {
     const value = exact ? node.data : node.data.replace(/\s+/g, ' ');
     const text = documentRef.createTextNode(value);
     const siblings = Array.from(node.parentNode?.childNodes || []).filter(child => child.nodeType === 3 || child.nodeType === 4);
-    text.ditaSourceTextPath = sourcePath(node.parentNode, ctx) + ':' + siblings.indexOf(node);
+    text.ditaSourceTextPath = sourcePath(node.parentNode && isElement(node.parentNode) ? node.parentNode : null, ctx) + ':' + siblings.indexOf(node);
     return text;
   }
 
   // Source-only attributes remain in inert metadata, never active HTML. Keeping
   // them separately also preserves exact XML when adjacent prose is edited.
+  /** @param {Element} element @param {string} name @param {string} value */
   function setAuthorAttribute(element, name, value) {
     const local = name.toLowerCase();
     const unsafeHref = local === 'href' && !assetCore.safeLinkHref(value);
     if (/^(?:on|data-|src|form|xmlns)/.test(local) || ['style', 'class', 'contenteditable', 'autofocus', 'is', 'tabindex'].includes(local) || unsafeHref) {
       let saved = inertAttributes.get(element);
-      if (!saved) { saved = Object.create(null); inertAttributes.set(element, saved); }
+      if (!saved) { saved = /** @type {Record<string,string>} */ (Object.create(null)); inertAttributes.set(element, saved); }
       saved[name] = value;
       element.setAttribute('data-dita-inert-attrs', JSON.stringify(saved));
     } else element.setAttribute(name, value);
   }
 
+  /** @param {Element} node @param {Document} documentRef @param {string} tag @param {Context} ctx */
   function authorHeading(node, documentRef, tag = 'h3', ctx) {
     const heading = documentRef.createElement(tag);
     heading.ditaSourcePath = sourcePath(node, ctx);
@@ -47,16 +56,18 @@
     const doc = parsed || parseXml(source);
     const root = doc.documentElement;
     // Index before rendering or inserting Oxygen wrappers, which can move source nodes.
-    ctx.sourcePaths = new WeakMap();
-    visitElementPaths(root, (node, path) => ctx.sourcePaths.set(node, path));
+    /** @type {WeakMap<Element,string>} */
+    const paths = new WeakMap();
+    ctx.sourcePaths = paths;
+    visitElementPaths(root, (node, path) => paths.set(node, path));
     if (normalizeOxy && /<\?oxy_/.test(source)) normalizeOxyPIs(doc, true);
     const container = documentRef.createElement('article');
     container.ditaSourceContent = source;
-    const sourceTitle = Array.from(root.childNodes).find(node => node.localName === 'title');
+    const sourceTitle = elementChildren(root).find(node => node.localName === 'title');
     const title = sourceTitle ? authorHeading(sourceTitle, documentRef, 'h2', ctx) : documentRef.createElement('h2');
     // The command prefix is a presentation-only span. Do not split source text
     // during review, whose character offsets map to the original XML token.
-    if (!normalizeOxy && title.childNodes.length === 1 && title.firstChild.nodeType === 3) {
+    if (!normalizeOxy && title.childNodes.length === 1 && title.firstChild && isText(title.firstChild)) {
       const text = title.firstChild;
       const prefix = /^AT[+^][A-Z0-9_]+(?:[=?])?\s+(?=\S)/i.exec(text.data);
       if (prefix) {
@@ -68,9 +79,12 @@
       }
     }
     container.appendChild(title);
-    const summary = Array.from(root.childNodes).find(node => node.localName === 'shortdesc');
-    if (summary) container.appendChild(renderDitaNode(summary, documentRef, ctx));
-    const body = Array.from(root.childNodes).find(node => BODY_TAGS.has(node.localName));
+    const summary = elementChildren(root).find(node => node.localName === 'shortdesc');
+    if (summary) {
+      const description = renderDitaNode(summary, documentRef, ctx);
+      if (description) container.appendChild(description);
+    }
+    const body = elementChildren(root).find(node => BODY_TAGS.has(node.localName));
     const bodyContainer = documentRef.createElement('div');
     bodyContainer.setAttribute('data-dita-body', 'true');
     if (body) {
@@ -89,6 +103,7 @@
     return container;
   }
 
+  /** @param {Element} node @param {Document} documentRef @param {boolean} inline @param {Context} ctx */
   function renderFootnoteMarker(node, documentRef, inline, ctx) {
     const marker = documentRef.createElement('sup'); marker.className = 'fn-ref';
     marker.setAttribute('data-dita-source', node.localName);
@@ -102,17 +117,19 @@
     return marker;
   }
 
+  /** @param {Node} node @param {Document} documentRef @param {Context} [ctx] @returns {HTMLElement|Text|null} */
   function renderDitaNode(node, documentRef, ctx = createAuthorContext()) {
     const rendered = renderAuthorNode(node, documentRef, ctx);
-    if (rendered && node.nodeType === 1) rendered.ditaSourcePath = sourcePath(node, ctx);
+    if (rendered && isElement(node)) rendered.ditaSourcePath = sourcePath(node, ctx);
     return rendered;
   }
 
+  /** @param {Node} node @param {Document} documentRef @param {Context} ctx @returns {HTMLElement|Text|null} */
   function renderAuthorNode(node, documentRef, ctx) {
-    if (node.nodeType === 3 || node.nodeType === 4) {
+    if (isText(node)) {
       return authorText(node, documentRef, ctx);
     }
-    if (node.nodeType !== 1) return null;
+    if (!isElement(node)) return null;
     const tag = node.localName;
     if (tag === 'title') return null;
     if (tag === 'shortdesc') {
@@ -144,11 +161,12 @@
       const element = documentRef.createElement('pre');
       element.setAttribute('data-dita-source', tag);
       for (const attribute of Array.from(node.attributes || [])) setAuthorAttribute(element, attribute.name, attribute.value);
+      /** @param {Node} child @returns {HTMLElement|Text|null} */
       function exactChild(child) {
-        if (child.nodeType === 3 || child.nodeType === 4) return authorText(child, documentRef, ctx, true);
+        if (isText(child)) return authorText(child, documentRef, ctx, true);
         const rendered = renderDitaNode(child, documentRef, ctx);
-        if (rendered && child.nodeType === 1 && child.localName !== 'image' && child.localName !== 'fn' && !(child.localName === 'xref' && child.getAttribute('type') === 'fn')) {
-          rendered.replaceChildren(...Array.from(child.childNodes).map(exactChild).filter(Boolean));
+        if (rendered && isElement(rendered) && isElement(child) && child.localName !== 'image' && child.localName !== 'fn' && !(child.localName === 'xref' && child.getAttribute('type') === 'fn')) {
+          rendered.replaceChildren(...Array.from(child.childNodes).map(exactChild).filter(node => node !== null));
         }
         return rendered;
       }
@@ -161,7 +179,7 @@
       element.src = '/api/asset?path=' + encodeURIComponent(resolveAssetPath(href, ctx));
       const presentation = assetCore.imagePresentation(node);
       element.alt = presentation.alt;
-      const dimensions = ['width', 'height'].filter(name => presentation[name]).map(name => name + ':' + presentation[name] + ';').join('');
+      const dimensions = /** @type {const} */ (['width', 'height']).filter(name => presentation[name]).map(name => name + ':' + presentation[name] + ';').join('');
       if (dimensions) element.setAttribute('style', dimensions);
       element.setAttribute('data-dita-source', 'image');
       element.setAttribute('data-dita-original', serializeXmlNode(node));
@@ -179,12 +197,14 @@
       // other DITA table metadata that has no direct HTML equivalent.
       wrapper.setAttribute('data-dita-original', serializeXmlNode(node));
       for (const attribute of Array.from(node.attributes || [])) setAuthorAttribute(wrapper, attribute.name, attribute.value);
-      const sourceTitle = Array.from(node.childNodes).find(child => child.localName === 'title');
+      const sourceTitle = elementChildren(node).find(child => child.localName === 'title');
       if (sourceTitle) wrapper.appendChild(authorHeading(sourceTitle, documentRef, 'h3', ctx));
+      /** @type {{node:Element,section:string}[]} */
       const rows = [];
+      /** @param {Element} current */
       const collectRows = (current, section = 'tbody') => {
         for (const child of Array.from(current.childNodes || [])) {
-          if (child.nodeType !== 1) continue;
+          if (!isElement(child)) continue;
           const nextSection = child.localName === 'thead' || child.localName === 'tbody' ? child.localName : section;
           if (child.localName === 'row') rows.push({ node: child, section: nextSection });
           else collectRows(child, nextSection);
@@ -195,7 +215,7 @@
       const specs = Array.from(node.querySelectorAll('colspec')), names = specs.map(spec => spec.getAttribute('colname'));
       if (specs.length) {
         const colgroup = documentRef.createElement('colgroup');
-        const total = specs.reduce((sum, spec) => sum + (/^\d+(?:\.\d+)?\*$/.test(spec.getAttribute('colwidth') || '') ? parseFloat(spec.getAttribute('colwidth')) : 0), 0);
+        const total = specs.reduce((sum, spec) => sum + (/^\d+(?:\.\d+)?\*$/.test(spec.getAttribute('colwidth') || '') ? parseFloat(spec.getAttribute('colwidth') || '') : 0), 0);
         for (const spec of specs) {
           const col = documentRef.createElement('col'), width = spec.getAttribute('colwidth') || '';
           if (col.style && /^\d+(?:\.\d+)?(?:mm|cm|in|pt|pc|px)$/.test(width)) col.style.width = width;
@@ -204,6 +224,7 @@
         }
         htmlTable.appendChild(colgroup);
       }
+      /** @type {Map<string,HTMLTableSectionElement>} */
       const htmlSections = new Map();
       for (const item of rows) {
         const row = item.node;
@@ -211,7 +232,8 @@
         tr.ditaSourcePath = sourcePath(row, ctx);
         tr.setAttribute('data-dita-row-attrs', JSON.stringify(Object.fromEntries(Array.from(row.attributes || []).map(attribute => [attribute.name, attribute.value]))));
         tr.setAttribute('data-dita-section', item.section);
-        if (row.getAttribute('outputclass')) tr.setAttribute('data-dita-outputclass', row.getAttribute('outputclass'));
+        const outputClass = row.getAttribute('outputclass');
+        if (outputClass) tr.setAttribute('data-dita-outputclass', outputClass);
         for (const entry of row.children) {
           const cell = documentRef.createElement(item.section === 'thead' ? 'th' : 'td');
           cell.ditaSourcePath = sourcePath(entry, ctx);
@@ -221,7 +243,7 @@
           if (/^\d+$/.test(entry.getAttribute('morerows') || '')) cell.setAttribute('rowspan', String(Number(entry.getAttribute('morerows')) + 1));
           cell.setAttribute('data-dita-entry-attrs', JSON.stringify(Object.fromEntries(Array.from(entry.attributes || []).map(attribute => [attribute.name, attribute.value]))));
           for (const child of entry.childNodes || []) {
-            const rendered = child.nodeType === 3
+            const rendered = isText(child) && child.nodeType === 3
               ? authorText(child, documentRef, ctx, true)
               : renderDitaNode(child, documentRef, ctx);
             if (rendered) cell.appendChild(rendered);
@@ -231,7 +253,7 @@
         let section = htmlSections.get(item.section);
         if (!section) {
           section = documentRef.createElement(item.section === 'thead' ? 'thead' : 'tbody');
-          section.ditaSourcePath = sourcePath(row.parentNode, ctx);
+          section.ditaSourcePath = sourcePath(row.parentNode && isElement(row.parentNode) ? row.parentNode : null, ctx);
           htmlSections.set(item.section, section);
           htmlTable.appendChild(section);
         }
@@ -245,7 +267,7 @@
       element.setAttribute('data-dita-source', tag);
       for (const attr of Array.from(node.attributes || [])) setAuthorAttribute(element, attr.name, attr.value);
       for (const child of node.childNodes) {
-        if (child.nodeType !== 1) continue;
+        if (!isElement(child)) continue;
         if (['li', 'sli'].includes(child.localName)) {
           const item = documentRef.createElement('li');
           item.ditaSourcePath = sourcePath(child, ctx);
@@ -268,7 +290,7 @@
       for (const attribute of Array.from(node.attributes || [])) setAuthorAttribute(element, attribute.name, attribute.value);
       element.setAttribute('data-dita-source', tag);
       for (const child of node.childNodes) {
-        if (child.localName === 'title') {
+        if (isElement(child) && child.localName === 'title') {
           // Author presents container titles as real headings. Keeping the
           // heading in the visual tree also lets the source serializer map it
           // back to the original DITA <title> without forcing source editing.
@@ -301,10 +323,10 @@
       const el = documentRef.createElement('dl');
       el.setAttribute('data-dita-source', 'dl');
       for (const child of node.childNodes) {
-        if (child.nodeType !== 1) continue;
+        if (!isElement(child)) continue;
         if (child.localName === 'dlentry') {
           for (const entry of child.childNodes) {
-            if (entry.nodeType !== 1) continue;
+            if (!isElement(entry)) continue;
             if (entry.localName === 'dt') {
               const dt = documentRef.createElement('dt');
               dt.ditaSourcePath = sourcePath(entry, ctx);
@@ -342,7 +364,7 @@
     if (tag === 'ins') {
       const el = documentRef.createElement('span');
       el.className = 'oxy-insert';
-      if (node.hasAttribute('data-oxy-index')) el.setAttribute('data-oxy-index', node.getAttribute('data-oxy-index'));
+      if (node.hasAttribute('data-oxy-index')) el.setAttribute('data-oxy-index', node.getAttribute('data-oxy-index') || '');
       if (node.hasAttribute('data-author')) el.title = '插入 — ' + node.getAttribute('data-author');
       for (const child of node.childNodes) {
         const rendered = renderDitaNode(child, documentRef, ctx);
@@ -354,7 +376,7 @@
       const el = documentRef.createElement('span');
       el.className = 'oxy-delete';
       el.textContent = node.textContent;
-      if (node.hasAttribute('data-oxy-index')) el.setAttribute('data-oxy-index', node.getAttribute('data-oxy-index'));
+      if (node.hasAttribute('data-oxy-index')) el.setAttribute('data-oxy-index', node.getAttribute('data-oxy-index') || '');
       if (node.hasAttribute('data-author')) el.title = '删除 — ' + node.getAttribute('data-author');
       return el;
     }
@@ -363,7 +385,7 @@
       el.className = 'oxy-comment';
       const comment = node.getAttribute('data-comment');
       const author = node.getAttribute('data-author');
-      if (node.hasAttribute('data-oxy-index')) el.setAttribute('data-oxy-index', node.getAttribute('data-oxy-index'));
+      if (node.hasAttribute('data-oxy-index')) el.setAttribute('data-oxy-index', node.getAttribute('data-oxy-index') || '');
       if (comment) el.title = (author ? author + '：' : '') + comment;
       for (const child of node.childNodes) {
         const rendered = renderDitaNode(child, documentRef, ctx);
@@ -372,12 +394,13 @@
       return el;
     }
     const inline = new Set(['cmd', 'info', 'term', 'dt', 'dd', 'keyword', 'q', 'sub', 'sup', 'u', 'varname', 'parmname', 'tm', 'menucascade', 'uicontrol', 'state', 'boolean', 'cmdname', 'userinput', 'systemoutput', 'msgph', 'option', 'apiname']);
+    /** @type {Record<string,string>} */
     const semantic = { parml: 'dl', pt: 'dt', pd: 'dd', sub: 'sub', sup: 'sup', q: 'q', tt: 'code' };
     const element = documentRef.createElement(semantic[tag] || (inline.has(tag) ? 'span' : 'div'));
     element.setAttribute('data-dita-source', tag);
     for (const attribute of Array.from(node.attributes || [])) setAuthorAttribute(element, attribute.name, attribute.value);
     for (const child of node.childNodes) {
-      if (child.localName === 'title') {
+      if (isElement(child) && child.localName === 'title') {
         element.appendChild(authorHeading(child, documentRef, 'h3', ctx));
         continue;
       }

@@ -57,3 +57,16 @@ const projected = table(tableSource).groups[0].rows[0].cells[0];
 projected.node.getAttribute('id');
 // @ts-expect-error Column coordinates must be numeric.
 projected.column = 'c1';
+
+import { preparePublication } from '../public/publication-core';
+import { resolveConrefsDetailed } from '../public/publication-resolver';
+import { renderDitaNode } from '../public/author-renderer';
+import type { CapturePublication } from '../public/data-contracts';
+const prepared: CapturePublication = preparePublication({ map: manual.map, files: manual.files });
+resolveConrefsDetailed(prepared.files, null, (path, node) => node.attrs.conref ? path : undefined);
+// @ts-expect-error Reference guards must provide a diagnostic or allow the reuse.
+resolveConrefsDetailed(prepared.files, null, () => true);
+// @ts-expect-error Rules identify source offsets by number within each file.
+preparePublication({ map: manual.map, files: manual.files, ruleConfirmed: new Map([['a.dita', new Set(['3'])]]) });
+// @ts-expect-error A rendered text node has no XML attributes, and some nodes are omitted.
+renderDitaNode(tableSource, document).getAttribute('product');
