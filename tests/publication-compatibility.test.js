@@ -143,14 +143,14 @@ test('publication refuses Map xml:base instead of publishing an incorrectly reso
   assert.throws(() => publication.preparePublication({ map: { source, children: [{ type: 'file', path: 'a.dita' }] }, files }), /xml:base/);
   assert.throws(() => resolver.validateMap('<map><topichead xml:base="topics/"><topicref href="a.dita"/></topichead></map>', ''), /xml:base/);
 });
-test('missing normal links and Markdown merged cells stop instead of producing a broken manual', async () => {
+test('missing links stop delivery and both formats retain merged columns', async () => {
   buildMockDom();
   const m = { title: 'Manual', children: [{ type: 'file', path: 'a.dita' }] };
   const files = current => new Map([['a.dita', { current }]]);
   await assert.rejects(core.exportMapToHtml({ map: m, files: files('<topic id="a"><body><p><xref href="missing.dita#b">Broken</xref></p></body></topic>') }), /链接目标/);
   const table = '<topic id="a"><body><table><tgroup cols="2"><colspec colname="c1"/><colspec colname="c2"/><tbody><row><entry namest="c1" nameend="c2">Merged</entry></row></tbody></tgroup></table></body></topic>';
   assert.match(await core.exportMapToHtml({ map: m, files: files(table) }), /colspan="2"/);
-  await assert.rejects(core.exportMapToMarkdown({ map: m, files: files(table) }), /合并单元格/);
+  assert.match(await core.exportMapToMarkdown({ map: m, files: files(table) }), /<td colspan="2">Merged<\/td>/);
 });
 
 test('duplicate IDs introduced by reuse and ambiguous fragment relocation fail explicitly', () => {

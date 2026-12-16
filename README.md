@@ -259,7 +259,7 @@ An `fn` with an `id` is a reusable definition. Reference it with `xref type="fn"
 
 Footnote references may target another local workspace file, including a resource file outside the published Map. Repeated references share one definition and number across chapters. Local same-element `conref` chains are expanded in the publication copy, keeping local attributes/IDs and rebasing relative image paths. Dependency reads include current unsaved buffers and participate in stale-snapshot checks. Resource-only Map references supply reusable content without adding chapters. HTML and Markdown use the same prepared publication snapshot and filtering rules.
 
-Local DITA links are rewritten to explicit document anchors. Missing targets stop export. CALS column/row spans are retained in HTML; Markdown rejects merged cells explicitly instead of flattening them into misleading columns. Simple tables and footnotes in tables/lists use the same publication context. See [compatibility verification and supported boundaries](docs/publication-compatibility.md).
+Local DITA links are rewritten to explicit document anchors. Missing targets stop export. Markdown keeps simple pipe tables and embeds HTML tables for CALS row and column spans. Choose a reader that allows embedded HTML. Simple tables and footnotes in tables/lists use the same publication context. See [compatibility verification and supported boundaries](docs/publication-compatibility.md).
 
 ![Model footnotes workspace](docs/assets/model-footnotes-preview.png)
 

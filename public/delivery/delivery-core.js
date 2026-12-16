@@ -6,7 +6,7 @@
   const assets = typeof module !== 'undefined' ? require('../asset-core') : root.DitaAssetCore;
   const structure = typeof module !== 'undefined' ? require('./document-structure') : root.DitaDocumentStructure;
   const presentation = typeof module !== 'undefined' ? require('../document-presentation') : root.DitaDocumentPresentation;
-  const { renderHtmlDocument } = typeof module !== 'undefined' ? require('./delivery-document') : root.DitaDeliveryDocument;
+  const { renderHtmlDocument, renderFootnotes } = typeof module !== 'undefined' ? require('./delivery-document') : root.DitaDeliveryDocument;
   const { highlightMarkdown, renderMarkdownToHtml } = typeof module !== 'undefined' ? require('./markdown-preview') : root.DitaMarkdownPreview;
   const { collectPreviewPaths } = typeof module !== 'undefined' ? require('../manual-core') : root.DitaManualCore;
   function createDeliveryCore({ parseXml, normalizeOxyPIs, resolveAssetPath }) {
@@ -101,8 +101,7 @@ function htmlColumns(specs) {
     return '<col' + (size ? ' style="width:' + size + '"' : '') + '/>';
   }).join('') + '</colgroup>' : '';
 }
-function htmlTable(node, ctx) {
-  const { title, groups } = structure.table(node);
+function htmlTable(node, ctx, { title, groups } = structure.table(node)) {
   const caption = title ? '<caption' + htmlAttributes(title, ctx) + '>' + htmlChildren(title, ctx) + '</caption>' : '';
   const description = Array.from(node.childNodes).filter(child => child.localName === 'desc').map(child => ditaToHtml(child, ctx)).join('');
   function rows(items, tag) {
@@ -239,7 +238,14 @@ async function exportMapToHtml(options) {
   return html;
 }
 
+// A blank physical line terminates a CommonMark HTML block, including
+// inside <pre>. Keep those line breaks as text in the rendered HTML.
+function mdHtmlBlock(html) {
+  return '\n\n' + html.replace(/\r\n?|\n/g, '&#10;') + '\n\n';
+}
+
 function markdownFootnote(node, ctx) {
+  if (ctx.hasTableSpans) return ditaToHtml(node, ctx);
   const entry = footnoteReference(node, ctx);
   if (!entry) return '';
   const { node: target, number: index, refs } = entry;
@@ -290,6 +296,7 @@ function renderMdInline(node, ctx, inCell) {
 
 
 function ditaToMarkdown(node, ctx = createContext()) {
+  if (node.localName === 'table' || node.localName === 'simpletable') return mdTable(node, ctx);
   const anchor = publicationAnchor(node, ctx);
   return (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>\n' : '') + renderDitaMarkdown(node, ctx);
 }
@@ -348,7 +355,6 @@ function renderDitaMarkdown(node, ctx) {
     return r;
   }
 
-  if (tag === 'table' || tag === 'simpletable') return mdTable(node, ctx);
   if (tag === 'dl' || tag === 'parml') return mdDl(node, ctx);
 
   if (tag === 'fn') return markdownFootnote(node, ctx);
@@ -386,7 +392,7 @@ function mdBlocks(node, ctx) {
 }
 
 function blockStart(text) {
-  return /^(?:`{3,}|#{1,6} |[-*] |\d+\. |>|\||<a id=)/.test(text);
+  return /^(?:`{3,}|#{1,6} |[-*] |\d+\. |>|\||<a id=|<(?:table|div)\b)/.test(text);
 }
 
 function mdList(node, ordered, ctx) {
@@ -409,7 +415,14 @@ function mdAnchor(node, ctx) {
 }
 
 function mdTable(node, ctx) {
-  const { title, groups } = structure.table(node);
+  const layout = structure.table(node);
+  const { title, groups } = layout;
+  const spans = row => row.cells.some(cell => cell.width > 1 || cell.height > 1);
+  if (groups.some(group => group.headers.some(spans) || group.rows.some(spans))) {
+    // Use the same validated grid, anchors, filtered notes and embedded images
+    // as HTML delivery. Never expand spans into repeated or ambiguous values.
+    return mdHtmlBlock(htmlTable(node, ctx, layout));
+  }
   const caption = title ? mdInline(title, ctx).trim() + '\n\n' : '';
   const description = Array.from(node.childNodes).filter(child => child.localName === 'desc').map(child => ditaToMarkdown(child, ctx)).join('');
   function cellText(cell) {
@@ -417,9 +430,9 @@ function mdTable(node, ctx) {
     // Each GFM row must occupy one physical line, even for several DITA blocks.
     return mdAnchor(cell, ctx) + text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join('<br>').replace(/(\\*)\|/g, (_, slashes) => '&#92;'.repeat(slashes.length) + '\\|');
   }
-  return '\n' + caption + description + groups.map(({ group, columns, head, headers, body, rows }) => {
+  const anchor = mdAnchor(node, ctx);
+  return (anchor ? anchor + '\n\n' : '\n') + caption + description + groups.map(({ group, columns, head, headers, body, rows }) => {
     const allRows = [...headers, ...rows], cols = Math.max(1, columns);
-    if (allRows.some(row => row.cells.some(cell => cell.width > 1 || cell.height > 1))) throw new Error('Markdown 表格不支持合并单元格，请选择 HTML 导出');
     let output = group === node ? '' : mdAnchor(group, ctx);
     if (output) output += '\n\n';
     allRows.forEach((row, i) => {
@@ -474,6 +487,7 @@ async function exportMapToMarkdown(options) {
   sections.forEach((sec, i) => { md += (i + 1) + '. [' + mdText(sec.title) + '](#sec-' + i + ')\n'; });
   md += '\n---\n\n';
   sections.forEach((sec, i) => { md += '<a id="sec-' + i + '"></a>\n\n## ' + mdText(sec.title) + '\n\n' + sec.body + '\n'; });
+  if (ctx.htmlFootnotes?.length) md += mdHtmlBlock(renderFootnotes(ctx.htmlFootnotes));
   if (ctx.mdFootnotes.length) {
     md += '\n---\n\n**脚注**\n\n';
     ctx.mdFootnotes.forEach(f => { md += f + '\n'; });

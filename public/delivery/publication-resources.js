@@ -53,6 +53,10 @@
     }
     // Collect anchors and image references in the same parse. Drop each topic
     // before opening the next, keeping only the shared note definitions alive.
+    // Decide the note format before the first reference, even when a later
+    // chapter contains the first raw table. Markdown markers inside raw HTML
+    // would be displayed literally by CommonMark readers.
+    let hasTableSpans = false;
     prepared.entries.forEach(({ path }, index) => {
       const file = prepared.files.get(path);
       if (!file) throw new Error('找不到交付文件：' + path);
@@ -61,6 +65,8 @@
       /** @param {Element} node */
       function visit(node) {
         if (node.localName === 'fn') return;
+        if ((node.localName === 'entry' || node.localName === 'stentry') && (node.getAttribute('namest') || node.getAttribute('spanname') ||
+            Number(node.getAttribute('morerows')) > 0)) hasTableSpans = true;
         if (node.getAttribute('id')) {
           const fragment = structure.fragment(node);
           const title = node.localName === 'title' && node.parentNode === doc.documentElement;
@@ -80,7 +86,7 @@
     }
     /** @type {Map<string,string>} */
     const imageDataCache = loadImageBytes ? await readImages([...paths], loadImageBytes) : new Map();
-    return { anchors, noteDefinitions, imageDataCache };
+    return { anchors, noteDefinitions, imageDataCache, hasTableSpans };
   }
   const api = { prepare };
   if (typeof module !== 'undefined') module.exports = api;

@@ -336,9 +336,11 @@ test('CALS spanning cells account for occupied columns and never flatten a merge
   const input = { map: { title: '资源', children: [{ type: 'file', path: 'a.dita' }] }, files: new Map([['a.dita', { current: xml }]]) };
   const html = await core.exportMapToHtml(input);
   assert.ok(html.includes('<td rowspan="2">A</td><td colspan="2">B</td></tr><tr><td></td><td>C</td>'));
-  await assert.rejects(core.exportMapToMarkdown(input), /合并单元格/);
+  const md = await core.exportMapToMarkdown(input);
+  assert.ok(md.includes(html.match(/<table>[\s\S]*?<\/table>/)[0]));
   input.files.get('a.dita').current = xml.replace('colname="c">C', 'colname="a">C');
   await assert.rejects(core.exportMapToHtml(input), /重叠/);
+  await assert.rejects(core.exportMapToMarkdown(input), /a\.dita.*重叠/);
 });
 
 test('wrapped inline AT commands use code span whitespace in prose and tables, without literal break tags', async () => {
@@ -378,4 +380,25 @@ test('both delivery formats limit concurrent image reads and report every failur
     } }), { name: 'AbortError' });
     assert.ok(requested <= 4);
   }
+});
+
+test('merged Markdown tables retain shared notes, unique anchors and blank lines inside code', async () => {
+  buildMockDom();
+  const xml = '<topic id="t"><title>参数</title><body>' +
+    '<p><xref type="fn" href="#t/shared"/><xref href="#t/cell">表内</xref><xref href="#t/table">表格</xref></p>' +
+    '<simpletable><strow><stentry>普通</stentry><stentry>表格</stentry></strow></simpletable>' +
+    '<table id="table"><title>表名</title><tgroup cols="2"><tbody><row id="row">' +
+    '<entry id="cell" morerows="1"><xref type="fn" href="#t/shared"/><codeblock>AT+TEST\n\n  &lt;ok&gt;</codeblock></entry>' +
+    '<entry>甲</entry></row><row><entry>乙<fn>独立注脚</fn></entry></row></tbody></tgroup></table>' +
+    '<fn id="shared">共用说明</fn></body></topic>';
+  const input = { map: { title: '参数', children: [{ type: 'file', path: 'a.dita' }] }, files: new Map([['a.dita', { current: xml }]]) };
+  const md = await core.exportMapToMarkdown(input);
+  assert.match(md, /\| 普通 \| 表格 \|/);
+  assert.match(md, /rowspan="2"/);
+  assert.match(md, /AT\+TEST&#10;&#10; {2}&lt;ok&gt;/);
+  assert.equal(md.match(/共用说明/g).length, 1);
+  assert.equal(md.match(/href="#fn-1"/g).length, 2);
+  assert.equal(md.match(/id="fn-2"/g).length, 1);
+  for (const name of ['table', 'row', 'cell']) assert.equal(md.split('id="sec-0-node-t%2F' + name + '"').length, 2);
+  assert.doesNotMatch(md, /\[\^\d+\]/);
 });
