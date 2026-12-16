@@ -23,6 +23,8 @@ declare global {
   var DitaTemplatePdf: typeof import('../public/delivery/template-pdf');
   var DitaTemplatePdfV1: typeof import('../public/delivery/template-pdf-v1');
   var DitaTemplateCore: typeof import('../public/delivery/template-core');
+  var DitaAiComposer: typeof import('../public/ai/ai-composer');
+  var DitaAiScanFilters: typeof import('../public/ai/ai-scan-filters');
   var DitaAiScanView: typeof import('../public/ai/ai-scan-view');
   var DitaAiProposalView: typeof import('../public/ai/ai-proposal-view');
   var DitaPublicationResources: typeof import('../public/delivery/publication-resources');

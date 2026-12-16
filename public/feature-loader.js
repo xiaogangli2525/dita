@@ -16,6 +16,8 @@
       '/ai/ai-connection.js',
       '/ai/ai-scan-store.js',
       '/ai/ai-scan-queue.js',
+      '/ai/ai-composer.js',
+      '/ai/ai-scan-filters.js',
       '/ai/ai-scan-view.js',
       '/ai/ai-scan.js',
       '/ai/ai-proposal-view.js',
