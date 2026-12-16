@@ -182,6 +182,27 @@ test('saved source provenance flags an ignored input used in an otherwise clean 
   const ordinary = await call('capture', recipe(root)); assert.equal(ordinary.provenance.dirty, false);
   const local = await call('capture', { ...recipe(root), filterPath: 'local.ditaval' }); assert.equal(local.provenance.dirty, true);
 });
+test('batch retries only busy reads, stops on cancellation or workspace change and bounds repeated failures', async () => {
+  const { createBatchCapture } = require('../public/knowledge/knowledge-batch');
+  for (const reason of ['busy', 'cancel', 'switched', 'conflict']) {
+    let calls = 0;
+    const controller = new AbortController();
+    const api = {
+      token: 'original',
+      async request() {
+        calls++;
+        if (reason === 'conflict') return new Response('changed source', { status: 409 });
+        if (reason === 'cancel') setImmediate(() => controller.abort());
+        if (reason === 'switched') setImmediate(() => { api.token = 'other'; });
+        return new Response('busy', { status: 429 });
+      },
+      error: response => response.text()
+    };
+    const expected = { busy: /busy/, cancel: /已取消/, switched: /工作区已切换/, conflict: /changed source/ };
+    await assert.rejects(createBatchCapture({ api }).collect({}, 'ML307G', controller.signal), expected[reason]);
+    assert.equal(calls, reason === 'busy' ? 4 : 1);
+  }
+});
 test('simultaneous catalog requests share the two active source slots', async t => {
   const { roots: [root], call } = await setup(t);
   const results = await Promise.allSettled(Array.from({ length: 3 }, () => call('catalog', { repositoryRoot: root })));

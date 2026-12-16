@@ -83,7 +83,8 @@
     "lib/git-commit.js",
     "lib/workspace-tools.js",
     "lib/pdf-export.js",
-    "lib/knowledge-book.js"
+    "lib/knowledge-book.js",
+    "lib/knowledge-index.js"
   ],
   "include": [
     "public/ai/**/*.js",

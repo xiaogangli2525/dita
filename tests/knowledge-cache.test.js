@@ -136,6 +136,16 @@ test('concurrent same-manual exports share inference; one cancellation does not 
   controller.abort(); release(); await rejected;
   assert.equal((await second).stats.rebuiltManuals, 1); assert.equal(calls, 1);
 });
+test('a failed progress callback detaches only its export and the other subscriber can populate the cache', async t => {
+  const ctx = await setup(t), value = book(manual('shared')), updates = [];
+  const failed = ctx.builder.book(value, { force: true, onProgress() { throw Error('stream closed'); } });
+  const other = ctx.builder.book(value, { force: true, onProgress: info => updates.push(info) });
+  const [, result] = await Promise.all([assert.rejects(failed, /stream closed/), other]);
+  assert.equal(result.stats.rebuiltManuals, 1);
+  assert.ok(updates.some(info => info.done === 1 && info.total === 1));
+  assert.equal((await ctx.builder.book(value)).stats.reusedManuals, 1);
+  assert.equal(ctx.calls(), 1);
+});
 test('cancelling all subscribers never caches partial vectors and permits a later rebuild', async t => {
   const ctx = await setup(t); let release; const gate = new Promise(resolve => { release = resolve; });
   const builder = createIndexBuilder({ cache: ctx.cache, generate: async (...args) => { await gate; return generate(...args); } });

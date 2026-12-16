@@ -1,6 +1,20 @@
 // @ts-check
 'use strict';
 (function (root) {
+  /** @param {number} delay @param {AbortSignal} [signal] @returns {Promise<void>} */
+  function waitForSlot(delay, signal) {
+    return new Promise(resolve => {
+      const timer = setTimeout(finish, delay);
+      function finish() {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', finish);
+        resolve();
+      }
+      if (signal?.aborted) finish();
+      else signal?.addEventListener('abort', finish, { once: true });
+    });
+  }
+
   /** @param {Pick<import('./knowledge-contracts').CapturePorts,'api'|'ditaCore'> & {
    * state:Pick<import('../data-contracts').WorkspaceState,'root'|'filesMap'>}} A */
   function createBatchCapture(A) {
@@ -9,13 +23,25 @@
       const workspace = A.api.token;
       /** @param {'capture'|'verify'} endpoint @param {object} body */
       async function post(endpoint, body) {
-        if (signal?.aborted) throw Error('已取消核对');
-        const response = await A.api.request('/api/knowledge/' + endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
-        if (endpoint === 'capture' && response.status === 422) {
-          const details = await response.json();
-          throw Object.assign(Error(details.error), { noteIssues: details.noteIssues });
+        const payload = JSON.stringify(body);
+        // Cancelled server work can still occupy a slot when the next batch starts.
+        // Retry only admission failures for these two read-only requests.
+        for (let attempt = 0; ; attempt++) {
+          if (signal?.aborted) throw Error('已取消核对');
+          if (workspace !== A.api.token) throw Error('工作区已切换，请重新核对');
+          const response = await A.api.request('/api/knowledge/' + endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: payload, signal });
+          if (response.status === 429 && attempt < 3) {
+            await response.text();
+            await waitForSlot(80 * 2 ** attempt, signal);
+            continue;
+          }
+          if (endpoint === 'capture' && response.status === 422) {
+            const details = await response.json();
+            throw Object.assign(Error(details.error), { noteIssues: details.noteIssues });
+          }
+          if (!response.ok) throw Error(await A.api.error(response));
+          return response.json();
         }
-        if (!response.ok) throw Error(await A.api.error(response)); return response.json();
       }
       /** @type {import('./knowledge-contracts').KnowledgeBundle} */
       const bundle = await post('capture', { ...recipe, model });

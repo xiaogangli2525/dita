@@ -1,6 +1,8 @@
 export {};
 declare global {
   var DitaWorkspaceView: typeof import('../public/workspace/workspace-view');
+  var DitaKnowledgeChunkPreview: typeof import('../public/knowledge/knowledge-chunk-preview');
+  var DitaKnowledgeSources: typeof import('../public/knowledge/knowledge-sources');
   var DitaKnowledgeBulkSources: typeof import('../public/knowledge/knowledge-bulk-sources');
   var DitaFootnotePresentation: typeof import('../public/footnote-presentation');
   var DitaAuthorCommands: typeof import('../public/editor/author-commands');
