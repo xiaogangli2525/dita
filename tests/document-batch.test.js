@@ -174,3 +174,41 @@ test('pre-upgrade prepared journals can safely roll back a consumed staging file
   assert.deepEqual(await f.disk(), f.originals);
   await f.clean();
 });
+
+test('a duplicate path in a damaged recovery plan leaves all backups and original bytes untouched', async t => {
+  const f = await fixture(t), id = randomUUID();
+  const key = createHash('sha256').update(f.root).digest('hex');
+  const journal = path.join(f.directory, key + '.json');
+  const entry = { name: 'manual.ditamap', before: createHash('sha256').update(f.originals[0]).digest('hex'), after: 'a'.repeat(64) };
+  const record = JSON.stringify({ root: f.root, pid: process.pid, host: os.hostname(), id, phase: 'prepared', entries: [entry, entry] });
+  const backup = path.join(f.root, '.dita-batch-' + id + '-0.previous');
+  await fs.mkdir(f.directory);
+  await fs.writeFile(journal, record);
+  await fs.writeFile(backup, f.originals[0]);
+  await assert.rejects(createDocumentBatch(f).recover(f.root), { status: 409, message: /恢复记录/ });
+  assert.deepEqual(await f.disk(), f.originals);
+  assert.deepEqual(await fs.readFile(backup), f.originals[0]);
+  assert.equal(await fs.readFile(journal, 'utf8'), record);
+});
+
+test('a damaged single-file recovery header cannot consume the only retained draft', async t => {
+  const f = await fixture(t), id = randomUUID();
+  const key = createHash('sha256').update(f.root).digest('hex');
+  const folder = path.join(f.directory, 'single', key);
+  const journal = path.join(folder, id + '.save');
+  const header = { name: 'manual.ditamap', pid: process.pid, host: os.hostname(), exchange: 'false', draftBytes: 5 };
+  const record = JSON.stringify(header) + '\ndraft';
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(journal, record);
+  await assert.rejects(createDocumentBatch(f).recover(f.root), /恢复记录无效/);
+  assert.deepEqual(await f.disk(), f.originals);
+  assert.equal(await fs.readFile(journal, 'utf8'), record);
+});
+
+test('the batch writer enforces the recovery file-count limit before processing requests', async t => {
+  const f = await fixture(t), { MAX_FILES } = require('../lib/document-batch');
+  const requests = Array(MAX_FILES + 1).fill(f.requests[0]);
+  await assert.rejects(createDocumentBatch(f).save(f.root, requests), { status: 400, message: /每批请选择/ });
+  assert.deepEqual(await f.disk(), f.originals);
+  await f.clean();
+});
