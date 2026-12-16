@@ -16,6 +16,8 @@
 .dita-preview p { margin:8px 0 12px; }
 #visualEditor > [data-dita-source="shortdesc"] { margin-block:0; padding-block:4px 18px; color:var(--doc-muted); border:0; border-bottom:1px solid var(--paper-grid); border-radius:0; }
 .map-topic-surface > [data-dita-source="shortdesc"] { margin:0 0 22px; padding:10px 14px; border:0; border-left:3px solid var(--paper-grid); background:var(--code-bg); color:var(--doc-muted); border-radius:0 4px 4px 0; }
+/* Mixed CALS column lengths respond to the chapter width, including when a panel opens. */
+.dita-preview [data-dita-source="table"] { container-type:inline-size; }
 .dita-preview table { width:100%; table-layout:fixed; border-collapse:collapse; margin:14px 0 22px; font-size:14px; line-height:1.7; }
 .dita-preview th, .dita-preview td { padding:10px 12px; border:1px solid var(--doc-grid); vertical-align:top; overflow-wrap:anywhere; word-break:normal; text-align:left; }
 .dita-preview th { background:var(--table-header); color:var(--paper-ink); font-weight:650; }
