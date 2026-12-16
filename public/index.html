@@ -227,12 +227,24 @@
         <button id="footnotesTab" type="button" role="tab" aria-selected="false">型号注脚</button>
       </div>
       <section id="footnotesPanel" class="footnotes-panel" hidden aria-label="型号注脚管理">
-        <div class="footnote-panel-intro"><div class="footnote-panel-title"><h2>当前手册</h2><button id="panelNewFootnoteButton" class="note-create-action" type="button" title="先在正文放置光标，再新增注脚">＋ 新增</button></div><button id="noteRulesButton" type="button" class="note-rules-open">导出型号规则（不改原文）</button><p id="footnoteScope">当前功能文档</p></div>
-        <div class="footnote-stats"><div><strong id="footnoteCount">0</strong><span>条注脚</span></div><div><strong id="footnoteUnassigned">0</strong><span>条待确认</span></div></div>
-        <div class="footnote-filters"><label>适用型号<select id="footnoteModel"><option value="">全部型号</option></select></label><input id="footnoteSearch" type="search" placeholder="查找命令、参数或注脚内容" aria-label="查找注脚"/></div>
-        <label class="note-pending-filter"><input id="footnoteUnassignedOnly" type="checkbox"/>仅看待确认适用范围</label>
-        <p class="footnote-scope-hint">按型号查看差异；双击正文中的注脚标记可编辑。</p>
-        <div class="footnote-list-heading"><span id="footnoteResultCount">0 条注脚</span><button id="footnoteRefresh" type="button">刷新</button></div>
+        <div class="footnote-panel-title">
+          <h2 id="footnoteScope">当前功能文档</h2>
+          <button id="panelNewFootnoteButton" class="note-create-action" type="button" title="先在正文放置光标，再新增注脚">＋ 新增</button>
+        </div>
+        <div class="footnote-stats">
+          <span><strong id="footnoteCount">—</strong> 条注脚 · <strong id="footnoteUnassigned">—</strong> 待确认</span>
+          <button id="noteRulesButton" type="button" title="待确认注脚会保留在交付中。独立规则只在导出时生效，不改原文。">导出型号规则</button>
+        </div>
+        <div class="footnote-filters">
+          <input id="footnoteSearch" type="search" placeholder="查找命令、参数或注脚内容" aria-label="查找注脚"/>
+          <select id="footnoteModel" aria-label="适用型号"><option value="">全部型号</option></select>
+          <label class="note-pending-filter"><input id="footnoteUnassignedOnly" type="checkbox"/>仅看待确认</label>
+        </div>
+        <div class="footnote-list-heading">
+          <span id="footnoteResultCount" role="status"></span>
+          <button id="footnoteFilterClear" type="button" hidden>清空筛选</button>
+          <button id="footnoteRefresh" type="button">刷新</button>
+        </div>
         <p id="footnotesMessage" class="footnote-message" role="status"></p>
         <div id="footnoteList" class="footnote-list"></div>
       </section>

@@ -5,10 +5,31 @@
     const $ = id => document.getElementById(id);
     const panel = $('footnotesPanel');
     let shown = false, notes = [], revision = '', generation = 0, timer;
+    let query = '', composing = false, available = false;
+    const search = $('footnoteSearch');
     const expandedContexts = new Set();
     let editing = null, scopePath = '', peekNote = null, peekMarker = null, peekGeneration = 0;
     const peek = $('footnotePeek');
     const picker = root.DitaNoteScope.createPicker(A, 'footnote', 'footnoteEditForm', 'footnoteProducts');
+    function resetFilters() {
+      composing = false;
+      search.value = query = '';
+      $('footnoteModel').value = '';
+      $('footnoteUnassignedOnly').checked = false;
+      $('footnoteFilterClear').hidden = true;
+    }
+    function clearResults() {
+      notes = [];
+      available = false;
+      $('footnoteCount').textContent = '—';
+      $('footnoteUnassigned').textContent = '—';
+      $('footnoteResultCount').textContent = '';
+      $('footnoteList').replaceChildren();
+    }
+    function showScope(path) {
+      $('footnoteScope').title = path || '当前功能文档';
+      $('footnoteScope').textContent = path?.split('/').pop() || '当前功能文档';
+    }
     function setScope(path) {
       hidePeek();
       const changed = scopePath !== path;
@@ -17,13 +38,12 @@
       if (changed) {
         // Do not leave actionable notes from the previous document on screen
         // while the new manual is being captured by the debounced refresh.
-        notes = [];
         expandedContexts.clear();
-        $('footnoteScope').textContent = path || '当前功能文档';
-        $('footnoteCount').textContent = '—';
-        $('footnoteUnassigned').textContent = '—';
-        $('footnoteResultCount').textContent = '';
-        $('footnoteList').replaceChildren(el('p', 'footnote-empty', '正在读取注脚…'));
+        clearResults();
+        resetFilters();
+        $('footnoteModel').replaceChildren(new Option('全部型号', ''));
+        showScope(path);
+        error('正在读取注脚…');
       }
       scheduleRefresh();
     }
@@ -37,21 +57,33 @@
     function syncMode() { panel.hidden = !shown || A.state.mode === 'review'; }
     function error(message) { $('footnotesMessage').textContent = message; }
     function draw() {
-      const model = $('footnoteModel').value, query = $('footnoteSearch').value;
+      const model = $('footnoteModel').value, term = query.trim();
+      const filtered = Boolean(model || term || $('footnoteUnassignedOnly').checked);
+      $('footnoteFilterClear').hidden = !filtered;
+      if (!available) return;
+      const highlight = term && new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+      function marked(tag, cls, value) {
+        const match = highlight && highlight.exec(value);
+        if (!match) return el(tag, cls, value);
+        const node = el(tag, cls);
+        node.append(value.slice(0, match.index), el('mark', '', match[0]), value.slice(match.index + match[0].length));
+        return node;
+      }
       const matches = core.filterNotes(notes, model, query).filter(note => !$('footnoteUnassignedOnly').checked || note.unmarked);
       $('footnoteCount').textContent = String(notes.length);
       $('footnoteUnassigned').textContent = String(notes.filter(note => note.unmarked).length);
-      $('footnoteResultCount').textContent = matches.length + ' 条注脚';
+      $('footnoteResultCount').textContent = filtered ? '匹配 ' + matches.length + ' / ' + notes.length + ' 条' : notes.filter(note => note.common).length + ' 条已确认通用';
       const list = $('footnoteList'); list.replaceChildren();
+      list.scrollTop = 0;
       if (!matches.length) list.append(el('p', 'footnote-empty', notes.length ? '没有匹配注脚。试试其他型号，或取消“仅看待确认”。' : '还没有注脚。在编写模式将光标放到正文文字后，点击“新增注脚”。'));
       for (const note of matches) {
         const card = el('article', 'footnote-card');
         const header = el('div', 'footnote-card-heading');
         header.append(el('span', 'footnote-number', note.label || String(note.index + 1)),
-          el('span', !note.unmarked ? 'footnote-model-badge' : 'footnote-unassigned', note.common ? '已确认通用' : note.conditions.join(' ∩ ') || '待确认适用范围'));
+          marked('span', !note.unmarked ? 'footnote-model-badge' : 'footnote-unassigned', note.common ? '已确认通用' : note.conditions.join(' ∩ ') || '待确认适用范围'));
         const text = note.text || (note.referenced ? '引用注脚，请在引用源中维护。' : '（空注脚）');
         const excerpt = Array.from(text.split('\n').slice(0, 3).join('\n')).slice(0, 150).join('').trimEnd();
-        card.append(header, el('p', 'footnote-text', excerpt === text ? text : excerpt + '…'));
+        card.append(header, marked('p', 'footnote-text', excerpt === text ? text : excerpt + '…'));
         const actions = el('div', 'footnote-actions');
         const locate = el('button', '', '定位正文'); locate.type = 'button'; locate.addEventListener('click', () => focus(note));
         const edit = el('button', 'footnote-edit-button', '编辑注脚'); edit.type = 'button'; edit.disabled = false;
@@ -62,17 +94,19 @@
         actions.append(edit, locate, rules); card.append(actions);
         const context = el('details', 'footnote-card-context');
         const key = note.path + '\n' + note.xmlPath;
-        context.open = expandedContexts.has(key);
+        const hiddenHit = highlight && !card.querySelector('mark') &&
+          [text, note.context, note.path].some(value => value && highlight.test(value));
+        context.open = expandedContexts.has(key) || Boolean(hiddenHit);
         const disclosure = el('summary', '', excerpt === text ? '命令上下文与来源' : '完整注脚、命令上下文与来源');
         disclosure.addEventListener('click', () => {
           if (context.open) expandedContexts.delete(key);
           else expandedContexts.add(key);
         });
         context.append(disclosure);
-        if (excerpt !== text) context.append(el('p', 'footnote-text', text));
-        if (note.context) context.append(el('p', 'footnote-context', note.context));
+        if (excerpt !== text) context.append(marked('p', 'footnote-text', text));
+        if (note.context) context.append(marked('p', 'footnote-context', note.context));
         context.append(el('p', 'note-card-impact', (note.reused ? '公共来源 · ' : '本地注脚 · ') + (note.usages?.length || 0) + ' 处使用（当前手册）'),
-          el('small', 'footnote-path', note.path));
+          marked('small', 'footnote-path', note.path));
         card.append(context); list.append(card);
       }
       syncMode();
@@ -170,17 +204,17 @@
     }
     async function refresh(force = false) {
       if (!shown || A.state.mode === 'review') return;
-      if (scopePath && !A.state.filesMap.has(scopePath) && !A.state.maps.some(map => map.path === scopePath)) { scopePath = A.state.activePath; A.notePresentation.setScope(scopePath); }
+      if (scopePath && !A.state.filesMap.has(scopePath) && !A.state.maps.some(map => map.path === scopePath)) { setScope(A.state.activePath); }
       const key = signature();
       if (!force && key === revision) { syncMode(); return; }
       revision = key;
       const token = ++generation, workspace = A.api.token;
       const activePath = scopePath || A.state.activePath;
       const active = A.state.filesMap.get(activePath) || A.state.maps.find(map => map.path === activePath);
-      $('footnoteScope').textContent = activePath || '当前功能文档';
+      showScope(activePath);
       error(active ? '正在读取注脚…' : '先从左侧打开一份功能手册。');
       try {
-        if (!active) { notes = []; draw(); return; }
+        if (!active) { clearResults(); return; }
         const data = await A.notePresentation.ready();
         if (token !== generation || workspace !== A.api.token || activePath !== (scopePath || A.state.activePath)) return;
         notes = data.notes;
@@ -189,14 +223,26 @@
         const models = new Set(([...(A.project?.value.models || []), ...data.models]).filter(root.DitaModelDiscovery.isModel));
         for (const model of [...models].sort()) $('footnoteModel').add(new Option(model, model));
         if (Array.from($('footnoteModel').options).some(option => option.value === previous)) $('footnoteModel').value = previous;
+        available = true;
         draw();
-        const common = notes.filter(note => note.common).length;
-        error(common + ' 条已确认通用 · 待确认注脚会保留在交付中。独立规则只在导出中应用，可打开规则预览。');
-      } catch (e) { if (token === generation) { notes = []; draw(); error('读取失败：' + e.message); } }
+        error('');
+      } catch (e) {
+        if (token !== generation || workspace !== A.api.token) return;
+        clearResults();
+        error('读取失败：' + e.message);
+      }
     }
     function scheduleRefresh() { clearTimeout(timer); if (shown) timer = setTimeout(() => refresh(), 180); }
     $('footnoteModel').addEventListener('change', draw);
-    $('footnoteSearch').addEventListener('input', draw);
+    function commitSearch() {
+      if (query === search.value) return;
+      query = search.value;
+      draw();
+    }
+    search.addEventListener('compositionstart', () => { composing = true; });
+    search.addEventListener('compositionend', () => { composing = false; commitSearch(); });
+    search.addEventListener('input', event => { if (!composing && !event.isComposing) commitSearch(); });
+    $('footnoteFilterClear').addEventListener('click', () => { resetFilters(); draw(); search.focus(); });
     $('footnoteUnassignedOnly').addEventListener('change', draw);
     $('footnoteRefresh').addEventListener('click', () => refresh(true));
     function restoreOrigin(target, applied = false) {
