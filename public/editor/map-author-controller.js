@@ -17,12 +17,13 @@
    * session: {upsertMap(map: MapEntry): void, updateMapTitle(path: string, title: string): void, setAuthorPaths(paths: string[]): void},
    * dom: {visualEditor: HTMLElement, editor: HTMLTextAreaElement},
    * ditaCore: {collectPreviewPaths(entries: readonly MapEntry[]): readonly MapEntry[],
-   * createAuthorTopic(source: string, document: Document, review: boolean, path: string): HTMLElement,
+   * parseXml(source: string): Document,
+   * createAuthorTopic(source: string, document: Document, review: boolean, path: string, parsed: Document): HTMLElement,
    * updateCurrentFromVisual(state: null, dom: {visualEditor: HTMLElement}, source: string, tracking?: boolean): string},
    * api: Pick<WorkspaceApi, 'token' | 'request'> & Partial<Pick<WorkspaceApi, 'error'>>,
    * events: {on(name: string, handler: () => void): unknown, emit(name: string): void},
    * validateXml(source: string): unknown, setStatus(message: string, error?: boolean): void}} ports
-   * @param {{load(path: string): Promise<DocumentState>, documentLabel(file: DocumentState): string,
+   * @param {{load(path: string): Promise<DocumentState>, documentLabel(file: DocumentState, parsed?: Document): string,
    * setFileContent(file: DocumentState, content: string, options: Partial<InputHistoryEdit> & {updateEditor: boolean, render: boolean}): unknown,
    * takeHistory(file: DocumentState, event?: Event): InputHistoryEdit | undefined,
    * renderAuthorSurface(file: DocumentState, surface: HTMLElement): void, trackingActive?(file: DocumentState): boolean | undefined,
@@ -157,7 +158,7 @@
           const header = document.createElement('div');
           header.className = 'map-topic-header';
           const name = document.createElement('strong');
-          name.textContent = item.file ? documentLabel(item.file) : item.entry.title || item.entry.path;
+          name.textContent = item.entry.title || item.entry.path;
           const path = document.createElement('small');
           path.textContent = item.entry.path;
           header.append(name, path);
@@ -169,7 +170,10 @@
             topic.append(error);
           } else {
             try {
-              const surface = ditaCore.createAuthorTopic(item.file.current, document, state.mode === 'review', item.entry.path);
+              const parsed = ditaCore.parseXml(item.file.current);
+              // Read the original title before review mode normalizes Oxygen markers.
+              name.textContent = documentLabel(item.file, parsed);
+              const surface = ditaCore.createAuthorTopic(item.file.current, document, state.mode === 'review', item.entry.path, parsed);
               surface.className = 'map-topic-surface';
               surface.dataset.mapTopicPath = item.entry.path;
               surface.contentEditable = state.mode === 'visual' ? 'true' : 'false';
