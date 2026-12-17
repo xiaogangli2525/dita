@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { parseXml, parseSource, serializeXmlNode, cloneDitaNode, isElement, elementChildren, visitElementPaths } = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
+  const { parseXml, parseSource, serializeXmlNode, isElement, elementChildren, visitElementPaths } = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
   const { createAuthorTopic, originalInertAttributes } = typeof module !== 'undefined' ? require('./author-renderer') : root.DitaAuthorRenderer;
   const presentation = typeof module !== 'undefined' ? require('./document-presentation') : root.DitaDocumentPresentation;
   const { decode } = typeof module !== 'undefined' ? require('./manual-core') : root.DitaManualCore;
@@ -177,7 +177,9 @@
       ? root
       : elementChildren(root).find(node => BODY_TAGS.has(node.localName));
     const bodyName = bodyNames.get(root.localName);
-    const bodyClone = sourceBody ? cloneDitaNode(sourceBody, document) : bodyName && document.createElement(bodyName);
+    // Every child is rebuilt from the visual surface below. Copy only the
+    // container and its attributes, even for a many-thousand-cell body.
+    const bodyClone = sourceBody ? /** @type {Element} */ (sourceBody.cloneNode(false)) : bodyName && document.createElement(bodyName);
     if (!bodyClone) throw new Error(`No DITA body found in <${root.localName}>`);
     const sourceTitle = elementChildren(root).find(node => node.localName === 'title');
     const visualTitle = elementChildren(visualContainer).find(node => node.localName === 'h2');
@@ -387,7 +389,8 @@
       const oldProjection = projectionOf(oldNode);
       if (authorSignature(node) === authorSignature(oldProjection)) return source.slice(span.start, span.end);
       const visual = node.ditaVisualNode;
-      if (!tracking && visual?.parentElement?.closest('[data-dita-body]') && node.localName === 'p' && oldNode.localName === 'p' &&
+      if (!tracking && visual?.parentElement?.closest('[data-dita-body]') && (node.localName === 'p' || node.localName === 'entry') &&
+          oldNode.localName === node.localName &&
           visual?.childNodes.length === 1 && visual.firstChild && isText(visual.firstChild) &&
           plain(visual.firstChild) && span.gaps.length === 1 && span.gaps[0].length === 1 &&
           span.gaps[0][0].kind === 'text' && oldNode.textContent !== visual.firstChild.data) {
