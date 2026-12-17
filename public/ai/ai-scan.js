@@ -22,22 +22,34 @@
       (!/\.ditamap$/i.test(run.snapshot.path) || sourceFor(run, run.snapshot.path) === run.snapshot.content);
     const outdated = run => !contextCurrent(run) || run.profile !== profile() ||
       [...run.snapshot.files].some(([path, file]) => sourceFor(run, path) !== file.current);
-    function resolve(run, ref) {
-      const record = run.records.get(ref.id), path = record.input.path;
-      const file = run.snapshot.files.get(path), source = sourceFor(run, path);
-      if (source === file.current) return { ...record, source };
+    function revision(run, path) {
+      const source = sourceFor(run, path);
       let indexed = run.live.get(path);
       if (indexed?.source !== source) {
-        indexed = { source, records: core.rebase(file, source, run.byPath.get(path), run.snapshot.map, run.snapshot.noteRules?.config) };
+        const file = run.snapshot.files.get(path);
+        indexed = { source, ...core.indexRevision(file, source, run.byPath.get(path), run.snapshot.map, run.snapshot.noteRules?.config) };
         run.live.set(path, indexed);
       }
-      const match = indexed.records.get(ref.id);
+      return indexed;
+    }
+    function resolve(run, ref) {
+      const record = run.records.get(ref.id), path = record.input.path;
+      const source = sourceFor(run, path);
+      if (source === run.snapshot.files.get(path).current) return { ...record, source };
+      const match = revision(run, path).matches.get(ref.id);
       return match ? { ...match, source } : null;
     }
     function findingState(run, key, finding) {
+      if (!contextCurrent(run)) return 'stale';
       const receipt = run.applied.get(key);
-      if (receipt && !resolve(run, receipt)) return 'applied';
-      return contextCurrent(run) && finding.evidence.every(ref => resolve(run, ref)) ? 'pending' : 'stale';
+      // Losing the original quote is not proof that the accepted edit survived.
+      // Undo restores the normal pending check. Other cited passages must still match.
+      if (receipt && !resolve(run, receipt.ref)) {
+        const live = revision(run, receipt.path).blocks.get(receipt.xmlPath);
+        if (!live || live.length !== receipt.block.length || live.some((value, i) => value !== receipt.block[i])) return 'stale';
+        return finding.evidence.every(ref => ref.id === receipt.ref.id || resolve(run, ref)) ? 'applied' : 'stale';
+      }
+      return finding.evidence.every(ref => resolve(run, ref)) ? 'pending' : 'stale';
     }
     function controls() {
       const busy = Boolean(controller) || loading;
@@ -171,7 +183,9 @@
                     };
                   },
                   applied() {
-                    run.applied.set(key, ref);
+                    const block = revision(run, path).blocks.get(item.xmlPath);
+                    if (block) run.applied.set(key, { ref, path, xmlPath: item.xmlPath, block });
+                    else run.applied.delete(key);
                     render(key);
                   }
                 });
