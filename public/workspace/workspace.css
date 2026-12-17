@@ -27,6 +27,9 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; back
 .sidebar .view-panel { overflow:auto; overscroll-behavior:contain; }
 .sidebar #searchView { overflow:auto; overscroll-behavior:contain; }
 .sidebar .outline { flex:1; min-height:0; padding:4px 16px 20px; }
+.sidebar .outline-item.level-1 { color:var(--text); font-weight:600; }
+.sidebar .outline-item + .outline-item.level-1 { margin-top:6px; border-top:1px solid var(--border); }
+.sidebar .outline-item:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .sidebar .outline-item { padding-block:8px; line-height:1.55; white-space:normal; overflow-wrap:anywhere; color:var(--muted); }
 .sidebar .workspace-search { padding:0 18px 18px; }
 .sidebar .workspace-search-results { max-height:180px; }

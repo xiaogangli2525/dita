@@ -30,10 +30,40 @@ test('workspace UI keeps keyboard focus, pending choices and long-dialog control
   await page.locator('.view-tab[data-view=map]').focus();await page.keyboard.press('End');assert.equal(await page.locator('.view-tab[tabindex="0"]').count(),1);assert.equal(await page.locator('#searchView').isVisible(),true);await page.keyboard.press('Home');
  });
  await check('outline matches source identities, ignores metadata titles and updates while writing',async()=>{
+  await page.evaluate(() => {
+    window.firstBody = document.querySelector('#visualEditor p');
+    window.outlineParses = 0;
+    const parse = DOMParser.prototype.parseFromString;
+    DOMParser.prototype.parseFromString = function (...args) { window.outlineParses++; return parse.apply(this, args); };
+    window.finishOutlineCount = () => { DOMParser.prototype.parseFromString = parse; return window.outlineParses; };
+  });
   await page.click('.view-tab[data-view=outline]');assert.deepEqual(await page.locator('.outline-item').allTextContents(),['Alpha','First section','Second section']);
   await page.getByRole('button',{name:'Second section',exact:true}).click();assert.equal(await page.locator('#visualEditor .author-focus').innerText(),'Second section');
+  assert.equal(await page.evaluate(() => window.finishOutlineCount()), 0);
+  assert.equal(await page.evaluate(() => window.firstBody === document.querySelector('#visualEditor p')), true);
   const heading=page.locator('#visualEditor h3').last();await heading.click();await page.keyboard.press('End');await page.keyboard.insertText(' Updated');await page.waitForFunction(()=>document.getElementById('outline').textContent.includes('Updated'));await page.click('#authorUndoButton');
   assert.equal(await page.evaluate(()=>window.DitaApp.state.filesMap.get('a.dita').current),source);
+ });
+ await check('manual outline resolves repeated XML paths in the correct chapter without remounting', async () => {
+  await open('main.ditamap');
+  await page.waitForSelector('.map-topic-surface[data-map-topic-path="b.dita"]');
+  await page.click('.view-tab[data-view=outline]');
+  assert.deepEqual(await page.locator('.outline-item').allTextContents(), ['Alpha', 'First section', 'Second section', 'Beta']);
+  await page.evaluate(() => { window.originalChapters = [...document.querySelectorAll('.map-topic-surface')]; });
+  await page.locator('#outline').getByRole('button', { name: 'Beta', exact: true }).click();
+  assert.equal(await page.locator('.map-topic-surface[data-map-topic-path="b.dita"] h2.author-focus').innerText(), 'Beta');
+  assert.ok(await page.evaluate(() => window.originalChapters.every(node => node.isConnected)));
+  assert.equal(await page.evaluate(() => window.DitaApp.state.activePath), 'main.ditamap');
+  await page.click('#previewButton');
+  await page.waitForSelector('.map-topic-surface[data-map-topic-path="b.dita"]');
+  await page.locator('#outline').getByRole('button', { name: 'First section', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.DitaApp.state.mode), 'preview');
+  assert.equal(await page.locator('.map-topic-surface[data-map-topic-path="a.dita"] h3.author-focus').innerText(), 'First section');
+  await page.click('#visualButton'); await open('a.dita');
+  await page.click('#sourceButton');
+  await page.locator('#outline').getByRole('button', { name: 'Second section', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.DitaApp.state.mode), 'visual');
+  assert.equal(await page.locator('#visualEditor h3.author-focus').innerText(), 'Second section');
  });
  await check('a pending workspace switch blocks editing and a failed switch restores the same buffer',async()=>{
   await page.click('.view-tab[data-view=map]');await page.click('#sourceButton');const before=await page.inputValue('#editor');let release,reached;const gate=new Promise(resolve=>{release=resolve;}),pending=new Promise(resolve=>{reached=resolve;});
