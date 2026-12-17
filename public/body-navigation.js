@@ -7,7 +7,7 @@
    * @param {{state:Pick<import('./data-contracts').WorkspaceState,'activePath'|'mode'|'filesMap'>,
    * dom:{visualEditor:HTMLElement},api:{token:string}, events:{on(name:string,fn:()=>void):void},
    * setMode(mode:Mode):void, setStatus(message:string,error?:boolean):void,openFile(path:string,options:{preserveFootnotesScope:boolean}):Promise<unknown>,
-   * authorSelection:{bookmark(surface:HTMLElement):unknown,restore(surface:HTMLElement,bookmark:unknown):void,
+   * authorSelection:{blockOf(node:Text):Element|null,PROTECTED:string,bookmark(surface:HTMLElement):unknown,restore(surface:HTMLElement,bookmark:unknown):void,
    * focus(surface:HTMLElement,path:string,start:number,end:number):void}}} A */
   function createController(A) {
     /** @type {Position|null} */
@@ -38,16 +38,32 @@
       if (!file || !target || target.ditaSourceContent !== file.current || expectedSource !== undefined && expectedSource !== file.current) throw new Error('正文已变化，请刷新后重新定位');
       return { file, target };
     }
-    /** @param {Element} node */
-    function highlight(node) {
-      A.dom.visualEditor.querySelectorAll('.footnote-located').forEach(item => item.classList.remove('footnote-located'));
-      node.classList.add('footnote-located'); node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    /** @type {Element|null} */
+    let located = null;
+    function clearHighlight() {
+      located?.classList.remove('footnote-located');
+      located = null;
+      root.CSS?.highlights?.delete('dita-evidence');
     }
-    /** @param {string} path @param {string} xmlPath @param {string} [expectedSource] */
-    async function node(path, xmlPath, expectedSource) {
+    /** @param {Element} node @param {string} [quote] */
+    function highlight(node, quote) {
+      clearHighlight();
+      located = node;
+      node.classList.add('footnote-located');
+      node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      // Paint a range without altering the editable DOM or the user's selection.
+      // Repeated quotes and protected markup keep only the block indicator.
+      if (!quote || !(node instanceof HTMLElement) || !root.CSS?.highlights || !root.Highlight) return;
+      const text = node.textContent || '';
+      if (!text.includes(quote) || text.indexOf(quote) !== text.lastIndexOf(quote)) return;
+      const { matches } = root.DitaEditorFind.collectMatches(node, quote, true, A.authorSelection);
+      if (matches.length === 1) root.CSS.highlights.set('dita-evidence', new root.Highlight(matches[0].range));
+    }
+    /** @param {string} path @param {string} xmlPath @param {string} [expectedSource] @param {string} [quote] */
+    async function node(path, xmlPath, expectedSource, quote) {
       const { target } = await prepare(path, expectedSource), match = Array.from(target.querySelectorAll('*')).find(item => item.ditaSourcePath === xmlPath);
       if (!match) throw new Error('此内容未显示在正文中，可使用源码定位');
-      highlight(match.closest('p,td,th,li') || match);
+      highlight(match.closest('p,td,th,li') || match, quote);
       A.setStatus('已定位正文 · ' + path);
     }
     /** @param {string} path @param {number} start @param {number} end @param {string} expected */
@@ -81,11 +97,14 @@
         if (saved.workspace !== A.api.token) return;
         const target = surface(saved.path);
         if (!target) throw Error('未找到原编写位置，请重新打开章节');
+        clearHighlight();
         A.authorSelection.restore(target, saved.bookmark); A.dom.visualEditor.scrollTop = saved.scroll; previous = null; button.hidden = true;
       } catch (error) { A.setStatus((error instanceof Error ? error.message : String(error)), true); }
     });
-    A.events.on('workspace:willChange', () => { previous = lastWriting = null; button.hidden = true; });
-    return { node, hit, remember };
+    A.events.on('document:changed', clearHighlight);
+    A.events.on('file:opened', clearHighlight);
+    A.events.on('workspace:willChange', () => { clearHighlight(); previous = lastWriting = null; button.hidden = true; });
+    return { node, hit, remember, clearHighlight };
   }
   const api = { createController };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaBodyNavigation = api;

@@ -251,6 +251,7 @@
     let preview = null;
     function restoreReview() {
       if (!preview) return;
+      A.bodyNavigation.clearHighlight();
       dialog.classList.remove('ai-peek');
       dialog.scrollTop = preview.scroll;
       preview.jump.focus({ preventScroll: true });
@@ -281,7 +282,7 @@
               dialog.classList.add('ai-peek'); back.focus();
             }
             const block = core.target(captured.source, change.start, change.end, blocks);
-            try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source); }
+            try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source, change.text); }
             catch {
               if (captured !== selected) return;
               fresh();
