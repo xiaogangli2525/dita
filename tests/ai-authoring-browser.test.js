@@ -42,6 +42,10 @@ test('AI authoring runs through the local provider, review and shared document h
       res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ findings }) } }] }));
       return;
     }
+    if (input.instruction === '重试润色' && received.filter(item => item.instruction === input.instruction).length === 1) {
+      res.end(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"edits":[' } }] }));
+      return;
+    }
     const first = input.document.parts.find(part => part.text.includes(input.instruction.includes('HTTP验收') ? 'SSL相应参数设置' : '发送')) || input.document.parts[0];
     const previous = input.conversation?.previousResult?.edits?.[0]?.after || first.text;
     const result = input.instruction.includes('HTTP验收') ? { summary: '统一 SSL 提示用词', questions: [], edits: [{ id: first.id, before: first.text, after: first.text.replace('SSL相应参数设置', 'SSL相关参数设置') }] } :
@@ -528,6 +532,53 @@ test('AI authoring runs through the local provider, review and shared document h
   await t.test('malformed model edits are rejected and error text remains actionable', async st => {
     const page = await fresh(st); await select(page); await page.fill('#aiReply', '非法输出'); await page.click('#aiSend'); await page.waitForSelector('#aiReplyStatus.is-error');
     assert.match(await page.locator('#aiStatus').textContent(), /越界/); assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').dirty), false);
+  });
+  await t.test('retrying a truncated turn keeps the following draft and cannot implicitly apply a previous proposal', async st => {
+    const page = await fresh(st); await select(page);
+    await page.fill('#aiReply', '第一版'); await page.click('#aiSend');
+    await page.waitForSelector('#aiApply:enabled');
+    const before = received.length;
+    await page.route('**/api/ai/propose', async route => {
+      await page.fill('#aiReply', '下一条草稿');
+      await route.continue();
+    }, { times: 1 });
+    await page.fill('#aiReply', '重试润色'); await page.click('#aiSend');
+    await page.waitForSelector('#aiReplyStatus.is-error');
+    assert.match(await page.innerText('#aiReplyStatus'), /截断/);
+    assert.match(await page.innerText('#aiReviewTitle'), /上一轮/);
+    assert.equal(await page.inputValue('#aiReply'), '下一条草稿');
+    assert.equal(await page.textContent('#aiFailedInstruction'), '重试润色');
+    assert.equal(received.length, before + 1);
+    await page.fill('#aiReply', '按这个改'); await page.click('#aiSend');
+    assert.match(await page.innerText('#aiReplyStatus'), /上一轮/);
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original);
+    await page.fill('#aiReply', '下一条草稿');
+    await page.setViewportSize({ width: 390, height: 740 });
+    await page.click('#aiFailedTurn summary');
+    assert.equal(await page.innerText('#aiFailedInstruction'), '重试润色');
+    assert.ok(await page.locator('#aiComposer').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await page.click('#aiRetryTurn');
+    await page.locator('#aiRetryTurn').waitFor({ state: 'hidden' });
+    assert.equal(await page.inputValue('#aiReply'), '下一条草稿');
+    assert.equal(await page.innerText('#aiReviewTitle'), '修改提案 · 1 处');
+    assert.deepEqual(received.slice(before).map(item => item.instruction), ['重试润色', '重试润色']);
+    assert.deepEqual(received[before], received[before + 1]);
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original);
+  });
+  await t.test('changing the source disables retry and starting a new task clears the failed turn', async st => {
+    const page = await fresh(st); await select(page);
+    await page.fill('#aiReply', '非法输出'); await page.click('#aiSend');
+    await page.waitForSelector('#aiRetryTurn:enabled');
+    const count = received.length;
+    await page.evaluate(() => {
+      const a = window.DitaApp, file = a.state.filesMap.get('a.dita');
+      a.setFileContent(file, file.current.replace('检查', '核对'));
+    });
+    assert.ok(await page.isDisabled('#aiRetryTurn'));
+    await page.click('#aiNewTask');
+    assert.equal(await page.isVisible('#aiRetryTurn'), false);
+    assert.equal(await page.textContent('#aiFailedInstruction'), '');
+    assert.equal(received.length, count);
   });
   await t.test('cancellation discards delayed responses and keeps the user instruction', async st => {
     const page = await fresh(st); await select(page); await page.fill('#aiReply', '慢速润色'); await page.click('#aiSend'); await page.click('#aiCancel');

@@ -340,7 +340,12 @@
     <section id="aiReview" class="ai-review" hidden aria-labelledby="aiReviewTitle"><div class="ai-proposal-heading"><h3 id="aiReviewTitle">修改提案</h3><button id="aiApply" type="button" class="primary-action" disabled>应用修改</button></div><p id="aiTechnicalReview" class="ai-technical-review" hidden></p><details id="aiDiff"><summary>查看原文与修改对照</summary><div id="aiChanges"></div></details>
       <div id="aiAcceptArea"><div class="ai-review-actions"><button id="aiReject" type="button">放弃提案</button></div><p class="ai-muted">请核对技术事实与型号范围。应用后可撤销，正常保存才写入文件。</p></div>
     </section>
-    <div id="aiComposer" class="ai-composer"><p id="aiReplyStatus" class="ai-status" role="status" aria-live="polite"></p><label for="aiReply">告诉我你想怎么改</label><textarea id="aiReply" rows="3" maxlength="6000" placeholder="直接说修改要求，或粘贴测试反馈……"></textarea><div class="ai-compose-actions"><span>Ctrl / ⌘ + Enter 发送</span><button id="aiSend" class="primary-action" type="button" disabled>发送</button></div></div>
+    <div id="aiComposer" class="ai-composer"><p id="aiReplyStatus" class="ai-status" role="status" aria-live="polite"></p>
+      <div id="aiFailedTurn" class="ai-failed-turn" hidden>
+        <details><summary>查看上次失败的要求</summary><p id="aiFailedInstruction"></p></details>
+        <button id="aiRetryTurn" type="button" title="重新发送上次失败的要求，保留当前输入">重试本轮</button>
+      </div>
+      <label for="aiReply">告诉我你想怎么改</label><textarea id="aiReply" rows="3" maxlength="6000" placeholder="直接说修改要求，或粘贴测试反馈……"></textarea><div class="ai-compose-actions"><span>Ctrl / ⌘ + Enter 发送</span><button id="aiSend" class="primary-action" type="button" disabled>发送</button></div></div>
   </dialog>
 
   <dialog id="aiConnectionDialog" class="workspace-dialog ai-settings-dialog" aria-labelledby="aiConnectionHeading">

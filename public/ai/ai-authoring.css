@@ -68,6 +68,11 @@
 .ai-dialog .ai-composer { position:sticky; bottom:-26px; margin:18px -26px -26px; padding:12px 26px 18px; border-top:1px solid var(--border); background:var(--panel); z-index:2; }
 .ai-dialog .ai-composer label { margin:4px 0 7px; font-size:12px; font-weight:600; }
 .ai-dialog #aiReply { min-height:64px; max-height:160px; resize:vertical; line-height:1.7; }
+.ai-failed-turn { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:8px; font-size:12px; }
+.ai-failed-turn details { min-width:0; }
+.ai-failed-turn summary { cursor:pointer; color:var(--accent); padding:6px 0; }
+.ai-failed-turn p { max-height:12dvh; overflow:auto; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-failed-turn button { flex:none; }
 .ai-compose-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:9px; }
 .ai-compose-actions span { font-size:11px; color:var(--muted); }
 .ai-composer .ai-status { margin:0 0 8px; min-height:0; }

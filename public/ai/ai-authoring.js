@@ -7,6 +7,17 @@
     let selected = null, proposal = null, selection = null, filePath = '', token = '', manual = null, thread = null, scanTask = null;
     let controller = null, generation = 0, opening = 0, configuration = null, opener = null, busy = false, applying = false;
     let transcript = [], taskOwner = null, saveTimer, manualRecovery = null, scanRecovery = false, recoveryBlocked = '';
+    // Keep only the failed turn for this live task. Its composer revision
+    // protects any new text entered while the previous request was pending.
+    let failedDraft = null;
+    function failedTurn(draft) {
+      failedDraft = draft;
+      const row = get('aiFailedTurn');
+      row.hidden = !draft;
+      row.querySelector('details').open = false;
+      get('aiFailedInstruction').textContent = draft?.instruction || '';
+      if (draft && proposal) get('aiReviewTitle').textContent = '上一轮提案 · ' + get('aiChanges').childElementCount + ' 处';
+    }
     const checked = new Set();
     const composer = root.DitaAiComposer.bind(get('aiReply'), get('aiSend'), () => { controls(); scheduleSave(); }, send);
     const home = dialog.parentNode, anchor = dialog.nextSibling;
@@ -93,7 +104,8 @@
     const targetChanged = () => docked && Boolean(A.state.activePath && A.state.activePath !== (selected?.path || filePath));
     function controls() {
       const locked = busy || connection.saving, continued = Boolean(get('aiConversation').children.length);
-      get('aiNewTask').hidden = !continued && !recoveryBlocked && !taskStore.warning; get('aiNewTask').disabled = locked;
+      get('aiRetryTurn').disabled = !failedDraft || locked || Boolean(recoveryBlocked) || !configuration?.available || targetChanged();
+      get('aiNewTask').hidden = !failedDraft && !continued && !recoveryBlocked && !taskStore.warning; get('aiNewTask').disabled = locked;
       get('aiNewTask').textContent = recoveryBlocked ? '以当前原文开始新任务' : '新任务';
       get('aiPin').disabled = locked;
       get('aiUseCurrent').hidden = !targetChanged();
@@ -110,7 +122,7 @@
       get('aiSend').disabled = locked || (targetChanged() && !selected) || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !get('aiReply').value.trim();
       dialog.setAttribute('aria-busy', String(busy));
     }
-    function clearResult() { checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
+    function clearResult() { failedTurn(null); checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
     function resetThread() {
       scanTask = null; transcript = []; recoveryBlocked = ''; recoveryMessage('');
       thread = selected ? conversationCore.create(selected) : null;
@@ -300,9 +312,9 @@
       }
       get('aiAcceptArea').hidden = !result.changes.length;
     }
-    async function generate(applyCommand = '') {
+    async function generate(applyCommand = '', draft = composer.capture()) {
       if (busy || connection.saving || (targetChanged() && !selected)) return;
-      const draft = composer.capture(), { instruction } = draft;
+      const { instruction } = draft;
       const id = ++generation, targetModel = get('aiModel').value.trim();
       try {
         fresh(); busy = true; controls(); say('正在结合当前内容处理这条要求…');
@@ -325,8 +337,12 @@
         say(result.changes.length ? '方案和修改提案已生成。可继续纠正，确认后应用。' : result.questions.length ? '直接补充这些信息，我会接着处理。' : result.blockedReason ? '当前范围的限制已说明，可继续调整要求。' : '可以继续纠正方案，或说“按这个改”执行方案。');
         if (applyCommand && proposal && !result.changes.some(change => change.reviewFlags.length)) { controller = null; busy = false; controls(); await apply(applyCommand, undefined, draft); }
         else if (applyCommand && proposal) { get('aiDiff').open = true; say('方案已生成具体修改，涉及技术信息变化，请先核对对照，再应用。'); }
-      } catch (error) { if (id === generation) say(error.name === 'AbortError' ? '已取消本轮，保留已有对话和提案。' : error.message, error.name !== 'AbortError'); }
-      finally {
+      } catch (error) {
+        if (id !== generation) return;
+        const cancelled = error.name === 'AbortError';
+        if (controller && !cancelled) failedTurn(draft);
+        say(cancelled ? '已取消本轮，保留已有对话和提案。' : error.message, !cancelled);
+      } finally {
         if (id === generation) { controller = null; busy = false; controls(); scheduleSave(); if (get('aiConversation').children.length) composer.resume(); }
       }
     }
@@ -427,12 +443,19 @@
       // exactly the same guarded operation as the Apply button. Never inspect
       // model text for this command, or infer consent from an ambiguous "好".
       if (/^(?:应用这版|应用修改|按这个改|就按这个改)[。！!]?$/u.test(instruction)) {
+        if (failedDraft) {
+          say(proposal ? '本轮生成失败。若要应用上一轮提案，请核对后点击提案旁的应用按钮。' : '本轮生成失败，请先重试或重新说明修改要求。', true);
+          return;
+        }
         if (proposal) return apply(instruction);
         if (thread?.context().previousResult && !thread.context().previousResult.questions.length) return generate(instruction);
         say('当前没有可应用的修改，请先补充缺少的信息或说明具体修改要求。', true); return;
       }
       return generate();
     }
+    get('aiRetryTurn').addEventListener('click', () => {
+      if (failedDraft && !get('aiRetryTurn').disabled) void generate('', failedDraft);
+    });
     get('aiClose').addEventListener('click', () => close());
     get('aiPin').addEventListener('click', toggleDock);
     get('aiUseCurrent').addEventListener('click', async () => {
@@ -467,7 +490,7 @@
       manualRecovery = null; scanRecovery = false; resetThread(); get('aiReply').value = draft; storageMessage(); drawSource(); controls(); scheduleSave(); get('aiReply').focus(); say('可以直接输入新的修改要求。');
     });
     get('aiSearch').addEventListener('input', scheduleSave);
-    get('aiModel').addEventListener('input', () => { if (get('aiConversation').children.length) resetThread(); controls(); scheduleSave(); });
+    get('aiModel').addEventListener('input', () => { if (get('aiConversation').children.length) resetThread(); else failedTurn(null); controls(); scheduleSave(); });
     document.querySelectorAll('[data-ai-start]').forEach(button => button.addEventListener('click', () => { get('aiReply').value = button.dataset.aiStart; controls(); send(); }));
     get('aiScope').addEventListener('change', () => { const expanded = get('aiTask').open; selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); get('aiTask').open = expanded; drawSource(); get('aiCandidates').replaceChildren(); scheduleSave(); });
     dialog.addEventListener('cancel', event => { event.preventDefault(); if (preview) restoreReview(); else close(); });
