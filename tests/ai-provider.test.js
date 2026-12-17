@@ -32,6 +32,21 @@ test('provider rejects truncated, refused, non-JSON and oversized responses; ups
     await assert.rejects(provider.generate({ instruction: '润色', scope }), e => !e.message.includes('test-secret'));
   }
 });
+test('writing distinguishes truncation and refusal from invalid JSON without echoing provider details', async () => {
+  for (const [finish, refusal, expected] of [
+    ['length', null, /截断/], ['content_filter', null, /拒绝/], ['stop', 'private reason', /拒绝/], ['stop', null, /修订 JSON/]
+  ]) {
+    const provider = createAiProvider({ env, fetchImpl: async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: finish, message: { refusal, content: 'private incomplete reply' } }]
+    })) });
+    await assert.rejects(provider.generate({ instruction: '润色', scope }), error => {
+      assert.equal(error.status, 502);
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /private/);
+      return true;
+    });
+  }
+});
 test('provider bounds concurrency, aborts requests and releases slots after cancellation', async () => {
   const provider = createAiProvider({ env, fetchImpl: (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true })) });
   const a = new AbortController(), b = new AbortController();
