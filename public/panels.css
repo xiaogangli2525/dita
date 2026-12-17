@@ -149,7 +149,7 @@
 .visual-editor [data-dita-source="i"] { font-style:italic; }
 .visual-editor [data-dita-source="codeph"] { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; padding:1px 4px; border-radius:4px; background:var(--code-bg); color:var(--paper-ink); font-size:.94em; }
 ::highlight(dita-find-all) { background:var(--search-bg); color:var(--search-ink); }
-::highlight(dita-find-current) { background:var(--search-current); color:var(--search-ink); }
+::highlight(dita-evidence), ::highlight(dita-find-current) { background:var(--search-current); color:var(--search-ink); }
 @media(max-width:900px) {
   .authoring-toolbar { flex-wrap:wrap; gap:5px; }
   .authoring-actions { flex-wrap:wrap; justify-content:flex-end; min-width:0; max-width:100%; flex-shrink:1; }

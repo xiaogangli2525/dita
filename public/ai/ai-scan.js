@@ -131,7 +131,7 @@
                   await A.navigateToSource(path, start, end, item.source.slice(start, end), item.source);
                   return;
                 }
-                await A.bodyNavigation.node(path, item.xmlPath, item.source);
+                await A.bodyNavigation.node(path, item.xmlPath, item.source, ref.quote);
               } catch {
                 check();
                 const latest = resolve(run, ref);

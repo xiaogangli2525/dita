@@ -3,6 +3,8 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), http = require('node:http'), net = require('node:net');
 const { spawn } = require('node:child_process'), { chromium } = require('playwright-core');
 
+const highlightedQuote = page => page.evaluate(() => Array.from(CSS.highlights.get('dita-evidence') || [], range => range.toString()));
+
 test('AI authoring runs through the local provider, review and shared document history', async t => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-ai-ui-'));
   const original = '<?xml version="1.0"?><topic id="http"><title>HTTP 请求</title><body><p id="request">发送请求，然后检查返回值。</p><p>ML307R: 支持范围 1~120 秒。</p><p>MN318: 保持其他型号说明。</p></body></topic>';
@@ -315,6 +317,10 @@ test('AI authoring runs through the local provider, review and shared document h
     await independent.waitFor();
     await conflict.locator('.ai-scan-evidence').filter({ hasText: 'b.dita' }).getByRole('button', { name: '定位原文' }).click();
     await page.locator('#visualEditor .footnote-located').filter({ hasText: '示例使用毫秒' }).waitFor();
+    assert.deepEqual(await highlightedQuote(page), ['示例使用毫秒']);
+    await page.click('#returnWritingPosition');
+    assert.deepEqual(await highlightedQuote(page), []);
+    assert.equal(await page.locator('#visualEditor .footnote-located').count(), 0);
     assert.equal(await page.locator('#aiScanPanel').isVisible(), true);
     assert.equal(await page.locator('#aiDialog').isVisible(), false);
     await conflict.locator('.ai-scan-evidence').filter({ hasText: 'b.dita' }).getByRole('button', { name: '核对后修改此处' }).click();
@@ -355,6 +361,23 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.setViewportSize({ width: 390, height: 844 });
     const body = await page.locator('#visualPane').boundingBox(), panel = await page.locator('#inspector').boundingBox();
     assert.ok(body.y + body.height <= panel.y + 1, 'scan results leave the document visible on narrow screens');
+  });
+  await t.test('scan highlights across inline tags without moving the caret or guessing between duplicate quotes', async st => {
+    const page = await fresh(st);
+    for (const [paragraph, expected] of [['请发送<b>请求</b>。', ['发送请求']], ['发送请求后，再发送请求。', []]]) {
+      const xml = original.replace('发送请求，然后检查返回值。', paragraph);
+      await page.evaluate(source => {
+        const a = window.DitaApp;
+        a.setFileContent(a.state.filesMap.get('a.dita'), source);
+      }, xml);
+      if (!await page.isVisible('#aiScanPanel')) { await page.click('#aiButton'); await page.click('#aiScanButton'); }
+      await page.click('#aiScanStart');
+      await page.locator('.ai-scan-card').filter({ hasText: '统一请求表述' }).getByRole('button', { name: '定位原文' }).click();
+      await page.locator('#request.footnote-located').waitFor();
+      assert.deepEqual(await highlightedQuote(page), expected);
+      assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), xml);
+      assert.equal(await page.locator('#request mark').count(), 0);
+    }
   });
   await t.test('a scan reports concurrent source changes and refreshes the current source on demand', async st => {
     const page = await fresh(st);
@@ -660,7 +683,10 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await page.locator('.ai-change input:checked').count(), 1);
     await page.locator('.ai-change button').first().click();
     await page.locator('.footnote-located').first().waitFor();
+    assert.equal((await highlightedQuote(page)).length, 1);
     await page.getByRole('button', {name:'返回 AI 提案'}).click();
+    assert.deepEqual(await highlightedQuote(page), []);
+    assert.equal(await page.locator('.ai-change button').first().evaluate(button => document.activeElement === button), true);
     assert.ok(await page.locator('#aiDialog').isVisible());
     await page.click('#aiApply');
     await page.waitForFunction(() => document.querySelectorAll('.ai-change').length === 1);
