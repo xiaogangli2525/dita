@@ -85,50 +85,74 @@
       if (view === 'search') renderWorkspaceSearch(dom.workspaceSearchInput?.value || '');
     }
 
+    const headings = 'h2,h3,h4,h5,h6';
+    let outlineKey = '';
+    /** @typedef {{topic:string, path:string, label:string, level:number}} OutlineEntry */
+
+    /** @param {Element} node */
+    function chapter(node) {
+      return node.closest('.map-topic-surface')?.getAttribute('data-map-topic-path') || '';
+    }
+
+    // Keep only source identities on buttons. Neither a detached source preview
+    // nor an earlier chapter surface should survive through a click handler.
+    /** @param {OutlineEntry} entry */
+    function outlineButton({ topic, path, label, level }) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'outline-item level-' + level;
+      item.textContent = label || '(无标题)';
+      item.title = topic ? label + '\n' + topic : label;
+      item.addEventListener('click', () => {
+        if (state.mode === 'editor') setMode('visual');
+        const target = Array.from(dom.visualEditor.querySelectorAll(headings))
+          .find(node => node.ditaSourcePath === path && chapter(node) === topic);
+        if (!target) return;
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        target.classList.add('author-focus');
+        setTimeout(() => target.classList.remove('author-focus'), 900);
+      });
+      return item;
+    }
+
     function renderOutline() {
-      if (!dom.outline) return;
-      dom.outline.replaceChildren();
+      if (!dom.outline || state.activeView !== 'outline') return;
       const file = state.filesMap.get(state.activePath);
-      if (!file || /\.ditamap$/i.test(file.path)) {
-        const empty = document.createElement('div');
-        empty.className = 'outline-empty';
-        empty.textContent = file ? 'Map 文档没有 Author 大纲。' : '打开文档后显示标题和节结构。';
-        dom.outline.append(empty);
-        return;
+      /** @type {OutlineEntry[]} */
+      const entries = [];
+      let message = '打开文档后显示标题和节结构。';
+      if (file) {
+        const map = /\.ditamap$/i.test(file.path);
+        message = map && state.mode === 'editor' ? '切换到编写或预览后查看手册大纲。' : '当前文档没有可定位的标题。';
+        try {
+          if (!map || state.mode !== 'editor') {
+            const surface = state.mode === 'editor' ? ditaCore.createAuthorTopic(file.current, document, false, file.path) : dom.visualEditor;
+            for (const heading of surface.querySelectorAll(headings)) {
+              const path = heading.ditaSourcePath;
+              if (path === undefined) continue;
+              const topic = chapter(heading);
+              if (map !== Boolean(topic)) continue;
+              const level = heading.localName === 'h2' ? 1 : heading.localName === 'h3' ? 2 : 3;
+              entries.push({ topic, path, level, label: (heading.textContent || '').trim() });
+            }
+          }
+        } catch {
+          message = '当前文档无法生成大纲。';
+        }
       }
-      try {
-        const root = ditaCore.parseXml(file.current).documentElement;
-        const titles = Array.from(root.querySelectorAll('title'));
-        if (!titles.length) throw new Error('empty');
-        const projected=ditaCore.createAuthorTopic(file.current,document,false,file.path);
-        const headings=Array.from(projected.querySelectorAll('h2,h3,h4,h5,h6'));
-        /** @param {Element} node */
-        const nodePath=node=>{const parts=[];while(node.parentElement){parts.unshift(Array.from(node.parentElement.children).indexOf(node));node=node.parentElement;}return parts.join('/');};
-        titles.forEach(title => {
-          const path=nodePath(title),heading=headings.find(node=>node.ditaSourcePath===path);if(!heading)return;
-          const item = document.createElement('button');
-          item.type = 'button';
-          item.className = `outline-item level-${Math.min(3, heading?.localName === 'h2' ? 1 : heading?.localName === 'h3' ? 2 : 3)}`;
-          item.textContent = (title.textContent || '').trim() || '(无标题)';
-          item.title = (title.textContent || '').trim();
-          item.addEventListener('click', () => {
-            if (/\.ditamap$/i.test(file.path)) return;
-            setMode(state.mode === 'preview' ? 'preview' : 'visual');
-            const target=Array.from(dom.visualEditor.querySelectorAll('h2,h3,h4,h5,h6')).find(node=>node.ditaSourcePath===path);
-            target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            target?.classList.add('author-focus');
-            setTimeout(() => target?.classList.remove('author-focus'), 900);
-          });
-          dom.outline.append(item);
-        });
-      } catch {
+      const key = JSON.stringify([state.activePath, message, entries]);
+      if (key === outlineKey) return;
+      outlineKey = key;
+      if (entries.length) dom.outline.replaceChildren(...entries.map(outlineButton));
+      else {
         const empty = document.createElement('div');
         empty.className = 'outline-empty';
-        empty.textContent = '当前文档无法生成大纲。';
-        dom.outline.append(empty);
+        empty.textContent = message;
+        dom.outline.replaceChildren(empty);
       }
     }
 
+    /** @param {string} [term] */
     function renderWorkspaceSearch(term = '') {
       if (!dom.workspaceSearchResults) return;
       const query = term.trim().toLowerCase();
