@@ -338,6 +338,25 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await dependent.getByText('证据已变化 · 需重扫', { exact: true }).count(), 1);
     assert.equal(await conflict.getByRole('button', { name: '定位原文' }).first().isDisabled(), true);
     assert.equal(await independent.getByRole('button', { name: '定位原文' }).isEnabled(), true);
+    const replaceIn = (path, from, to) => page.evaluate(({ path, from, to }) => {
+      const app = window.DitaApp, file = app.state.filesMap.get(path);
+      if (!file.current.includes(from)) throw Error('fixture text missing');
+      app.setFileContent(file, file.current.replace(from, to), { record: false });
+    }, { path, from, to });
+    const badge = conflict.locator('.ai-scan-badge');
+    await replaceIn('b.dita', '示例使用秒', '示例使用分钟');
+    await badge.filter({ hasText: '需重扫' }).waitFor();
+    await replaceIn('b.dita', '示例使用分钟', '示例使用秒');
+    await badge.filter({ hasText: '已处理' }).waitFor();
+    await replaceIn('a.dita', '超时单位为秒', '超时单位为分钟');
+    await badge.filter({ hasText: '需重扫' }).waitFor();
+    await replaceIn('a.dita', '超时单位为分钟', '超时单位为秒');
+    await badge.filter({ hasText: '已处理' }).waitFor();
+    await replaceIn('b.dita', '配置证书后发送请求', '证书已就绪');
+    await independent.getByText('证据已变化 · 需重扫', { exact: true }).waitFor();
+    assert.equal(await badge.innerText(), '已处理');
+    await replaceIn('b.dita', '证书已就绪', '配置证书后发送请求');
+    await independent.locator('.ai-scan-badge').waitFor({ state: 'detached' });
     const beforeFilter = received.length;
     await page.selectOption('#aiScanState', 'stale');
     assert.equal(await dependent.count(), 1);

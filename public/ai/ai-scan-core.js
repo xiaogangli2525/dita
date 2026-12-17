@@ -277,23 +277,30 @@
   // an unchanged offset as well, so a duplicate cannot inherit another's action.
   /** @param {FileContent} file @param {string} current @param {readonly ScanRecord[]} records
    * @param {MapEntry|null} [map] @param {Rules|null} [config] */
-  function rebase(file, current, records, map, config) {
+  function indexRevision(file, current, records, map, config) {
     const source = file.current;
     /** @type {Map<string,ScanRecord>} */
     const matches = new Map();
-    /** @param {string} text @param {readonly ScanRecord[]} entries */
-    const index = (text, entries) => {
+    /** @type {Map<string,string[]>} */
+    const blocks = new Map();
+    /** @param {string} text @param {readonly ScanRecord[]} entries @param {boolean} [live] */
+    const index = (text, entries, live = false) => {
       /** @type {Map<string,ScanRecord[]>} */
       const groups = new Map();
       for (const record of entries) {
         const { kind, conditions, text: excerpt } = record.input;
         const key = JSON.stringify([record.commands, kind, conditions, excerpt, text.slice(record.start, record.end)]);
+        if (live) {
+          const block = blocks.get(record.xmlPath) || [];
+          block.push(key);
+          blocks.set(record.xmlPath, block);
+        }
         const group = groups.get(key) || [];
         group.push(record); groups.set(key, group);
       }
       return groups;
     };
-    const before = index(source, records), after = index(current, collect([{ path: file.path, current }], map, config).records);
+    const before = index(source, records), after = index(current, collect([{ path: file.path, current }], map, config).records, true);
     let prefix = 0, suffix = 0;
     const limit = Math.min(source.length, current.length);
     while (prefix < limit && source[prefix] === current[prefix]) prefix++;
@@ -309,9 +316,15 @@
         if (match) matches.set(record.input.id, match);
       }
     }
-    return matches;
+    return { matches, blocks };
   }
 
-  const api = { mapScopes, noteScopes, categories, limits, collect, plan, line, quoteRange, validateBatch, validateFindings, rebase };
+  /** @param {FileContent} file @param {string} current @param {readonly ScanRecord[]} records
+   * @param {MapEntry|null} [map] @param {Rules|null} [config] */
+  function rebase(file, current, records, map, config) {
+    return indexRevision(file, current, records, map, config).matches;
+  }
+
+  const api = { indexRevision, mapScopes, noteScopes, categories, limits, collect, plan, line, quoteRange, validateBatch, validateFindings, rebase };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAiScanCore = api;
 })(typeof window === 'undefined' ? globalThis : window);
