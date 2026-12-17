@@ -1,23 +1,45 @@
+// @ts-check
 'use strict';
 (function (root) {
   // Own structural keystrokes before the browser mutates contenteditable HTML.
   // Every mutation is made on a detached copy and committed as one undo step.
+  /** @typedef {ReturnType<typeof DitaAuthorSelection.createController>} SelectionService
+   * @typedef {import('../data-contracts').DocumentState} FileState
+   * @typedef {{target:ReturnType<SelectionService['capture']>,copy:HTMLElement,range:Range}} Context
+   * @param {{authorSelection:SelectionService,dom:{visualEditor:HTMLElement},
+   * state:Pick<import('../data-contracts').WorkspaceState,'mode'>,
+   * events:{on(name:string,handler:(file:FileState)=>void):void},
+   * authorCommands:Pick<ReturnType<typeof DitaAuthorCommands.createController>,'capture'>,
+   * setStatus(text:string,error:boolean):void,toast(text:string,kind:string):void}} A */
   function createController(A) {
     const selection = A.authorSelection, host = A.dom.visualEditor;
-    const element = node => node.nodeType === 1 ? node : node.parentElement;
+    /** @param {Node} node */
+    function element(node) {
+      if (node instanceof Element) return node;
+      if (!node.parentElement) throw new Error('选区已离开正文，请重新选择');
+      return node.parentElement;
+    }
+    /** @param {Element} node */
     const tag = node => node?.getAttribute('data-dita-source') || node?.localName;
+    /** @param {string} name */
     const fresh = (name, html = name) => { const node = document.createElement(html); node.dataset.ditaSource = name; return node; };
     let composing = false, escapeTab = false;
-    function fail(error) { A.setStatus(error.message, true); A.toast(error.message, 'error'); }
+    /** @param {unknown} error */
+    function fail(error) { const message = error instanceof Error ? error.message : String(error); A.setStatus(message, true); A.toast(message, 'error'); }
+    /** @param {()=>unknown} action */
     function run(action) { try { return action(); } catch (error) { fail(error); } }
     function context() { const target = selection.capture(), cloned = selection.clone(target); return { target, ...cloned }; }
+    /** @param {Context} ctx @param {Node|null} node */
     function commit(ctx, node, start = 0, end = start) { selection.commit(ctx.target, ctx.copy, node, start, end); }
+    /** @param {Context} ctx @param {string} value */
     function insertText(ctx, value) {
       const deleted = selection.deleteRange(ctx.range, ctx.copy), node = document.createTextNode(value);
       deleted.range.insertNode(node);
       commit(ctx, deleted.block, selection.offset(deleted.block, node, node.length));
     }
-    function duplicate(node) { const copy = node.cloneNode(false); copy.removeAttribute('id'); copy.classList.remove('author-selected'); return copy; }
+    /** @param {Element} node */
+    function duplicate(node) { const copy = /** @type {Element} */ (node.cloneNode(false)); copy.removeAttribute('id'); copy.classList.remove('author-selected'); return copy; }
+    /** @param {Element} from @param {Element} into */
     function inherit(from, into) {
       for (const attr of from.attributes) {
         if (['id', 'class', 'style', 'contenteditable'].includes(attr.name) || attr.name.startsWith('data-')) continue;
@@ -26,6 +48,7 @@
         into.setAttribute(attr.name, attr.value);
       }
     }
+    /** @param {Context} ctx @param {Element} block */
     function split(ctx, block) {
       const range = ctx.range;
       range.deleteContents();
@@ -33,9 +56,11 @@
       const next = duplicate(block); next.append(tail.extractContents()); block.after(next);
       commit(ctx, next);
     }
+    /** @param {Context} ctx @param {Element} item @returns {void} */
     function exitList(ctx, item) {
       const list = item.parentElement;
-      if (list.parentElement.matches('li')) return indent(ctx, item, true);
+      if (!list) throw new Error('请在普通列表项中操作');
+      if (list.parentElement?.matches('li')) return indent(ctx, item, true);
       const paragraph = fresh('p'); inherit(list, paragraph); inherit(item, paragraph);
       if (item.id) paragraph.id = item.id;
       const trailing = duplicate(list);
@@ -44,11 +69,13 @@
       item.remove(); if (!list.children.length) list.remove();
       commit(ctx, paragraph);
     }
+    /** @param {Context} ctx */
     function enter(ctx) {
       const block = selection.validateRange(ctx.range, ctx.copy), name = tag(block);
       if (block.matches('h2,h3,h4') || name === 'shortdesc') {
         const top = block.matches('h2') || name === 'shortdesc' && block.parentElement === ctx.copy;
         const container = top ? ctx.copy.querySelector('[data-dita-body]') : block.parentElement;
+        if (!container) throw new Error('找不到正文容器，请检查主题结构');
         if (container.closest('[data-dita-source="table"]')) throw new Error('表格标题请保持单行；在单元格中继续编写');
         let paragraph = top ? container.firstElementChild : block.nextElementSibling;
         if (!paragraph?.matches('p[data-dita-source="p"]')) { paragraph = fresh('p'); if (top) container.prepend(paragraph); else block.after(paragraph); }
@@ -56,7 +83,7 @@
         commit(ctx, paragraph); return;
       }
       if (name === 'codeblock' || block.matches('pre')) {
-        const start = selection.offset(block, ctx.range.startContainer, ctx.range.startOffset), prefix = block.textContent.slice(0, start), indent = prefix.slice(prefix.lastIndexOf('\n') + 1).match(/^[\t ]*/)[0];
+        const start = selection.offset(block, ctx.range.startContainer, ctx.range.startOffset), prefix = block.textContent.slice(0, start), indent = prefix.slice(prefix.lastIndexOf('\n') + 1).match(/^[\t ]*/)?.[0] ?? '';
         insertText(ctx, '\n' + indent); return;
       }
       const item = element(ctx.range.startContainer).closest('li');
@@ -74,6 +101,7 @@
       }
       throw new Error('此处请使用正文插入工具创建新段落');
     }
+    /** @param {Context} ctx @param {boolean} backward */
     function boundary(ctx, backward) {
       const block = selection.validateRange(ctx.range, ctx.copy);
       const position = selection.offset(block, ctx.range.startContainer, ctx.range.startOffset);
@@ -87,12 +115,13 @@
       first.append(...last.childNodes);
       last.remove(); commit(ctx, first, offset); return true;
     }
+    /** @param {Context} ctx @param {Element|null} item @param {boolean} out @returns {void} */
     function indent(ctx, item, out) {
-      if (tag(item) !== 'li' || !item.parentElement.matches('ul,ol')) throw new Error('请在普通列表项中调整层级');
+      if (!item || tag(item) !== 'li' || !item.parentElement?.matches('ul,ol')) throw new Error('请在普通列表项中调整层级');
       const list = item.parentElement, offset = selection.offset(item, ctx.range.startContainer, ctx.range.startOffset);
       if (out) {
         const parent = list.parentElement;
-        if (!parent.matches('li') || !parent.parentElement.matches('ul,ol')) { if (item.textContent.trim()) throw new Error('当前已是最外层列表，可用“转换为段落”退出列表'); return exitList(ctx, item); }
+        if (!parent?.matches('li') || !parent.parentElement?.matches('ul,ol')) { if (item.textContent.trim()) throw new Error('当前已是最外层列表，可用“转换为段落”退出列表'); return exitList(ctx, item); }
         inherit(list, item); inherit(parent, item);
         const trailing = duplicate(list); while (item.nextSibling) trailing.append(item.nextSibling);
         parent.after(item); if (trailing.children.length) item.append(trailing);
@@ -106,6 +135,7 @@
       }
       commit(ctx, item, offset);
     }
+    /** @param {Context} ctx @param {Element} block @param {boolean} out */
     function codeIndent(ctx, block, out) {
       const text = block.textContent, start = selection.offset(block, ctx.range.startContainer, ctx.range.startOffset), end = selection.offset(block, ctx.range.endContainer, ctx.range.endOffset);
       if (!out && start === end) return insertText(ctx, '    ');
@@ -115,33 +145,43 @@
       block.textContent = text.slice(0, lineStart) + transformed.join('\n') + text.slice(stop);
       commit(ctx, block, Math.max(lineStart, start + firstDelta), Math.max(lineStart, end + delta));
     }
+    // Keep at most one source version per file, even when tabbing through many tables.
+    /** @type {WeakMap<FileState,{source:string,tables:WeakSet<HTMLTableElement>}>} */
     const checkedTables = new WeakMap();
+    A.events.on('document:changed', file => { checkedTables.delete(file); });
+    /** @param {HTMLTableCellElement} cell @param {boolean} out */
     function tableTab(cell, out) {
       const target = selection.capture();
       selection.validateRange(target.range, target.surface);
       const table = cell.closest('table'), currentRow = cell.parentElement;
-      if (checkedTables.get(table) !== target.current) {
-        const captured = A.authorCommands.capture(cell);
-        root.DitaTableCore.inspect(captured.node.closest('table'));
-        checkedTables.set(table, target.current);
+      if (!table || !(currentRow instanceof HTMLTableRowElement)) throw new Error('请在表格单元格中操作');
+      let checked = checkedTables.get(target.file);
+      if (checked?.source !== target.current) checked = { source: target.current, tables: new WeakSet() };
+      if (!checked.tables.has(table)) {
+        const sourceTable = A.authorCommands.capture(cell).node.closest('table');
+        if (!sourceTable) throw new Error('无法定位表格源码，请重新选择');
+        root.DitaTableCore.inspect(sourceTable);
+        checked.tables.add(table);
+        checkedTables.set(target.file, checked);
       }
       const adjacent = table.rows[currentRow.rowIndex + (out ? -1 : 1)];
       const next = out ? cell.previousElementSibling || adjacent?.lastElementChild : cell.nextElementSibling || adjacent?.firstElementChild;
       if (next) {
         // Navigation leaves XML, the live DOM and the undo stack untouched.
         if (next.closest(selection.PROTECTED)) throw new Error('此单元格包含受保护的引用或修订');
+        /** @type {Node} */
         let point = next;
-        while (point.firstChild && !point.firstChild.matches?.(selection.PROTECTED + ',img,br,[contenteditable="false"]')) {
+        while (point.firstChild && !(point.firstChild instanceof Element && point.firstChild.matches(selection.PROTECTED + ',img,br,[contenteditable="false"]'))) {
           point = point.firstChild;
         }
-        root.getSelection().collapse(point, 0);
+        root.getSelection()?.collapse(point, 0);
         next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         selection.remember();
         return;
       }
       if (out) throw new Error('已经是第一个单元格，可按 Esc 后用 Tab 离开编辑区');
       const ctx = { target, ...selection.clone(target) };
-      const body = element(ctx.range.startContainer).closest('table').querySelector('tbody');
+      const body = element(ctx.range.startContainer).closest('table')?.querySelector('tbody');
       if (!body) throw new Error('请先为表格添加正文行');
       const row = document.createElement('tr'); row.dataset.ditaSection = 'tbody'; row.dataset.ditaRowAttrs = '{}';
       for (let column = 0; column < currentRow.cells.length; column++) { const entry = fresh('entry', 'td'); entry.dataset.ditaEntryAttrs = '{}'; row.append(entry); }
@@ -185,9 +225,9 @@
       if (!block || !host.contains(block)) return;
       const cell = anchor.closest('td,th'), item = anchor.closest('li');
       if (!cell && !item && !block.matches('pre')) return;
-      if (cell && event.shiftKey && cell === cell.closest('table').querySelector('td,th')) return;
+      if (cell && event.shiftKey && cell === cell.closest('table')?.querySelector('td,th')) return;
       event.preventDefault(); run(() => {
-        if (cell) return tableTab(cell, event.shiftKey);
+        if (cell instanceof HTMLTableCellElement) return tableTab(cell, event.shiftKey);
         const ctx = context(), cloned = selection.validateRange(ctx.range, ctx.copy);
         if (cloned.matches('pre')) codeIndent(ctx, cloned, event.shiftKey);
         else indent(ctx, element(ctx.range.startContainer).closest('li'), event.shiftKey);
@@ -198,5 +238,7 @@
     for (const event of ['workspace:willChange', 'file:opened']) A.events.on(event, () => { composing = false; escapeTab = false; });
     return {};
   }
-  root.DitaAuthorInput = { createController };
-})(window);
+  const api = { createController };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.DitaAuthorInput = api;
+})(typeof window === 'undefined' ? globalThis : window);
