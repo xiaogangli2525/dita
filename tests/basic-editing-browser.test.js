@@ -146,6 +146,41 @@ test('basic writing commands preserve content, structure, applicability and undo
     assert.deepEqual(result, { cells: [1, 2, 3, 2, 1], clones: 0, changed: false });
     assert.equal(await current(), source);
   });
+  await t.test('table navigation revalidates once after editing the same live table', async () => {
+    await select('#params td:first-child', 1);
+    const result = await page.evaluate(() => {
+      const host = window.DitaApp.dom.visualEditor, table = host.querySelector('#params');
+      const inspect = window.DitaTableCore.inspect, versions = [];
+      window.DitaTableCore.inspect = node => { versions.push(node.querySelector('tbody entry').textContent); return inspect(node); };
+      const tab = shiftKey => host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }));
+      try {
+        tab(false); tab(true);
+        const text = table.querySelector('td').firstChild;
+        text.appendData('甲'); getSelection().collapse(text, text.length);
+        host.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: '甲', bubbles: true }));
+        tab(false); tab(true);
+        return { versions, sameTable: table === host.querySelector('#params') };
+      } finally { window.DitaTableCore.inspect = inspect; }
+    });
+    assert.deepEqual(result, { versions: ['A', 'A甲'], sameTable: true });
+    assert.equal(await current(), original.replace('<entry>A</entry>', '<entry>A甲</entry>'));
+    await undo(); assert.equal(await current(), original);
+  });
+  await t.test('a paragraph split reuses the validated XML when rendering the edit', async () => {
+    await select('#plain', 3);
+    const result = await page.evaluate(() => {
+      const parser = DOMParser.prototype.parseFromString, sources = [];
+      DOMParser.prototype.parseFromString = function (source, type) { sources.push(source); return parser.call(this, source, type); };
+      try {
+        window.DitaApp.dom.visualEditor.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }));
+        const content = window.DitaApp.state.filesMap.get('a.dita').current;
+        return { parses: sources.filter(source => source === content).length, content };
+      } finally { DOMParser.prototype.parseFromString = parser; }
+    });
+    assert.match(result.content, /<p id="plain">ABC<\/p>\s*<p>DEF<\/p>/);
+    assert.equal(result.parses, 1);
+    await undo(); assert.equal(await current(), original);
+  });
   await t.test('table dialog sets header and dimensions; Tab navigates cells and appends one undoable row', async () => {
     await select('#plain', 3); await page.selectOption('#authorInsertSelect', 'table'); await page.fill('#tableRows', '2'); await page.fill('#tableCols', '3'); await page.click('#tableInsertForm button[type=submit]');
     assert.equal(await page.locator('#tableInsertDialog').evaluate(node => node.open), false); assert.match(await current(), /<tgroup cols="3"><thead>/); const inserted = await current(); assert.equal(await page.locator('#visualEditor table').count(), 3); await undo(); assert.equal(await current(), original); await redo(); assert.equal(await current(), inserted); await undo();

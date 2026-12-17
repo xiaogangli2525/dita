@@ -336,12 +336,15 @@
       const isMapTopic = /\.ditamap$/i.test(active?.path || '') && state.mapAuthorPaths.has(file?.path) &&
         dom.visualEditor.contains(surface) && surface.dataset.mapTopicPath === file.path;
       if (state.mode !== 'visual' || state.filesMap.get(file?.path) !== file || (!isTopic && !isMapTopic)) throw new Error('编写位置已变化，请重新选择正文位置');
-      validateXml(content);
+      const parsed = ditaCore.parseXml(content);
       const before = selectionBefore ? { mode: 'visual', path: file.path, bookmark: selectionBefore } : captureSelection(file);
       if (content === file.current) { if (selectionAfter) A.authorSelection?.restore(surface, selectionAfter); return; }
       const prepared = A.tracking?.prepare(file, content) ?? content;
-      const rendered = ditaCore.createAuthorTopic(prepared, document, false, file.path);
+      // Tracking may inject Oxygen markup. Only share the DOM for the exact rendered source.
+      const renderedXml = prepared === content ? parsed : ditaCore.parseXml(prepared);
+      const rendered = ditaCore.createAuthorTopic(prepared, document, false, file.path, renderedXml);
       if (!setFileContent(file, prepared, { origin: 'prepared', render: false, historyMeta: { selectionBefore: before } })) return;
+      if (file.current === prepared) documentLabel(file, renderedXml);
       renderAuthorSurface(file, surface, rendered);
       if (selectionAfter) A.authorSelection?.restore(surface, selectionAfter);
       ensureHistory(file).undo.at(-1).selectionAfter = captureSelection(file);

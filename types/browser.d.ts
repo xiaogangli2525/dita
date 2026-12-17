@@ -9,6 +9,8 @@ declare global {
   var DitaKnowledgeBulkSources: typeof import('../public/knowledge/knowledge-bulk-sources');
   var DitaFootnotePresentation: typeof import('../public/footnote-presentation');
   var DitaInspector: typeof import('../public/inspector');
+  var DitaAuthorSelection: typeof import('../public/editor/author-selection');
+  var DitaAuthorInput: typeof import('../public/editor/author-input');
   var DitaAuthorCommands: typeof import('../public/editor/author-commands');
   var DitaNoteScope: typeof import('../public/note-scope');
   var DitaAppearance: typeof import('../public/appearance/appearance-controller');
