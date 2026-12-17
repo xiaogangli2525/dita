@@ -149,7 +149,7 @@ declare global {
     docxHtml: typeof import('docx/html');
     docx: typeof import('docx');
     DitaDocumentLabel: {
-      documentLabel(file: import('../public/contracts').DocumentState): string;
+      documentLabel(file: import('../public/contracts').DocumentState, parsed?: Document): string;
       preserveTitle(file: import('../public/contracts').DocumentState, previous: string, next: string): void;
     };
     DitaInputHistory: typeof import('../public/editor/input-history');

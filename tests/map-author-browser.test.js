@@ -44,7 +44,20 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
   };
 
   await t.test('real HTTP title supports continuous input, grouped undo and redo without remounting chapters', async () => {
+    await page.evaluate(() => {
+      const parse = DOMParser.prototype.parseFromString;
+      window.topicParses = 0;
+      DOMParser.prototype.parseFromString = function (...args) {
+        const doc = parse.apply(this, args);
+        if (['topic', 'reference', 'concept', 'task'].includes(doc.documentElement.localName)) window.topicParses++;
+        return doc;
+      };
+      window.stopCounting = () => { DOMParser.prototype.parseFromString = parse; return window.topicParses; };
+    });
     await open(manual);
+    const count = await page.evaluate(() => window.stopCounting());
+    assert.equal(count, 25, 'each chapter is parsed once for its header and body');
+    assert.equal(await page.locator('.map-topic-header strong').count(), 25);
     const original = await current(manual), title = readTitle(original).text;
     assert.equal(await page.locator('.map-topic-surface').count(), 25);
     await page.evaluate(() => { window.retainedTitle = document.querySelector('[data-map-title]'); window.retainedChapter = document.querySelector('.map-topic-surface'); });
