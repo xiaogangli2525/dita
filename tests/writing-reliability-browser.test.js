@@ -138,6 +138,53 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
     });
     assert.equal(result.parses, 1); assert.equal(result.paragraphs, 400); assert.equal(result.exactXml, true); t.diagnostic('Long Topic sample (ms): ' + JSON.stringify(result));
   });
+  await t.test('continued edits in a 400-row CALS table reuse only the verified plain cell', async () => {
+    const result = await page.evaluate(() => {
+      const core = window.DitaVisualCore;
+      const rows = Array.from({ length: 400 }, (_, i) => '<row><entry>名称</entry><entry>值' + i + '</entry><entry>描述</entry></row>').join('');
+      const source = '<topic id="large"><title>参数表</title><body outputclass="keep"><table><tgroup cols="3"><tbody>' +
+        rows + '</tbody></tgroup></table></body></topic>';
+      const surface = core.createAuthorTopic(source), cells = surface.querySelectorAll('td');
+      document.body.append(surface);
+      const parser = DOMParser.prototype.parseFromString;
+      let current = source, parses = 0;
+      const sync = () => { current = core.updateCurrentFromVisual(null, { visualEditor: surface }, current); };
+      try {
+        cells[601].firstChild.appendData('甲'); sync();
+        DOMParser.prototype.parseFromString = function (...args) { parses++; return parser.apply(this, args); };
+        for (const text of '乙丙丁&<>012') { cells[601].firstChild.appendData(text); sync(); }
+        const continued = parses;
+        cells[602].firstChild.appendData('修改'); sync();
+        const expected = source.replace('值200</entry><entry>描述', '值200甲乙丙丁&amp;&lt;&gt;012</entry><entry>描述修改');
+        return { continued, switched: parses > continued, exact: expected === current };
+      } finally { DOMParser.prototype.parseFromString = parser; surface.remove(); }
+    });
+    assert.deepEqual(result, { continued: 0, switched: true, exact: true });
+  });
+  await t.test('unchanged footnote numbering does not invalidate a live cell edit', async () => {
+    await open('a.dita'); await reset();
+    const result = await page.evaluate(async () => {
+      const app = window.DitaApp, surface = app.dom.visualEditor;
+      await app.notePresentation.ready();
+      const cell = surface.querySelector('#params td'), text = cell.firstChild;
+      function type(data) {
+        text.appendData(data);
+        getSelection().collapse(text, text.length);
+        surface.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data, bubbles: true }));
+      }
+      surface.focus(); type('甲');
+      await app.notePresentation.ready();
+      const parser = DOMParser.prototype.parseFromString;
+      let parses = 0;
+      DOMParser.prototype.parseFromString = function (...args) { parses++; return parser.apply(this, args); };
+      try { type('乙'); type('丙'); }
+      finally { DOMParser.prototype.parseFromString = parser; }
+      return { parses, current: app.state.filesMap.get('a.dita').current };
+    });
+    assert.equal(result.current, source.replace('>参数</entry>', '>参数甲乙丙</entry>'));
+    assert.equal(result.parses, 0);
+    await reset();
+  });
   await t.test('live editing reuses the title only while typing inside one paragraph', async () => {
     await open('a.dita'); await reset();
     const result = await page.evaluate(() => {
