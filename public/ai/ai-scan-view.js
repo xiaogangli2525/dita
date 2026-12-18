@@ -58,7 +58,34 @@
     row.append(actions);
     return { row, actions };
   }
-  const api = { card, evidence };
+  // Keep the last source jump visible across filter changes and redraws.
+  // A report owns its evidence objects, so a fresh scan starts unmarked.
+  function createLocator() {
+    /** @type {WeakMap<object,HTMLElement>} */
+    let rows = new WeakMap();
+    /** @type {object | undefined} */
+    let last;
+    let request = 0;
+    /** @param {object} ref @param {HTMLElement} row */
+    function register(ref, row) {
+      rows.set(ref, row);
+      if (last === ref) row.setAttribute('aria-current', 'location');
+    }
+    /** @param {object} ref */
+    function begin(ref) {
+      const ticket = ++request;
+      return () => {
+        if (ticket !== request) return;
+        if (last) rows.get(last)?.removeAttribute('aria-current');
+        last = ref;
+        rows.get(ref)?.setAttribute('aria-current', 'location');
+      };
+    }
+    function redraw() { rows = new WeakMap(); }
+    function clear() { request++; last = undefined; redraw(); }
+    return { register, begin, clear, redraw };
+  }
+  const api = { card, evidence, createLocator };
   if (typeof module !== 'undefined') module.exports = api;
   else root.DitaAiScanView = api;
 })(typeof window === 'undefined' ? globalThis : window);

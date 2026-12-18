@@ -157,8 +157,7 @@
         resetReviewSnapshot(null);
         showReviewEmpty('请先从左侧打开一个 Topic 或 Map，再审阅文档变更。');
         dom.reviewMeta.textContent = '';
-        dom.acceptAllButton.disabled = true;
-        dom.rejectAllButton.disabled = true;
+        updateBulkButtons(false, false);
         return;
       }
 
@@ -251,8 +250,7 @@
       if (!changedFiles.length && !totalOxy) {
         showReviewEmpty(oxygenError || '当前手册没有待审阅的变更。修改正文或应用 AI 提案后，可在这里查看差异。');
         dom.reviewMeta.textContent = '无变更';
-        dom.acceptAllButton.disabled = true;
-        dom.rejectAllButton.disabled = true;
+        updateBulkButtons(false, false);
         setStatus(oxygenError || '完整 Map 无变更', Boolean(oxygenError));
         return;
       }
@@ -334,6 +332,15 @@
       if (!active) return [];
       return /\.ditamap$/i.test(active.path) ? manualFiles(active) : [active];
     }
+    // Changing scope affects what a bulk decision edits. Always let the
+    // reviewer opt in, even when only one source has changes.
+    dom.reviewSwitchScope?.addEventListener('click', () => {
+      const scope = dom.reviewScope;
+      if (!scope) return;
+      scope.value = scope.value === 'git' ? 'oxygen' : 'git';
+      scope.dispatchEvent(new Event('change', { bubbles: true }));
+      scope.focus({ preventScroll: true });
+    });
     /** @param {boolean} git @param {boolean} oxygen */
     function updateBulkButtons(git, oxygen) {
       reviewView.refreshNavigation();
@@ -341,6 +348,14 @@
       const available = scope === 'oxygen' ? oxygen : git;
       dom.acceptAllButton.disabled = !available;
       dom.rejectAllButton.disabled = !available;
+      const switcher = dom.reviewSwitchScope;
+      if (switcher) {
+        switcher.hidden = available || !(git || oxygen);
+        switcher.textContent = oxygen ? 'Git 无变更，切换到 Oxygen 修订' : '无 Oxygen 修订，切换到 Git 变更';
+      }
+      const label = scope === 'oxygen' ? 'Oxygen 跟踪修订' : 'Git 工作区变更';
+      dom.acceptAllButton.title = '接受全部' + label;
+      dom.rejectAllButton.title = '拒绝全部' + label;
     }
     /** @param {boolean} accept */
     function reviewAll(accept) {

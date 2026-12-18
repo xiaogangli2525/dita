@@ -7,12 +7,13 @@
     let controller = null, report = null, targets = null, shown = 30, documentTimer, loading = false, opening = 0;
     const progress = root.DitaAiScanStore;
     const filters = get('aiScanFilters'), view = root.DitaAiScanView;
+    const locator = view.createLocator();
     const filter = root.DitaAiScanFilters.bind(get('aiScanQuery'), get('aiScanCategory'), get('aiScanState'), () => {
       shown = 30;
       results.scrollTop = 0;
       render();
     });
-    function resetFilters() { filter.reset(); filters.hidden = true; }
+    function resetFilters() { locator.clear(); filter.reset(); filters.hidden = true; }
     let storage;
     try { storage = root.localStorage; } catch (error) { console.warn('无法读取扫描进度存储', error); }
     const scanStore = progress.createScanStore(storage);
@@ -67,6 +68,7 @@
     function render(after) {
       clearTimeout(documentTimer);
       const scroll = results.scrollTop;
+      locator.redraw();
       results.replaceChildren();
       controls();
       if (!report) { filters.hidden = true; return; }
@@ -133,14 +135,17 @@
           const { row, actions } = view.evidence(results.ownerDocument, record.input, line, ref.quote, finding.category === 'technical');
           const locate = document.createElement('button'); locate.type = 'button'; locate.textContent = '定位原文';
           locate.disabled = state !== 'pending';
+          if (!locate.disabled) locator.register(ref, row);
           locate.addEventListener('click', async () => {
             try {
               check();
               const item = resolve(run, ref);
+              const located = locator.begin(ref);
               try {
                 if (item.split || /[\r\n]/.test(item.input.text)) {
                   const { start, end } = core.quoteRange(item, ref.quote);
                   await A.navigateToSource(path, start, end, item.source.slice(start, end), item.source);
+                  located();
                   return;
                 }
                 await A.bodyNavigation.node(path, item.xmlPath, item.source, ref.quote);
@@ -150,6 +155,7 @@
                 const { start, end } = core.quoteRange(latest, ref.quote);
                 await A.navigateToSource(path, start, end, latest.source.slice(start, end), latest.source);
               }
+              located();
             } catch (error) {
               status.textContent = error.message; render();
             }

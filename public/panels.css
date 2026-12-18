@@ -404,6 +404,16 @@
 }
 
 #reviewTools { display:contents; }
+.inspector > .review-pane .review-toolbar #reviewSwitchScope {
+  flex:1 1 100%; white-space:normal; color:var(--accent); background:var(--accent-soft);
+  border-color:transparent; text-align:left; line-height:1.5;
+}
+#reviewSwitchScope:hover { text-decoration:underline; }
+.inspector .oxy-change .oxy-author, .inspector .map-review-topic-header { overflow-wrap:anywhere; }
+.inspector .oxy-change .oxy-type { padding:2px 6px; border-radius:4px; }
+.inspector .oxy-type.insert { background:var(--success-soft); }
+.inspector .oxy-type.delete { background:var(--danger-soft); }
+.inspector .oxy-type.comment { background:var(--info-soft); }
 #reviewMore { display:none; }
 @container review (max-height:350px) {
   .inspector > .review-pane .review-toolbar {
