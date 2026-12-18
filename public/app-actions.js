@@ -1,26 +1,58 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @param {unknown} error */
+  const messageOf = error => error instanceof Error ? error.message : String(error);
+  /** @typedef {import('./data-contracts').DocumentState} FileState
+   * @typedef {import('./data-contracts').EditorMode} Mode
+   * @typedef {ReturnType<typeof DitaInspector.createController>} Inspector
+   * @typedef {{show():void}} Panel
+   * @typedef {{editor:HTMLTextAreaElement,visualEditor:HTMLElement,viewTabs:HTMLElement[],menuPopup:HTMLElement,
+   * workspaceSearchInput:HTMLInputElement,search:HTMLInputElement,contextToolbar:HTMLElement,
+   * repositorySelect:HTMLSelectElement,branchSelect:HTMLSelectElement,reviewScope:HTMLSelectElement,
+   * htmlPreviewFrame:HTMLIFrameElement,htmlPreviewPane:HTMLElement,mdPreviewContent:HTMLElement,mdPreviewPane:HTMLElement}
+   * & Record<'acceptAllButton'|'addTopicheadButton'|'addTopicrefButton'|'authorRedoButton'|'authorUndoButton'|
+   * 'closeHtmlPreviewButton'|'closeMdPreviewButton'|'closeReviewButton'|'demoteMapButton'|'downloadButton'|
+   * 'exportHtmlButton'|'exportMdButton'|'exportMenuButton'|'formatButton'|'insertElementButton'|
+   * 'moveMapDownButton'|'moveMapUpButton'|'newDocumentButton'|'previewButton'|'previewHtmlButton'|
+   * 'previewMdButton'|'promoteMapButton'|'redoButton'|'rejectAllButton'|'removeMapButton'|
+   * 'reviewButton'|'saveAsButton'|'saveButton'|'sourceButton'|'undoButton'|
+   * 'validateButton'|'visualButton',HTMLButtonElement>} Controls
+   * @param {{state:Pick<import('./data-contracts').WorkspaceState,'activePath'|'filesMap'|'mode'|'selectedMap'> & {selectedVisualElement:Element|null},
+   * dom:Controls, setStatus(text:string,error?:boolean):void,setFileContent(file:FileState,content:string):boolean,
+   * setMode(mode:Mode):void,openFile(path:string):Promise<unknown>,undoFile():void,redoFile():void,markDirty(event:Event):void,
+   * syncVisualToModel(event:Event):void,renderDiff(file:FileState|undefined):void,renderMapReview(file:FileState):void,
+   * reviewAll(accept:boolean):void,validateXml(content:string):{message:string},save:{saveCurrent():Promise<unknown>},
+   * documents:ReturnType<typeof DitaDocuments.createDocumentController>,editorTools:{openFind():void},
+   * maps:ReturnType<typeof DitaMapController.createMapController>,workspace:{busy:boolean,selectBranch():void,selectRepository():void},
+   * inspector:Inspector, footnotes:{syncMode():void}, drafts:Panel,knowledgeBase:Panel,appearance:Panel,project:Panel,
+   * aiAuthoring:Panel & {configure():void},shell:{showShortcuts():void,sidebar(open:boolean):void},
+   * previewMapHtml():void,exportMapToHtmlFile():void,previewMapMd():void,exportMapToMarkdownFile():void,openModelExport():void}} A
+   * @param {Pick<ReturnType<typeof DitaWorkspaceView.createView>,'setActiveView'|'renderWorkspaceSearch'>} view */
   function createController(A, view) {
     const { state, dom, setStatus, setFileContent, setMode, undoFile, redoFile, markDirty, syncVisualToModel, renderDiff, renderMapReview, reviewAll } = A;
     const { setActiveView, renderWorkspaceSearch } = view;
     const saveFile = () => A.save.saveCurrent(), saveAsFile = () => A.documents.saveAsFile(), downloadFile = () => A.documents.downloadFile();
     const createNewDocument = () => A.documents.createNewDocument(), openFindReplace = () => A.editorTools.openFind();
-    const applyMapOperation = (...args) => A.maps.applyOperation(...args), promptMapTarget = () => A.maps.promptTarget();
-    const updateTree=filter=>A.maps.updateTree(filter);
+    const { applyOperation: applyMapOperation, promptTarget: promptMapTarget, updateTree } = A.maps;
     const selectBranch = () => A.workspace.selectBranch(), selectRepository = () => A.workspace.selectRepository();
     const validateXml = A.validateXml, formatContent = root.DitaXmlSource.formatXml;
+    /** @param {EventTarget|null|undefined} target */
     function selectedAuthorElement(target) {
-      if (!target || !dom.visualEditor?.contains(target)) return null;
+      if (!(target instanceof Element) || !dom.visualEditor?.contains(target)) return null;
       const element = target.closest('[data-dita-source], .note, pre, img, table, li, ul, ol, h2, p');
       if (!element || element === dom.visualEditor || element.getAttribute('data-dita-body') === 'true') return null;
       return element;
     }
 
     function renderInspector(element = state.selectedVisualElement) { A.inspector?.render(element); }
-    function applyContextAction(action) { A.inspector?.context(action); }
+    /** @type {Parameters<Inspector['context']>[0][]} */
+    const actions = ['row-before', 'row-after', 'row-delete', 'col-before', 'col-after', 'col-delete',
+      'header', 'delete', 'remove', 'open-notes', 'edit-resource'];
 
+    /** @type {Parameters<typeof DitaMenuController.createController>[0]['definitions']} */
     const menuDefinitions = {
-      file: [['恢复草稿', () => A.drafts.show()], ['交付记录', () => document.getElementById('releasesButton').click()], ['发布知识库', () => A.knowledgeBase.show()], ['新建文档', () => createNewDocument()], ['保存', () => saveFile(), 'Ctrl+S'], ['另存为', () => saveAsFile()], ['下载', () => downloadFile()]],
+      file: [['恢复草稿', () => A.drafts.show()], ['交付记录', () => root.DitaAppDom.required('releasesButton').click()], ['发布知识库', () => A.knowledgeBase.show()], ['新建文档', () => createNewDocument()], ['保存', () => saveFile(), 'Ctrl+S'], ['另存为', () => saveAsFile()], ['下载', () => downloadFile()]],
       edit: [['撤销', () => undoFile(), 'Ctrl+Z'], ['重做', () => redoFile(), 'Ctrl+Y'], ['查找和替换', () => openFindReplace(), 'Ctrl+F'], ['AI 辅助写作', () => A.aiAuthoring.show()], ['AI 模型连接', () => A.aiAuthoring.configure()], ['格式化 XML', () => dom.formatButton?.click()]],
       view: [['源码编辑', () => setMode('editor')], ['编写', () => setMode('visual')], ['阅读（只读）', () => setMode('preview')], ['文档导航', () => setActiveView('map')], ['文档大纲', () => setActiveView('outline')], ['界面外观', () => A.appearance.show()]],
       dita: [['项目型号清单', () => A.project.show()], ['插入元素', () => dom.insertElementButton?.click()], ['XML 语法校验', () => dom.validateButton?.click()], ['审阅变更', () => setMode('review')]],
@@ -34,16 +66,16 @@
       if(item[0]==='格式化 XML')item[3]=()=>Boolean(state.activePath)&&!dom.formatButton.disabled;
       if(item[0]==='插入元素')item[3]=()=>Boolean(state.activePath)&&!dom.insertElementButton.disabled;
     }
-    const menus = root.DitaMenuController.createController({ popup:dom.menuPopup, buttons:[...document.querySelectorAll('.main-menu [data-menu]')], definitions:menuDefinitions, setStatus });
+    const menus = root.DitaMenuController.createController({ popup:dom.menuPopup, buttons:[...document.querySelectorAll('.main-menu [data-menu]')].filter(node => node instanceof HTMLButtonElement), definitions:menuDefinitions, setStatus });
     document.addEventListener('click', event => {
       const tools = document.querySelector('.editing-tools');
-      if (tools && !tools.contains(event.target)) tools.open = false;
+      if (tools instanceof HTMLDetailsElement && event.target instanceof Node && !tools.contains(event.target)) tools.open = false;
     });
-    document.getElementById('welcomeOpen').addEventListener('click', () => {
-      if (state.selectedMap) A.openFile(state.selectedMap).catch(error => setStatus(error.message, true));
+    root.DitaAppDom.required('welcomeOpen').addEventListener('click', () => {
+      if (state.selectedMap) A.openFile(state.selectedMap).catch(error => setStatus(messageOf(error), true));
     });
-    document.getElementById('welcomeDrafts').addEventListener('click', () => A.drafts.show());
-    document.getElementById('welcomeFind').addEventListener('click', () => {
+    root.DitaAppDom.required('welcomeDrafts').addEventListener('click', () => A.drafts.show());
+    root.DitaAppDom.required('welcomeFind').addEventListener('click', () => {
       setActiveView('search');
       A.shell.sidebar(true);
       dom.workspaceSearchInput.focus();
@@ -80,7 +112,7 @@
       if (state.mode !== 'visual') renderInspector(null);
     });
     dom.search.addEventListener('input', () => updateTree(dom.search.value));
-    for (const button of dom.viewTabs || []) button.addEventListener('click', () => setActiveView(button.dataset.view));
+    for (const button of dom.viewTabs || []) button.addEventListener('click', () => setActiveView(button.dataset.view || 'map'));
       for (const tl of dom.viewTabs || []) tl.addEventListener('keydown', (e) => {
         if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
         e.preventDefault();
@@ -88,12 +120,14 @@
         const idx = tabs.indexOf(tl);
         const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:e.key === 'ArrowLeft' ? (idx - 1 + tabs.length) % tabs.length : (idx + 1) % tabs.length;
         tabs[next].focus();
-        setActiveView(tabs[next].dataset.view);
+        setActiveView(tabs[next].dataset.view || 'map');
       });
     dom.workspaceSearchInput?.addEventListener('input', () => renderWorkspaceSearch(dom.workspaceSearchInput.value));
     dom.contextToolbar?.addEventListener('click', event => {
-      const button = event.target.closest('[data-context-action]');
-      if (button && dom.contextToolbar.contains(button)) applyContextAction(button.dataset.contextAction);
+      const button = event.target instanceof Element && event.target.closest('button[data-context-action]');
+      if (!button || !dom.contextToolbar.contains(button)) return;
+      const action = actions.find(name => name === button.getAttribute('data-context-action'));
+      if (action) A.inspector.context(action);
     });
     dom.sourceButton.addEventListener('click', () => setMode('editor'));
     dom.visualButton.addEventListener('click', () => setMode('visual'));
@@ -105,7 +139,7 @@
       try {
         setStatus(validateXml(file.current).message);
       } catch (error) {
-        setStatus(`\u6821\u9A8C\u5931\u8D25\uFF1A${error.message}`, true);
+        setStatus(`\u6821\u9A8C\u5931\u8D25\uFF1A${messageOf(error)}`, true);
       }
     });
     dom.saveButton.addEventListener('click', saveFile);
@@ -130,7 +164,7 @@
         setFileContent(file, formatContent(file.current));
         setStatus('\u5DF2\u683C\u5F0F\u5316');
       } catch (error) {
-        setStatus(`\u683C\u5F0F\u5316\u5931\u8D25\uFF1A${error.message}`, true);
+        setStatus(`\u683C\u5F0F\u5316\u5931\u8D25\uFF1A${messageOf(error)}`, true);
       }
     });
     dom.moveMapUpButton.addEventListener('click', () => applyMapOperation('moveUp'));
@@ -164,7 +198,7 @@
       if(A.workspace.busy){event.preventDefault();return;}
       // Leave native undo/redo available for the workspace search and other
       // controls; the shared history applies to the source and visual editors.
-      const targetTag = event.target?.tagName;
+      const targetTag = event.target instanceof Element && event.target.tagName;
       if (targetTag && ['INPUT', 'SELECT', 'TEXTAREA'].includes(targetTag) && event.target !== dom.editor) return;
       const key = event.key.toLowerCase();
       if (key === 'f' || key === 'h') {

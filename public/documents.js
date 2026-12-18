@@ -1,9 +1,23 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @param {unknown} error */
+  const messageOf = error => error instanceof Error ? error.message : String(error);
+  /** @typedef {import('./data-contracts').DocumentState} FileState
+   * @typedef {import('./data-contracts').SaveAcknowledgement & {map?:import('./data-contracts').MapEntry}} Saved
+   * @param {{state:Pick<import('./data-contracts').WorkspaceState,'activePath'|'filesMap'|'root'|'currentBranch'>,
+   * session:Pick<ReturnType<typeof DitaWorkspaceSession.createSession>,'ensureFile'|'registerDocument'|'upsertMap'>,
+   * api:import('./data-contracts').CapturePorts['api'],save:{saveCurrent():Promise<unknown>},maps:{renderPicker():void},
+   * events:{on(name:string,handler:()=>void):void,emit(name:string,file:FileState):void},
+   * setStatus(text:string,error?:boolean):void,setMode(mode:'visual'):void,validateXml(text:string):unknown,
+   * openFile(path:string):Promise<unknown>,downloadXML(content:string,name:string):void,
+   * setFileContent(file:FileState,content:string,options:{render:false}):boolean}} A
+   * @param {{renderTabs():void,updateActivePanes():void,updateTree():void,refreshWorkspaceTree():Promise<void>}} views */
   function createDocumentController(A, { renderTabs, updateActivePanes, updateTree, refreshWorkspaceTree }) {
     const { state, session, setStatus, setMode } = A;
     const fetch = A.api.request, responseError = A.api.error;
-    const fileNameFromPath = value => value.split('/').pop();
+    /** @param {string} value */
+    const fileNameFromPath = value => value.split('/').pop() || value;
     const saveFile = () => A.save.saveCurrent();
     let savingAs = false, navigation = 0, saveAsOperation = 0;
     for (const event of ['file:opening', 'file:opened', 'file:closed', 'workspace:willChange']) A.events.on(event, () => { navigation++; });
@@ -15,7 +29,7 @@ function downloadFile() {
     A.downloadXML(file.current, fileNameFromPath(file.path));
     setStatus('已发起 XML 下载（UTF-8），请查看浏览器下载记录');
   } catch (error) {
-    setStatus(`下载失败：${error.message}`, true);
+    setStatus(`下载失败：${messageOf(error)}`, true);
   }
 }
 
@@ -26,8 +40,9 @@ async function saveAsFile() {
   const suggested = file.path || 'new-topic.dita';
   const requested = prompt('请输入相对当前仓库根目录的文件路径：', suggested);
   if (requested == null) return;
+  /** @type {string} */
   let target;
-  try { target = root.DitaReferencePaths.normalize(requested.trim()); } catch (error) { setStatus(error.message, true); return false; }
+  try { target = root.DitaReferencePaths.normalize(requested.trim()); } catch (error) { setStatus(messageOf(error), true); return false; }
   if (!target || !/\.(?:dita|ditamap|xml)$/i.test(target) || target.split('/').some(part => part === '..')) {
     setStatus('另存为路径必须是仓库内的 .dita、.ditamap 或 .xml 文件', true);
     return;
@@ -37,7 +52,13 @@ async function saveAsFile() {
   if (target === file.path) { await saveFile(); return; }
   const snapshot = file.current, workspace = A.api.token, startedNavigation = navigation, operation = ++saveAsOperation;
   const originalTarget = state.filesMap.get(target), originalCurrent = originalTarget?.current, originalDisk = originalTarget?.disk;
-  let expectedContent, sentTarget, targetGit;
+  const sourcePath = file.path;
+  /** @type {string|undefined} */
+  let expectedContent;
+  /** @type {{file:FileState,current:string,disk:string}|undefined} */
+  let sentTarget;
+  /** @type {Awaited<ReturnType<typeof DitaDocumentLoader.readGit>>|undefined} */
+  let targetGit;
   function guard() {
     if (workspace !== A.api.token || operation !== saveAsOperation) throw new Error('工作区已切换，请重新另存为');
     const current = state.filesMap.get(target);
@@ -49,7 +70,7 @@ async function saveAsFile() {
     return fetch('/api/file', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: target, content: snapshot, sourcePath: file.path, overwrite, expectedContent })
+      body: JSON.stringify({ path: target, content: snapshot, sourcePath, overwrite, expectedContent })
     });
   }
 
@@ -71,6 +92,7 @@ async function saveAsFile() {
       response = await requestSave(true);
     }
     if (!response.ok) throw new Error(await responseError(response));
+    /** @type {Saved} */
     const result = await response.json();
     if (workspace !== A.api.token || operation !== saveAsOperation) throw new Error('工作区已切换，已忽略旧的另存为结果');
     const savedPath = result.path || target;
@@ -112,62 +134,71 @@ async function saveAsFile() {
       reviewAgainstPreviousDisk ? ' · Git 基线不可用，审阅对比覆盖前的磁盘版本' : ''));
     return true;
   } catch (error) {
-    if (workspace === A.api.token && operation === saveAsOperation) setStatus(`另存为失败：${error.message}`, true);
+    if (workspace === A.api.token && operation === saveAsOperation) setStatus(`另存为失败：${messageOf(error)}`, true);
     return false;
   } finally { if (operation === saveAsOperation) savingAs = false; }
 }
 
-const get = id => document.getElementById(id), templates = root.DitaDocumentTemplates;
+const { required: get, control } = root.DitaAppDom, templates = root.DitaDocumentTemplates;
+const newDocumentForm = control('newDocumentForm', HTMLFormElement);
+const newDocumentDialog = control('newDocumentDialog', HTMLDialogElement);
+const newDocumentTemplate = control('newDocumentTemplate', HTMLSelectElement);
+const newDocumentPath = control('newDocumentPath', HTMLInputElement);
+const newDocumentTitle = control('newDocumentTitle', HTMLInputElement);
 let creating = false, creationWorkspace = '', creationGeneration = 0;
+/** @param {boolean} locked */
 function lockCreation(locked) {
-  for (const field of get('newDocumentForm').querySelectorAll('input,select,button')) field.disabled = locked;
+  for (const field of newDocumentForm.querySelectorAll('input,select,button')) field.toggleAttribute('disabled', locked);
 }
 A.events.on('workspace:willChange', () => {
   creationGeneration++; creating = false; creationWorkspace = '';
-  lockCreation(false); get('newDocumentDialog').close();
+  lockCreation(false); newDocumentDialog.close();
 });
-for (const [kind, [label]] of Object.entries(templates.definitions)) get('newDocumentTemplate').add(new Option(label, kind));
-function suggestion() { return 'new-' + get('newDocumentTemplate').value + (get('newDocumentTemplate').value === 'ditamap' ? '.ditamap' : '.dita'); }
+for (const [kind, [label]] of Object.entries(templates.definitions)) newDocumentTemplate.add(new Option(label, kind));
+function suggestion() { return 'new-' + newDocumentTemplate.value + (newDocumentTemplate.value === 'ditamap' ? '.ditamap' : '.dita'); }
 function createNewDocument() {
   if (creating) return;
-  creationGeneration++; creationWorkspace = A.api.token; get('newDocumentForm').reset(); get('newDocumentPath').value = suggestion(); get('newDocumentError').textContent = '';
-  get('newDocumentDialog').showModal(); get('newDocumentTitle').focus();
+  creationGeneration++; creationWorkspace = A.api.token; newDocumentForm.reset(); newDocumentPath.value = suggestion(); get('newDocumentError').textContent = '';
+  newDocumentDialog.showModal(); newDocumentTitle.focus();
 }
-get('newDocumentTemplate').addEventListener('change', () => {
-  const input = get('newDocumentPath'); if (/^new-[^/]+\.(dita|ditamap)$/.test(input.value)) input.value = suggestion();
+newDocumentTemplate.addEventListener('change', () => {
+  const input = newDocumentPath; if (/^new-[^/]+\.(dita|ditamap)$/.test(input.value)) input.value = suggestion();
 });
-get('newDocumentCancel').addEventListener('click', () => { if (!creating) get('newDocumentDialog').close(); });
-get('newDocumentDialog').addEventListener('cancel', event => { if (creating) event.preventDefault(); });
-get('newDocumentForm').addEventListener('submit', async event => {
+get('newDocumentCancel').addEventListener('click', () => { if (!creating) newDocumentDialog.close(); });
+newDocumentDialog.addEventListener('cancel', event => { if (creating) event.preventDefault(); });
+newDocumentForm.addEventListener('submit', async event => {
   event.preventDefault(); if (creating) return;
   const generation = creationGeneration, workspace = creationWorkspace;
   const current = () => generation === creationGeneration && workspace === A.api.token;
-  const kind = get('newDocumentTemplate').value, map = kind === 'ditamap';
-  let target = get('newDocumentPath').value.trim().replace(/\\/g, '/');
+  const kind = newDocumentTemplate.value, map = kind === 'ditamap';
+  let target = newDocumentPath.value.trim().replace(/\\/g, '/');
   try {
     if (creationWorkspace !== A.api.token) throw new Error('工作区已切换，请重新打开新建表单');
     if (!/\.(dita|ditamap|xml)$/i.test(target)) target += map ? '.ditamap' : '.dita';
     if (target.split('/').some(part => !part || part === '..' || part === '.') || target.includes('\0')) throw new Error('请输入仓库内的相对文件路径');
     if (map !== /\.ditamap$/i.test(target)) throw new Error(map ? '目录文件须使用 .ditamap 扩展名' : '正文文件请使用 .dita 或 .xml 扩展名');
     if (state.filesMap.get(target)?.dirty) throw new Error('目标文件有未保存修改，请先保存或下载');
-    const content = templates.create(kind, get('newDocumentTitle').value.trim() || '新建文档', target);
+    const content = templates.create(kind, newDocumentTitle.value.trim() || '新建文档', target);
     A.validateXml(content); creating = true; lockCreation(true);
     // New templates create files only. Existing documents stay intact.
     const response = await fetch('/api/file', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: target, content, overwrite: false }) });
     if (!current()) return;
     if (response.status === 409) throw new Error('文件已存在，请换一个文件名');
     if (!response.ok) throw new Error(await responseError(response));
+    /** @type {Saved} */
     const result = await response.json(); if (!current()) return;
     await refreshWorkspaceTree(); if (!current()) return;
     const savedPath = result.path || target, file = root.DitaDocumentStore.createDocument({ path: savedPath, content: result.content, gitStatus: 'untracked' });
     session.registerDocument(file);
     await A.openFile(savedPath); if (!current()) return;
-    setMode('visual'); get('newDocumentDialog').close(); setStatus('已创建：' + savedPath);
-  } catch (error) { if (current()) get('newDocumentError').textContent = error.message; }
+    setMode('visual'); newDocumentDialog.close(); setStatus('已创建：' + savedPath);
+  } catch (error) { if (current()) get('newDocumentError').textContent = messageOf(error); }
   finally { if (current()) { creating = false; lockCreation(false); } }
 });
 
     return { downloadFile, saveAsFile, createNewDocument };
   }
-  root.DitaDocuments = { createDocumentController };
-})(window);
+  const api = { createDocumentController };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.DitaDocuments = api;
+})(typeof window === 'undefined' ? globalThis : window);

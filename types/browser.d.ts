@@ -14,6 +14,8 @@ declare global {
   var DitaAuthorNotes: typeof import('../public/author-notes');
   var DitaNoteReuse: typeof import('../public/note-reuse');
   var DitaAuthorContext: typeof import('../public/author-context');
+  var DitaDocuments: typeof import('../public/documents');
+  var DitaAppActions: typeof import('../public/app-actions');
   var DitaAuthorSelection: typeof import('../public/editor/author-selection');
   var DitaAuthorInput: typeof import('../public/editor/author-input');
   var DitaAuthorCommands: typeof import('../public/editor/author-commands');

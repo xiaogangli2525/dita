@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const http = require('http');
@@ -23,6 +24,13 @@ const DEFAULT_DOCS_ROOT = DOCS_ROOT;
 const REPOSITORIES_ROOT = path.resolve(process.env.REPOSITORIES_ROOT || path.dirname(DEFAULT_DOCS_ROOT));
 const PUBLIC_ROOT = path.join(__dirname, 'public');
 
+/** @typedef {{type:'file',path:string,name:string,title?:string}} InventoryFile
+ * @typedef {InventoryFile|{type:'directory',path:string,name:string,children:InventoryNode[]}} InventoryNode
+ * @typedef {{resolveTopicHref?:(path:string,href:string)=>Promise<string>}} MapDependencies */
+/** @param {unknown} error */
+const messageOf = error => error instanceof Error ? error.message : String(error);
+
+/** @param {string} relativePath */
 function safeResolve(relativePath) {
   const clean = String(relativePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
   if (!clean || clean.includes('\0')) {
@@ -36,6 +44,7 @@ function safeResolve(relativePath) {
   return resolved;
 }
 
+/** @param {string} absolutePath */
 function relativePath(absolutePath) {
   return path.relative(DOCS_ROOT, absolutePath).replace(/\\/g, '/');
 }
@@ -43,6 +52,7 @@ function relativePath(absolutePath) {
 const { readXmlFile, writeXmlFile, resolveWorkspacePath } = require('./lib/document-files');
 const { createDocumentBatch } = require('./lib/document-batch');
 const documentBatch = createDocumentBatch();
+/** @param {string} relative @param {Parameters<typeof resolveWorkspacePath>[2]} [options] */
 async function checkedResolve(relative, options) {
   safeResolve(relative);
   return resolveWorkspacePath(DOCS_ROOT, relative, options);
@@ -55,18 +65,21 @@ const { gitInfo, listRepositories, listBranches, gitWorktreeStatus, resolveSelec
 const { createMapReader, resolveMapHref: resolveHref } = require('./lib/map-reader');
 const { editMap } = require('./lib/map-operations');
 
+/** @param {string} fileName */
 function isDitaLike(fileName) {
   return /\.(dita|ditamap|xml)$/i.test(fileName);
 
 }
 const { decodeEntities, parseXml, serializeXmlNode, serializeXmlDocument, elementChildren, childElement, textOf } = require('./lib/xml-tree');
 
+/** @returns {Promise<InventoryNode[]>} */
 async function walkFileTree(current = '') {
   const entries = await fs.readdir(path.join(DOCS_ROOT, current), { withFileTypes: true });
   entries.sort((a, b) => {
     if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
     return a.name.localeCompare(b.name, 'en', { numeric: true });
   });
+  /** @type {InventoryNode[]} */
   const result = [];
   for (const entry of entries) {
     if (entry.name === '.git' || entry.isSymbolicLink()) continue;
@@ -84,6 +97,7 @@ async function walkFileTree(current = '') {
 const mapReader = createMapReader();
 const mapRefTitle = mapReader.title, mapNodeToTree = mapReader.children;
 
+/** @param {string} mapPath @param {string} requestHref @param {MapDependencies} [dependencies] */
 async function validateTopicHref(mapPath, requestHref, dependencies = {}) {
   if (dependencies.resolveTopicHref) return dependencies.resolveTopicHref(mapPath, requestHref);
   const clean = String(requestHref || '').replace(/\\/g, '/');
@@ -98,6 +112,7 @@ async function validateTopicHref(mapPath, requestHref, dependencies = {}) {
   return relative.split('/').map(encodeURIComponent).join('/') + resolved.suffix;
 }
 
+/** @param {string} content @param {string} mapPath @param {Parameters<typeof editMap>[1]} request @param {MapDependencies} [dependencies] */
 async function applyMapOperation(content, mapPath, request, dependencies = {}) {
   const result = await editMap(content, request, href => validateTopicHref(mapPath, href, dependencies));
   const parsed = parseXml(result.content);
@@ -114,29 +129,37 @@ async function applyMapOperation(content, mapPath, request, dependencies = {}) {
 }
 
 
+/** @param {InventoryNode[]} files */
 async function buildMapTrees(files) {
+  /** @type {InventoryFile[]} */
   const maps = [];
-  async function collect(nodes) {
+  /** @param {InventoryNode[]} nodes */
+  function collect(nodes) {
     for (const node of nodes) {
-      if (node.type === 'directory') await collect(node.children);
-      else if (/\.ditamap$/i.test(node.path)) maps.push(node.path);
+      if (node.type === 'directory') collect(node.children);
+      else if (/\.ditamap$/i.test(node.path)) maps.push(node);
     }
   }
-  await collect(files);
+  collect(files);
   const trees = [];
-  for (const mapPath of maps) {
+  for (const file of maps) {
+    const mapPath = file.path;
     try {
       const text = await readXmlFile(await checkedResolve(mapPath));
       const parsed = parseXml(text);
+      // Reuse this parse for the file list as well as the navigation tree.
+      const title = textOf(childElement(childElement(parsed.root, 'booktitle'), 'mainbooktitle')).trim()
+        || textOf(childElement(parsed.root, 'title')).trim();
+      if (title) file.title = title.replace(/\s+/g, ' ');
       trees.push({
         path: mapPath,
         name: path.basename(mapPath),
-        title: textOf(childElement(childElement(parsed.root, 'booktitle'), 'mainbooktitle')).trim() || textOf(childElement(parsed.root, 'title')).trim() || path.basename(mapPath),
+        title: title || path.basename(mapPath),
         children: mapNodeToTree(parsed.root, mapPath)
       });
     } catch (error) {
-      console.warn(`Map parse failed: ${mapPath}: ${error.message}`);
-      trees.push({ path: mapPath, name: path.basename(mapPath), title: `${path.basename(mapPath)}（解析失败：${error.message}）`, children: [] });
+      console.warn(`Map parse failed: ${mapPath}: ${messageOf(error)}`);
+      trees.push({ path: mapPath, name: path.basename(mapPath), title: `${path.basename(mapPath)}（解析失败：${messageOf(error)}）`, children: [] });
     }
   }
   return trees;
@@ -144,12 +167,15 @@ async function buildMapTrees(files) {
 
 // Read display metadata only for the workspace inventory. Keep the exact path
 // as identity, and skip large/unreadable sources without loading editor buffers.
+/** @param {InventoryNode[]} files */
 async function describeWorkspaceTitles(files) {
+  /** @type {InventoryFile[]} */
   const pending = [];
+  /** @param {InventoryNode[]} nodes */
   function collect(nodes) {
     for (const node of nodes) {
-      if (node.children) collect(node.children);
-      if (node.type === 'file') pending.push(node);
+      if (node.type === 'directory') collect(node.children);
+      else if (!/\.ditamap$/i.test(node.path)) pending.push(node);
     }
   }
   collect(files);
@@ -167,7 +193,7 @@ async function describeWorkspaceTitles(files) {
         if (title) node.title = title.replace(/\s+/g, ' ');
       } catch (error) {
         // A broken document must still be visible and openable by filename.
-        if (process.env.DITA_DEBUG) console.warn('Document title unavailable:', node.path, error.message);
+        if (process.env.DITA_DEBUG) console.warn('Document title unavailable:', node.path, messageOf(error));
       }
     }
   }
@@ -184,6 +210,7 @@ async function buildWorkspace() {
   return { root: DOCS_ROOT, workspaceToken, capabilities: { persistence: 'filesystem', git: true, pdf: true, remoteGit: !demoMode, gitWrites }, files, maps, currentBranch: git.current, branches: git.branches };
 }
 
+/** @param {string} value */
 async function selectRepository(value) {
   const nextRoot = await resolveSelectedRepository(value), previousRoot = DOCS_ROOT;
   DOCS_ROOT = nextRoot;
@@ -204,7 +231,9 @@ const handleApi = createApiHandler({
   port: PORT, publicOrigin: process.env.PUBLIC_ORIGIN, bindHost: HOST, gitWrites, demoMode
 });
 
+/** @param {http.ServerResponse} res @param {string} relative */
 async function serveStatic(res, relative) {
+  /** @type {Record<string,string>} */
   const vendor = { '/vendor/docx/docx.js': 'index.umd.cjs', '/vendor/docx/math.js': 'math.umd.cjs', '/vendor/docx/html.js': 'html.umd.cjs' };
   if (Object.hasOwn(vendor, relative)) {
     sendText(res, 200, await fs.readFile(path.join(path.dirname(require.resolve('docx')), vendor[relative]), 'utf8'), 'text/javascript');
@@ -230,7 +259,7 @@ async function serveStatic(res, relative) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) {
       const access = workspaceAccess(req.method, url.pathname);
       const run = () => handleApi(req, res, url.pathname, url.searchParams);
@@ -241,8 +270,9 @@ const server = http.createServer(async (req, res) => {
     if (await serveStatic(res, url.pathname === '/' ? '/index.html' : url.pathname)) return;
     sendText(res, 404, 'Not found', 'text/plain');
   } catch (error) {
-    const status = Number(error.status || (error.code === 'ENOENT' ? 404 : 500));
-    sendJson(res, status, { error: error.message || 'Internal server error' });
+    const detail = error instanceof Error ? error : new Error('Internal server error');
+    const status = 'status' in detail ? Number(detail.status) : 'code' in detail && detail.code === 'ENOENT' ? 404 : 500;
+    sendJson(res, Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500, { error: detail.message || 'Internal server error' });
   }
 });
 
@@ -253,6 +283,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, gitInfo, parseXml, decodeEntities, elementChildren, childElement, textOf, resolveHref, mapRefTitle, mapNodeToTree, serializeXmlNode, serializeXmlDocument, applyMapOperation, readXmlFile, writeXmlFile, listRepositories, listBranches, gitWorktreeStatus, resolveSelectedRepository, setDocsRoot: value => { DOCS_ROOT = path.resolve(value); } };
+module.exports = { server, gitInfo, parseXml, decodeEntities, elementChildren, childElement, textOf, resolveHref, mapRefTitle, mapNodeToTree, serializeXmlNode, serializeXmlDocument, applyMapOperation, readXmlFile, writeXmlFile, listRepositories, listBranches, gitWorktreeStatus, resolveSelectedRepository, setDocsRoot: /** @param {string} value */ value => { DOCS_ROOT = path.resolve(value); } };
 
 
