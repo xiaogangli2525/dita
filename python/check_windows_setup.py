@@ -15,6 +15,9 @@ from blink_kb.model_files import MODEL, manifest
 def run(program, args, env, success=True):
     result = subprocess.run([str(program), *args], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=240)
+    # pip logging errors do not necessarily change its exit status.
+    if any(marker in result.stdout or marker in result.stderr for marker in ("--- Logging error ---", "UnicodeEncodeError:")):
+        raise AssertionError(f"{program.name} failed to print installation diagnostics\n{result.stdout}\n{result.stderr}")
     if (result.returncode == 0) != success:
         raise AssertionError(f"{program.name} {args} ({result.returncode})\n{result.stdout}\n{result.stderr}")
     return result.stdout if success else result.stdout + result.stderr
@@ -75,8 +78,9 @@ def test(kit, docs, uart_docs):
             for path in (kit / "blink-kb-runtime/models").rglob("*"):
                 if path.is_file():
                     zipfile.write(path, "blink-kb-model/" + path.relative_to(kit / "blink-kb-runtime").as_posix())
-        subprocess.run([sys.executable, "-m", "pip", "download", "--require-hashes", "--only-binary=:all:",
-                        "-r", str(root / "requirements-kb-win.lock"), "-d", str(root / "wheelhouse")], check=True)
+        run(Path(sys.executable), ["-X", "utf8", "-m", "pip", "download", "--require-hashes",
+                                   "--only-binary=:all:", "-r", str(root / "requirements-kb-win.lock"),
+                                   "-d", str(root / "wheelhouse")], os.environ)
         assert "命中《外设资源》" in run(setup, [], env)
         assert (root / ".venv/Scripts/python.exe").is_file() and (selected / MODEL / "config.json").is_file()
         result = json.loads(run(cli, ["支持多少串口", "--search", "semantic", "--json"], env))

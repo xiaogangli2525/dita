@@ -302,6 +302,25 @@ class OfflineKB(unittest.TestCase):
         (second / "knowledge.json").write_text(json.dumps(book), encoding="utf-8")
         self.assertEqual(invoke(switched + " --get 'm#second'").returncode, 3)
 
+    def test_setup_uses_utf8_for_all_dependency_subprocesses(self):
+        from unittest.mock import patch
+        from kb_setup import install_dependencies
+
+        with tempfile.TemporaryDirectory(prefix="Blink 安装 ") as temp:
+            root = Path(temp)
+            (root / "wheelhouse").mkdir()
+            with patch("kb_setup.subprocess.run") as run:
+                run.return_value.returncode = 1  # Exercise pip repair in an incomplete environment.
+                install_dependencies(root)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual([cmd[cmd.index("-m") + 1] for cmd in commands],
+                             ["venv", "pip", "ensurepip", "pip", "pip"])
+            for cmd in commands:
+                self.assertEqual(cmd[1:5], ["-I", "-X", "utf8", "-m"])
+            self.assertIn(str(root / "requirements-kb-win.lock"), commands[3])
+            self.assertIn("--require-hashes", commands[3])
+            self.assertIn("--no-index", commands[3])
+
     def test_reader_log_retries_only_transient_windows_sharing_violations(self):
         from unittest.mock import Mock, patch
         from kb_setup import release_reader_log
