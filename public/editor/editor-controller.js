@@ -78,6 +78,7 @@
 
     function refreshHistoryTargetView(file, entry) {
       if (!file) return;
+      if (entry?.mapTracking && mapController.refreshTracking(file, file.current === entry.before ? entry.after : entry.before)) return;
       if (state.mode === 'visual' && entry?.mapTitle && mapController.refreshTitle(file)) return;
       // Keep a long Map and its other Topics in place during Author undo/redo.
       const activeFile = state.filesMap.get(state.activePath);
@@ -93,12 +94,15 @@
       if (!file) return false;
       if (origin === 'edit') content = A.tracking?.prepare(file, content) ?? content;
       const previous = file.current;
+      if (origin === 'tracking' && /\.ditamap$/i.test(file.path) && content !== previous) {
+        historyMeta = { ...historyMeta, mapTracking: true };
+      }
       if (!documentStore.editDocument(file, content, { record, historyMeta, group })) return false;
       if (!historyMeta?.reviewSource) rebaseReviewEdit(file, previous);
       if (file.path === state.activePath || (/\.ditamap$/i.test(state.activePath) && state.mapAuthorPaths?.has(file.path))) {
         session.setHistoryTarget(file.path);
       }
-      if (render) refreshFileViews(file, { updateEditor });
+      if (render && !(historyMeta?.mapTracking && mapController.refreshTracking(file, previous))) refreshFileViews(file, { updateEditor });
       events.emit('document:changed', file);
       return true;
     }

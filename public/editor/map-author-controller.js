@@ -109,6 +109,19 @@
       return true;
     }
 
+    // oxy_options changes neither the title nor the topic list. Re-resolving
+    // the map after the debounce would replace the chapter being edited.
+    /** @param {DocumentState} file @param {string} previous */
+    function refreshTracking(file, previous) {
+      if (state.mode !== 'visual' || state.activePath !== file.path || refreshJobs.has(file.path)) return false;
+      const heading = dom.visualEditor.querySelector('[data-map-title]');
+      if (!(heading instanceof HTMLElement) || heading.ditaSourceContent !== previous) return false;
+      heading.ditaSourceContent = file.current;
+      dom.editor.value = file.current;
+      renderTabs(); updateHistoryButtons();
+      return true;
+    }
+
     /** @param {DocumentState} file */
     async function updateMapAuthor(file) {
       const token = ++renderRevision;
@@ -251,7 +264,7 @@
       return true;
     }
 
-    return { render: updateMapAuthor, sync: syncMapAuthorToModel, scheduleRefresh, refreshTitle, invalidate, reset };
+    return { render: updateMapAuthor, sync: syncMapAuthorToModel, scheduleRefresh, refreshTitle, refreshTracking, invalidate, reset };
   }
   const api = { createController };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaMapAuthorController = api;
