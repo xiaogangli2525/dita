@@ -69,7 +69,12 @@
       <div id="tree" class="tree" role="group" aria-label="文档目录"></div>
       </div>
       <div id="outlineView" class="view-panel" hidden>
-        <div class="panel-title">文档大纲</div>
+        <div class="sidebar-search outline-filter">
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg>
+          <input type="search" id="outlineFilter" placeholder="筛选标题" aria-label="筛选大纲标题" aria-controls="outline" autocomplete="off" />
+          <span id="outlineCount" role="status" aria-live="polite"></span>
+        </div>
+        <p id="outlineNoMatches" class="outline-empty" hidden>没有匹配的标题，按 Esc 清除筛选。</p>
         <div id="outline" class="outline"></div>
       </div>
       <div id="searchView" class="view-panel" hidden>

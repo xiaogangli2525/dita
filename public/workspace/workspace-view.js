@@ -5,6 +5,7 @@
    * @typedef {import('../data-contracts').DocumentState} FileState
    * @typedef {{status:HTMLElement,visualEditor:HTMLElement,tabs:HTMLElement,viewTabs:Iterable<HTMLElement>,branchSelect:HTMLSelectElement,
    * repositorySelect:HTMLSelectElement,outline:HTMLElement,workspaceSearchInput:HTMLInputElement,workspaceSearchResults:HTMLElement,
+   * outlineFilter:HTMLInputElement,outlineCount:HTMLElement,outlineNoMatches:HTMLElement,
    * mapView:HTMLElement,outlineView:HTMLElement,searchView:HTMLElement} & Record<'saveButton'|'saveAsButton'|'downloadButton'|'validateButton'|
    * 'sourceButton'|'visualButton'|'previewButton'|'reviewButton'|'exportMenuButton',HTMLButtonElement>} ViewElements
    * @param {{state:import('../data-contracts').WorkspaceState & {activeView:string},dom:ViewElements,ditaCore:typeof DitaVisualCore,
@@ -86,7 +87,49 @@
     }
 
     const headings = 'h2,h3,h4,h5,h6';
-    let outlineKey = '';
+    let outlineKey = '', outlineScope = '';
+    /** @type {HTMLButtonElement|null} */
+    let firstMatch = null;
+    // Filter the existing buttons. Keep the ancestor chain for repeated
+    // section titles, but Enter jumps to a match, never just its parent.
+    function filterOutline() {
+      const query = dom.outlineFilter.value.trim().toLowerCase();
+      const items = dom.outline.querySelectorAll('button');
+      /** @type {HTMLButtonElement[]} */
+      const parents = [];
+      let count = 0;
+      firstMatch = null;
+      for (const item of items) {
+        const level = Number(item.dataset.level);
+        while (parents.length && Number(parents[parents.length - 1].dataset.level) >= level) parents.pop();
+        const match = !query || item.textContent.toLowerCase().includes(query);
+        item.hidden = !match;
+        if (match) {
+          firstMatch ??= item;
+          count++;
+          for (const parent of parents) parent.hidden = false;
+        }
+        parents.push(item);
+      }
+      dom.outlineCount.textContent = query ? count + ' / ' + items.length : items.length + ' 项';
+      dom.outlineNoMatches.hidden = !items.length || count > 0;
+      dom.outlineFilter.disabled = !items.length;
+    }
+    dom.outlineFilter.addEventListener('input', event => {
+      if (!(event instanceof InputEvent && event.isComposing)) filterOutline();
+    });
+    dom.outlineFilter.addEventListener('compositionend', filterOutline);
+    dom.outlineFilter.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape' && dom.outlineFilter.value) {
+        event.preventDefault(); event.stopPropagation();
+        dom.outlineFilter.value = ''; filterOutline();
+      } else if (event.key === 'Enter' && firstMatch) {
+        event.preventDefault(); firstMatch.click();
+      } else if (event.key === 'ArrowDown' && firstMatch) {
+        event.preventDefault(); firstMatch.focus();
+      }
+    });
     /** @typedef {{topic:string, path:string, label:string, level:number}} OutlineEntry */
 
     /** @param {Element} node */
@@ -101,6 +144,7 @@
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'outline-item level-' + level;
+      item.dataset.level = String(level);
       item.textContent = label || '(无标题)';
       item.title = topic ? label + '\n' + topic : label;
       item.addEventListener('click', () => {
@@ -108,7 +152,9 @@
         const target = Array.from(dom.visualEditor.querySelectorAll(headings))
           .find(node => node.ditaSourcePath === path && chapter(node) === topic);
         if (!target) return;
-        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        dom.outline.querySelector('[aria-current]')?.removeAttribute('aria-current');
+        item.setAttribute('aria-current', 'location');
+        target.scrollIntoView({ block: 'center', behavior: root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
         target.classList.add('author-focus');
         setTimeout(() => target.classList.remove('author-focus'), 900);
       });
@@ -140,7 +186,9 @@
           message = '当前文档无法生成大纲。';
         }
       }
-      const key = JSON.stringify([state.activePath, message, entries]);
+      const scope = JSON.stringify([state.root, state.currentBranch, state.activePath]);
+      if (scope !== outlineScope) { dom.outlineFilter.value = ''; outlineScope = scope; }
+      const key = JSON.stringify([scope, message, entries]);
       if (key === outlineKey) return;
       outlineKey = key;
       if (entries.length) dom.outline.replaceChildren(...entries.map(outlineButton));
@@ -150,6 +198,7 @@
         empty.textContent = message;
         dom.outline.replaceChildren(empty);
       }
+      filterOutline();
     }
 
     /** @param {string} [term] */

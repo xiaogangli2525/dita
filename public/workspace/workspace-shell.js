@@ -69,20 +69,41 @@
       get('aiButton').classList.toggle('active', panel === 'ai-write');
       A.footnotes.setVisible(panel === 'notes'); geometry();
     }
+    // A side panel changes line wrapping above the selection. Keep its
+    // visible position without pulling a reader back to an old selection.
+    function visibleAnchor() {
+      const element = state.selectedVisualElement, editor = dom.visualEditor;
+      if (state.mode !== 'visual' || !element || !editor.contains(element)) return;
+      const bounds = editor.getBoundingClientRect(), box = element.getBoundingClientRect();
+      if (box.bottom <= bounds.top || box.top >= bounds.bottom || !box.height) return;
+      const selection = root.getSelection();
+      const caret = selection?.rangeCount && element.contains(selection.focusNode) ? selection.getRangeAt(0).cloneRange() : null;
+      if (caret) caret.collapse(selection.focusNode === caret.startContainer && selection.focusOffset === caret.startOffset);
+      const point = caret?.getBoundingClientRect();
+      const anchor = point?.height && point.top >= bounds.top && point.bottom <= bounds.bottom ? caret : element;
+      const offset = anchor.getBoundingClientRect().top - bounds.top;
+      return () => {
+        if (editor.contains(element)) editor.scrollTop += anchor.getBoundingClientRect().top - editor.getBoundingClientRect().top - offset;
+      };
+    }
     function openPanel(name) {
+      const restore = name === 'properties' && !panel ? visibleAnchor() : null;
       leaveAI(name); dismissNavigation(); opener = document.activeElement;
       if (name === 'review') { A.setMode('review'); return; }
       if (state.mode === 'review') A.setMode('visual');
       panel = name;
       if (name === 'properties') A.inspector.render();
       renderPanel();
+      restore?.();
     }
     function closePanel({ restoreFocus = true } = {}) {
+      const restore = panel === 'properties' ? visibleAnchor() : null;
       leaveAI(null);
       if (state.mode === 'review') A.setMode('visual');
       panel = null;
       renderPanel();
-      if (restoreFocus && opener?.isConnected) opener.focus();
+      if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
+      restore?.();
     }
     function syncMode() {
       if (state.mode === 'review') {

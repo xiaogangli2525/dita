@@ -462,6 +462,7 @@
   grid-column:1 / -1; margin:0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
   font-size:12px; line-height:1.6; color:var(--text); font-variant-numeric:tabular-nums;
 }
+.context-toolbar .context-heading { color:var(--accent); font-weight:600; }
 .context-toolbar:has(> .context-label) button { min-height:32px; height:100%; padding:4px; }
 .context-toolbar [data-context-action="header"] { grid-column:span 2; }
 .context-toolbar :is([data-context-action$="-delete"],[data-context-action="delete"]):enabled { color:var(--danger); }

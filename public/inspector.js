@@ -3,6 +3,28 @@
 (function (root) {
   /** @typedef {ReturnType<typeof DitaAuthorCommands.createController>} Commands */
   /** @typedef {ReturnType<Commands['capture']>} Target */
+  // DOM cellIndex counts elements, not displayed columns. Account for
+  // cells spanning down from earlier rows, within this row group only.
+  /** @param {HTMLTableSectionElement} section */
+  function* positions(section) {
+    /** @type {number[]} */
+    const occupied = [];
+    for (const row of section.rows) {
+      const index = row.sectionRowIndex;
+      let column = 0;
+      for (const cell of row.cells) {
+        while (occupied[column] > index) column++;
+        const end = column + cell.colSpan;
+        const limit = cell.rowSpan ? Math.min(index + cell.rowSpan, section.rows.length) : section.rows.length;
+        if (limit > index + 1) for (let i = column; i < end; i++) occupied[i] = limit;
+        yield { cell, column, end, index, limit };
+        column = end;
+      }
+    }
+  }
+  /** @param {number} start @param {number} end */
+  const spanLabel = (start, end) => String(start + 1) + (end > start + 1 ? '–' + end : '');
+
   /**
    * @param {{
    *   state: Pick<import('./data-contracts').WorkspaceState,'root'|'mode'> & {selectedVisualElement:Element|null},
@@ -17,8 +39,8 @@
     let target = null;
     /** @type {string|null} */
     let selectedKey = null;
-    /** @type {HTMLTableCellElement|null} */
-    let activeHeading = null;
+    /** @type {HTMLTableCellElement[]} */
+    const activeHeadings = [];
     /** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} [text] @param {string} [cls] */
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
     /** @param {() => void} action */
@@ -57,7 +79,7 @@
     }
     function render(element = state.selectedVisualElement, { advancedOpen = false } = {}) {
       const previousKey = selectedKey, wasOpen = dom.attributesPanel.querySelector('details')?.open || false;
-      activeHeading?.classList.remove('active-column'); activeHeading = null;
+      for (const heading of activeHeadings.splice(0)) heading.classList.remove('active-column');
       state.selectedVisualElement?.classList.remove('author-selected'); target = null; selectedKey = null;
       state.selectedVisualElement = element && dom.visualEditor.contains(element) ? element : null;
       dom.attributesPanel.replaceChildren(); dom.contextToolbar.replaceChildren(); dom.contextToolbar.hidden = true;
@@ -89,17 +111,34 @@
         for (const [action, label] of [['row-before', '上方插行'], ['row-after', '下方插行'], ['row-delete', '删除行'], ['col-before', '左侧插列'], ['col-after', '右侧插列'], ['col-delete', '删除列'], ['header', cell?.parentElement?.parentElement?.localName === 'thead' ? '改为正文行' : '设为表头']]) actionButton(action, label, reason);
         actionButton('delete', '删除表格');
         if (blocked) hint(blocked);
-        if (cell?.parentElement && grid) {
-          const row = cell.parentElement;
-          const index = Array.from(row.children).filter(child => child.localName === 'entry').indexOf(cell);
-          const section = row.parentElement?.localName === 'thead' ? '表头' : '正文';
-          const rowIndex = grid.rows.filter(item => item.parentElement === row.parentElement).indexOf(row);
-          const head = element.closest('table')?.tHead;
-          activeHeading = head?.rows[head.rows.length - 1]?.cells[index] ?? null;
-          activeHeading?.classList.add('active-column');
-          const heading = activeHeading?.textContent?.trim().replace(/\s+/g, ' ');
-          location.textContent = section + '第 ' + (rowIndex + 1) + ' 行 · 第 ' + (index + 1) + ' 列' + (heading ? ' · ' + heading : '');
+        const visual = cell && element.closest('td,th');
+        const section = visual?.parentElement?.parentElement;
+        if (visual instanceof HTMLTableCellElement && section instanceof HTMLTableSectionElement) {
+          const head = visual.closest('table')?.tHead;
+          const row = visual.parentElement;
+          if (row instanceof HTMLTableRowElement && grid) {
+            const heading = head?.rows[head.rows.length - 1]?.cells[visual.cellIndex];
+            if (heading) activeHeadings.push(heading);
+            const part = section === head ? '表头' : '正文';
+            location.textContent = part + '第 ' + (row.sectionRowIndex + 1) + ' 行 · 第 ' + (visual.cellIndex + 1) + ' 列';
+          } else {
+            for (const pos of positions(section)) {
+              if (pos.cell !== visual) continue;
+              const part = section === head ? '表头' : '正文';
+              location.textContent = part + '第 ' + spanLabel(pos.index, pos.limit) + ' 行 · 第 ' + spanLabel(pos.column, pos.end) + ' 列';
+              if (head) for (const header of positions(head)) {
+                if (header.column < pos.end && header.end > pos.column) activeHeadings.push(header.cell);
+              }
+              break;
+            }
+          }
+          for (const heading of activeHeadings) heading.classList.add('active-column');
+          const labels = activeHeadings.map(heading => heading.textContent.trim().replace(/\s+/g, ' ')).filter(Boolean);
+          if (labels.length) location.append(el('span', ' · ' + labels.join(' / '), 'context-heading'));
           location.title = location.textContent;
+        }
+        if (cell?.parentElement && grid) {
+          const index = Array.from(cell.parentElement.children).filter(child => child.localName === 'entry').indexOf(cell);
           const label = el('label', '当前列宽', 'content-setting-field'), input = el('input');
           input.value = grid.specs[index]?.getAttribute('colwidth') || '1*'; input.setAttribute('aria-label', '当前列宽'); input.placeholder = '例如 1*、2*、30mm';
           input.addEventListener('change', () => context('width', input.value.trim())); label.append(input); dom.attributesPanel.append(label);
