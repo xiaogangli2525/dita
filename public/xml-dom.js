@@ -21,6 +21,16 @@
   /** @param {string} text @param {typeof DOMParser} [Parser] */
   function parseXml(text, Parser) { return parseSource(text, Parser).document; }
 
+  /** @param {string} source @param {string} path */
+  function sourceElementAt(source, path) {
+    let node = xmlSource.inspectSource(source);
+    for (const index of path ? path.split('/') : []) {
+      node = node.children.filter(child => child.kind === 'element')[Number(index)];
+      if (!node) return;
+    }
+    return node;
+  }
+
   /** @param {Node} node @returns {string} */
   function serializeXmlNode(node) {
     if (node.nodeType === 3) return /** @type {Text} */ (node).data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -75,6 +85,6 @@
     elementChildren(node).forEach((child, index) => visitElementPaths(child, visit, path ? path + '/' + index : String(index)));
   }
 
-  const api = { stripDocType, parseXml, parseSource, serializeXmlNode, cloneDitaNode, isElement, elementChildren, xmlNodePath, visitElementPaths };
+  const api = { stripDocType, parseXml, parseSource, sourceElementAt, serializeXmlNode, cloneDitaNode, isElement, elementChildren, xmlNodePath, visitElementPaths };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaXmlDom = api;
 })(typeof window === 'undefined' ? globalThis : window);

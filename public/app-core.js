@@ -46,6 +46,7 @@
     const container = author.createAuthorTopic(content, documentRef, normalizeOxy, topicPath);
     dom.visualEditor.replaceChildren(...container.childNodes);
     dom.visualEditor.ditaSourceContent = content;
+    if (!normalizeOxy) source.watchLeaf(dom.visualEditor, content);
   }
   /** @param {Pick<import('./data-contracts').WorkspaceState,'filesMap'|'activePath'>} state @param {EditorDom} dom */
   function createVisualApi(state, dom) {
@@ -66,7 +67,7 @@
     BODY_TAGS, INLINE_TAGS, SKIP_TAGS, VISUAL_TO_DITA: source.VISUAL_TO_DITA,
     stripDocType: xml.stripDocType, parseXml: xml.parseXml, serializeXmlNode: xml.serializeXmlNode, cloneDitaNode: xml.cloneDitaNode,
     visualElementToDita: source.visualElementToDita, updateDitaBody: source.updateDitaBody, updateCurrentFromVisual,
-    updateVisualFromXml, createAuthorTopic, renderDitaNode, createVisualApi,
+    watchLeaf: source.watchLeaf, updateVisualFromXml, createAuthorTopic, renderDitaNode, createVisualApi,
     lineDiff: diff.lineDiff, inlineDiff: diff.inlineDiff, groupDiffRows: diff.groupDiffRows, applyDiffGroups: diff.applyDiffGroups,
     normalizeOxyPIs: oxygen.normalizeOxyPIs, collectOxyTrackedChanges: oxygen.collectOxyTrackedChanges,
     collectPreviewPaths: delivery.collectPreviewPaths, exportMapToHtml: delivery.exportMapToHtml,

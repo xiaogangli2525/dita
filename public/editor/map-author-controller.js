@@ -17,7 +17,7 @@
    * session: {upsertMap(map: MapEntry): void, updateMapTitle(path: string, title: string): void, setAuthorPaths(paths: string[]): void},
    * dom: {visualEditor: HTMLElement, editor: HTMLTextAreaElement},
    * ditaCore: {collectPreviewPaths(entries: readonly MapEntry[]): readonly MapEntry[],
-   * parseXml(source: string): Document,
+   * parseXml(source: string): Document, watchLeaf(surface: Element, source: string): void,
    * createAuthorTopic(source: string, document: Document, review: boolean, path: string, parsed: Document): HTMLElement,
    * updateCurrentFromVisual(state: null, dom: {visualEditor: HTMLElement}, source: string, tracking?: boolean): string},
    * api: Pick<WorkspaceApi, 'token' | 'request'> & Partial<Pick<WorkspaceApi, 'error'>>,
@@ -178,6 +178,7 @@
               surface.dataset.mapTopicPath = item.entry.path;
               surface.contentEditable = state.mode === 'visual' ? 'true' : 'false';
               topic.append(surface);
+              if (state.mode === 'visual') ditaCore.watchLeaf(surface, item.file.current);
             } catch (error) {
               const message = document.createElement('p');
               message.className = 'preview-error';

@@ -307,6 +307,7 @@
       rendered ||= ditaCore.createAuthorTopic(file.current, document, state.mode === 'review', file.path);
       surface.replaceChildren(...rendered.childNodes);
       surface.ditaSourceContent = file.current;
+      if (state.mode === 'visual') ditaCore.watchLeaf(surface, file.current);
       events.emit('author:rendered');
       renderInspector(null); renderTabs(); updateHistoryButtons(); renderOutline();
       if (bookmark) {

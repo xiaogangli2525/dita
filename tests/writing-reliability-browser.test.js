@@ -138,6 +138,46 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
     });
     assert.equal(result.parses, 1); assert.equal(result.paragraphs, 400); assert.equal(result.exactXml, true); t.diagnostic('Long Topic sample (ms): ' + JSON.stringify(result));
   });
+  await t.test('first text edit uses the exact mounted source and falls back on mixed changes', async () => {
+    const results = await page.evaluate(async () => {
+      const core = window.DitaVisualCore, host = document.createElement('div'), dom = { visualEditor: host };
+      const source = '<topic><title>T</title><body>\r\n<p>重复</p><table><tgroup cols="1"><tbody><row><entry>重复</entry></row></tbody></tgroup></table></body></topic>';
+      document.body.append(host);
+      const parser = DOMParser.prototype.parseFromString;
+      async function edit(input, mixed, tracking) {
+        core.updateVisualFromXml(null, dom, input);
+        const cell = host.querySelector('td');
+        cell.classList.add('author-selected');
+        cell.firstChild.appendData('甲&<>');
+        if (mixed) host.querySelector('p').setAttribute('product', 'M100');
+        await Promise.resolve();
+        let parses = 0;
+        DOMParser.prototype.parseFromString = function (...args) { parses++; return parser.apply(this, args); };
+        try {
+          const current = core.updateCurrentFromVisual(null, dom, input, tracking);
+          const expected = input.replace(/<entry>.*?<\/entry>/, '<entry>重复甲&amp;&lt;&gt;</entry>')
+            .replace('<p>', mixed ? '<p product="M100">' : '<p>');
+          return { parsed: parses > 0, exact: current === expected };
+        } finally { DOMParser.prototype.parseFromString = parser; }
+      }
+      try {
+        return [await edit(source, false, false), await edit(source, true, false),
+          await edit(source, false, true), await edit(source.replace('<entry>重', '<entry>&#37325;'), false, false)];
+      } finally { host.remove(); }
+    });
+    assert.deepEqual(results, [false, true, true, true].map(parsed => ({ parsed, exact: true })));
+  });
+  await t.test('nested CALS rows stay inside their own table after editing the inner cell', async () => {
+    const exact = await page.evaluate(() => {
+      const core = window.DitaVisualCore;
+      const table = value => '<table><tgroup cols="1"><tbody><row><entry>' + value + '</entry></row></tbody></tgroup></table>';
+      const source = '<topic><title>T</title><body><p>原文</p>' + table(table('嵌套内容')) + '</body></topic>';
+      const surface = core.createAuthorTopic(source);
+      surface.querySelector('td td').textContent = '修改';
+      return core.updateCurrentFromVisual(null, { visualEditor: surface }, source) === source.replace('嵌套内容', '修改');
+    });
+    assert.equal(exact, true);
+  });
   await t.test('continued edits in a 400-row CALS table reuse only the verified plain cell', async () => {
     const result = await page.evaluate(() => {
       const core = window.DitaVisualCore;
