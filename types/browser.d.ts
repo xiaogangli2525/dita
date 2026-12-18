@@ -7,6 +7,7 @@ declare global {
   var DitaKnowledgeChunkPreview: typeof import('../public/knowledge/knowledge-chunk-preview');
   var DitaKnowledgeSources: typeof import('../public/knowledge/knowledge-sources');
   var DitaKnowledgeBulkSources: typeof import('../public/knowledge/knowledge-bulk-sources');
+  var DitaFootnoteCards: typeof import('../public/footnote-cards');
   var DitaFootnotePresentation: typeof import('../public/footnote-presentation');
   var DitaInspector: typeof import('../public/inspector');
   var DitaClipboard: typeof import('../public/editor/clipboard');
