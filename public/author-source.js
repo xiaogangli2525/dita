@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { parseXml, parseSource, serializeXmlNode, isElement, elementChildren, visitElementPaths } = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
+  const { parseXml, parseSource, sourceElementAt, serializeXmlNode, isElement, elementChildren, visitElementPaths } = typeof module !== 'undefined' ? require('./xml-dom') : root.DitaXmlDom;
   const { createAuthorTopic, originalInertAttributes } = typeof module !== 'undefined' ? require('./author-renderer') : root.DitaAuthorRenderer;
   const presentation = typeof module !== 'undefined' ? require('./document-presentation') : root.DitaDocumentPresentation;
   const { decode } = typeof module !== 'undefined' ? require('./manual-core') : root.DitaManualCore;
@@ -74,7 +74,9 @@
       }
       const htmlTable = Array.from(node.children || []).find(child => child.localName === 'table');
       if (htmlTable) {
-        const rows = Array.from(htmlTable.querySelectorAll('tr'));
+        // Each nested table serializes its own rows recursively.
+        const rows = elementChildren(htmlTable).flatMap(group =>
+          group.localName === 'tr' ? [group] : elementChildren(group).filter(child => child.localName === 'tr'));
         let tgroup = elementChildren(table).find(child => child.localName === 'tgroup');
         if (!tgroup) {
           tgroup = documentRef.createElement('tgroup');
@@ -268,29 +270,62 @@
   /** @param {Text} text */
   const plain = text => text.data.trim() !== '' && !/[^\S ]| {2}/u.test(text.data) && !/[\uD800-\uDFFF]/u.test(text.data);
 
-  /** @param {Element} surface @param {string} source @param {Leaf} leaf */
-  function watchLeaf(surface, source, { text, start, end }) {
-    if (!surface.isConnected || !surface.contains(text) || typeof MutationObserver === 'undefined') return;
+  // Match the rendered identity and the verbatim pre-edit text. Never infer
+  // a location by searching for the value (tables often repeat the same text).
+  /** @param {string} source @param {Text} text @param {string|null} before @returns {Leaf|undefined} */
+  function initialLeaf(source, text, before) {
+    const block = text.parentElement, path = block?.ditaSourcePath;
+    if (!block || !path || text.ditaSourceTextPath !== path + ':0' || block.childNodes.length !== 1 ||
+        !block.closest('[data-dita-body]') || !block.matches('p[data-dita-source="p"],td[data-dita-source="entry"],th[data-dita-source="entry"]')) return;
+    const node = sourceElementAt(source, path);
+    if (!node) return;
+    const token = node.children[0];
+    if (node.name !== block.dataset.ditaSource || node.children.length !== 1 || token?.kind !== 'text' ||
+        source.slice(token.start, token.end) !== before) return;
+    return { text, start: token.start, end: token.end };
+  }
+
+  /** @param {MutationRecord} record */
+  function presentationOnly(record) {
+    const node = record.target;
+    // CSS classes such as author-selected never enter serialized DITA.
+    if (record.type === 'attributes' && record.attributeName === 'class') return true;
+    if (!isElement(node) || !node.matches('.fn-ref[data-dita-original]')) return false;
+    if (record.type === 'attributes') return ['aria-label', 'data-fn-number', 'title'].includes(record.attributeName || '');
+    return record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].every(isText);
+  }
+
+  // A fresh render has no known edit yet. Observe it from mount time so the
+  // first input is eligible only if no other source-affecting change occurred.
+  /** @param {Element} surface @param {string} source @param {Leaf} [leaf] */
+  function watchLeaf(surface, source, leaf) {
+    continuations.get(surface)?.(undefined);
+    if (typeof MutationObserver === 'undefined' || (leaf && (!surface.isConnected || !surface.contains(leaf.text)))) return;
+    let text = leaf?.text;
+    /** @type {string|null} */
+    let before = null;
     function discard() {
       observer.disconnect();
       continuations.delete(surface);
     }
     /** @param {MutationRecord[]} records */
     function observe(records) {
-      if (records.some(record => record.type !== 'characterData' || record.target !== text)) discard();
+      for (const record of records) {
+        if ((record.target === surface && record.type === 'attributes') || presentationOnly(record)) continue;
+        if (record.type !== 'characterData' || !isText(record.target) || (text && record.target !== text)) return discard();
+        if (!text) { text = record.target; before = record.oldValue; }
+      }
     }
     const observer = new MutationObserver(observe);
-    observer.observe(surface, { attributes: true, characterData: true, childList: true, subtree: true });
+    observer.observe(surface, { attributes: true, characterData: true, characterDataOldValue: !leaf, childList: true, subtree: true });
     continuations.set(surface, current => {
-      // Native input events can fire before observer callbacks run.
       observe(observer.takeRecords());
-      if (!continuations.has(surface) || current !== source || !surface.contains(text) || !plain(text)) {
-        discard();
-        return;
-      }
+      if (!continuations.has(surface) || current !== source || !text || !surface.contains(text) || !plain(text)) { discard(); return; }
+      leaf ??= initialLeaf(source, text, before);
+      if (!leaf) { discard(); return; }
       const escaped = serializeXmlNode(text);
-      source = current.slice(0, start) + escaped + current.slice(end);
-      end = start + escaped.length;
+      source = current.slice(0, leaf.start) + escaped + current.slice(leaf.end);
+      leaf.end = leaf.start + escaped.length;
       return source;
     });
   }
@@ -506,6 +541,6 @@
   }
 
 
-  const api = { VISUAL_TO_DITA, visualElementToDita, updateDitaBody, updateSource };
+  const api = { watchLeaf, VISUAL_TO_DITA, visualElementToDita, updateDitaBody, updateSource };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAuthorSource = api;
 })(typeof window === 'undefined' ? globalThis : window);
