@@ -108,7 +108,9 @@
     const note = find(next), opening = setAttribute(next.slice(note.start, note.openEnd), 'id', '');
     const content = next.slice(0, note.start) + opening + next.slice(note.openEnd);
     xml.validateXml(content);
-    return { content, note: listFootnotes(content).find(item => item.start === note.start) };
+    const inserted = listFootnotes(content).find(item => item.start === note.start);
+    if (!inserted) throw new Error('无法定位新增注脚，请重新选择正文位置');
+    return { content, note: inserted };
   }
   const api = { textOf, listFootnotes, updateFootnote, filterNotes, completeInsertion };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaFootnotesCore = api;

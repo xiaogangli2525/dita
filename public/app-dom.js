@@ -87,6 +87,19 @@
 
         return dom;
   }
-  const api = { createDom };
+  /** @param {string} id */
+  function required(id) {
+    const node = document.getElementById(id);
+    if (!node) throw new Error('缺少界面元素 ' + id);
+    return node;
+  }
+
+  /** @template {HTMLElement} T @param {string} id @param {new() => T} type @returns {T} */
+  function control(id, type) {
+    const node = required(id);
+    if (!(node instanceof type)) throw new Error('控件类型不匹配 ' + id);
+    return node;
+  }
+  const api = { createDom, required, control };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAppDom = api;
 })(typeof window === 'undefined' ? globalThis : window);
