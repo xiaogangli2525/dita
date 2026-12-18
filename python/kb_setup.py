@@ -24,20 +24,23 @@ def install_dependencies(root):
         return
     env = root / ".venv"
     python = env / "Scripts/python.exe"
+    # Isolated Python ignores PYTHONUTF8. Pass the mode to every child so
+    # redirected pip diagnostics can include a Chinese installation path.
+    flags = ["-I", "-X", "utf8", "-m"]
     if not python.is_file():
-        subprocess.run([sys.executable, "-I", "-m", "venv", str(env)], check=True)
+        subprocess.run([sys.executable, *flags, "venv", str(env)], check=True)
     # A cancelled venv creation can leave python.exe in place before pip was bootstrapped.
-    pip = subprocess.run([str(python), "-I", "-m", "pip", "--version"], capture_output=True)
+    pip = subprocess.run([str(python), *flags, "pip", "--version"], capture_output=True)
     if pip.returncode:
-        subprocess.run([str(python), "-I", "-m", "ensurepip", "--upgrade"], check=True)
-    command = [str(python), "-I", "-m", "pip", "--disable-pip-version-check", "install",
+        subprocess.run([str(python), *flags, "ensurepip", "--upgrade"], check=True)
+    command = [str(python), *flags, "pip", "--disable-pip-version-check", "install",
                "--only-binary=:all:", "--require-hashes", "-r", str(root / "requirements-kb-win.lock")]
     wheels = root / "wheelhouse"
     if wheels.is_dir():
         command.extend(["--no-index", "--find-links", str(wheels)])
     print("正在检查专用 Python 环境中的检索依赖…", flush=True)
     subprocess.run(command, check=True)
-    subprocess.run([str(python), "-I", "-m", "pip", "check"], check=True)
+    subprocess.run([str(python), *flags, "pip", "check"], check=True)
 
 
 def portable_python(root):
