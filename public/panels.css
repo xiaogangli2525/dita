@@ -20,8 +20,12 @@
 .footnote-list { display:grid; gap:10px; min-height:140px; flex:1; overflow:auto; align-content:start; padding:2px 3px 18px 0; scrollbar-gutter:stable; }
 .footnote-card mark { background:var(--warning-soft); color:inherit; border-bottom:2px solid var(--warning); }
 .footnote-card { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 13px; box-shadow: 0 3px 9px var(--shadow-soft); }
+.footnote-card:focus-within { border-color:var(--accent); }
+.footnote-read-more { color:var(--accent); background:transparent; border:0; padding:4px 0; font-size:12px; }
+.footnote-read-more:hover, .footnote-actions button:hover { text-decoration:underline; }
+.footnote-card .footnote-path { font-size:11px; }
 .footnote-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.footnote-number { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }
+.footnote-number { padding:3px 7px; background:var(--accent-soft); border-radius:5px; font-weight:600; font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }
 .footnote-model-badge, .footnote-unassigned { font-size: 11px; padding: 4px 7px; border-radius: 5px; color: var(--accent); background: var(--accent-soft); overflow-wrap: anywhere; }
 .footnote-unassigned { color: var(--warning); background: var(--warning-soft); }
 .footnote-context { font-size: 12px; font-family: inherit; color: var(--muted); margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
