@@ -154,3 +154,29 @@ test('cancelling all subscribers never caches partial vectors and permits a late
   await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(await fs.readdir(ctx.directory), []);
   assert.equal((await builder.book(book(manual('a')))).stats.rebuiltManuals, 1);
 });
+
+test('24-manual embedded index preserves distinct rows across reordering and one edit', async t => {
+  const ctx = await setup(t);
+  const source = book(...Array.from({ length: 24 }, (_, i) => {
+    const item = manual('m' + i);
+    for (let j = 0; j < i % 4; j++) item.entries.push({ title: '示例', anchor: 'ex-' + j, text: '示例 ' + j });
+    return item;
+  }));
+  const chunks = await data.chunksFor(flatten(source), text => text.length + 2);
+  const vectors = chunks.map((_, i) => Array.from({ length: 512 }, (__, j) => Number(j === i + 1)));
+  source.semantic = data.createIndex(chunks, vectors);
+  const fresh = book(...structuredClone(source.manuals).reverse());
+  fresh.manuals[7].entries[0].text += '更新。';
+  const result = await ctx.builder.book(fresh, { seeds: [source] });
+  assert.equal(ctx.calls(), 1);
+  assert.deepEqual(result.stats, { reusedManuals: 23, rebuiltManuals: 1, totalManuals: 24, totalChunks: 60 });
+  const rows = data.validate(flatten(fresh), result.index);
+  for (const [i, chunk] of result.index.chunks.entries()) {
+    const original = chunks.findIndex(c => c.manualId === chunk.manualId && c.anchor === chunk.anchor);
+    assert.ok(original >= 0);
+    const column = chunk.manualId === fresh.manuals[7].id ? 0 : original + 1;
+    assert.equal(rows[i * 512 + column], 1);
+  }
+  assert.deepEqual((await ctx.builder.book(source)).index, source.semantic);
+  assert.equal(ctx.calls(), 1);
+});
