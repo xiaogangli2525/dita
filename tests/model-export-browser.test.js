@@ -24,6 +24,23 @@ test('real HTTP delivery has one note frame, readable filter labels and reviewed
  const download=async()=>{const pending=page.waitForEvent('download',{timeout:15000});await page.click('#modelExportForm [value=download]');return fs.readFile(await(await pending).path());};
  const check=(name,fn)=>t.test(name,async()=>{try{await fn();}catch(error){console.error(error);throw error;}});
  await open('http_httpsusermanual.ditamap');
+ await check('review suggests the only available scope without applying decisions',async()=>{
+  await page.locator('.map-topic-surface').first().waitFor();
+  await page.click('#reviewButton');
+  const switcher = page.locator('#reviewSwitchScope');
+  await switcher.waitFor();
+  assert.equal(await page.inputValue('#reviewScope'), 'git');
+  assert.equal(await page.isDisabled('#acceptAllButton'), true);
+  const previous = await page.locator('.oxy-change').count();
+  assert.ok(previous > 0);
+  await switcher.click();
+  assert.equal(await page.inputValue('#reviewScope'), 'oxygen');
+  assert.equal(await page.isEnabled('#acceptAllButton'), true);
+  assert.equal(await switcher.isVisible(), false);
+  assert.equal(await page.locator('.oxy-change').count(), previous);
+  await page.selectOption('#reviewScope', 'git');
+  await page.click('#closeReviewButton');
+ });
  await check('actual filter rules have Chinese descriptions and unresolved text scopes cannot silently ship',async()=>{
   await page.click('#footnotesButton');
   const card = page.locator('.footnote-card').first(), context = card.locator('.footnote-card-context');

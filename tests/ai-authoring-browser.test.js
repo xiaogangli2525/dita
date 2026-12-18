@@ -322,6 +322,11 @@ test('AI authoring runs through the local provider, review and shared document h
     await conflict.locator('.ai-scan-evidence').filter({ hasText: 'b.dita' }).getByRole('button', { name: '定位原文' }).click();
     await page.locator('#visualEditor .footnote-located').filter({ hasText: '示例使用毫秒' }).waitFor();
     assert.deepEqual(await highlightedQuote(page), ['示例使用毫秒']);
+    const located = conflict.locator('.ai-scan-evidence[aria-current="location"]');
+    assert.equal(await located.locator('pre').textContent(), '示例使用毫秒');
+    await page.selectOption('#aiScanCategory', 'technical');
+    assert.equal(await located.locator('pre').textContent(), '示例使用毫秒');
+    await page.selectOption('#aiScanCategory', 'all');
     await page.click('#returnWritingPosition');
     assert.deepEqual(await highlightedQuote(page), []);
     assert.equal(await page.locator('#visualEditor .footnote-located').count(), 0);
@@ -339,6 +344,7 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await page.locator('#aiDialog').isVisible(), false);
     assert.equal(await page.locator('#aiScanPanel').isVisible(), true);
     assert.equal(await conflict.getByText('已处理', { exact: true }).count(), 1);
+    assert.equal(await located.count(), 0);
     assert.equal(await dependent.getByText('证据已变化 · 需重扫', { exact: true }).count(), 1);
     assert.equal(await conflict.getByRole('button', { name: '定位原文' }).first().isDisabled(), true);
     assert.equal(await independent.getByRole('button', { name: '定位原文' }).isEnabled(), true);

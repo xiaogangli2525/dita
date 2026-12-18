@@ -66,6 +66,7 @@
       reviewPane: document.querySelector('#reviewPane'),
       reviewMeta: document.querySelector('#reviewMeta'),
       reviewScope: document.querySelector('#reviewScope'),
+      reviewSwitchScope: document.querySelector('#reviewSwitchScope'),
       diff: document.querySelector('#diff'),
       inspector: document.querySelector('#inspector'),
       inspectorTitle: document.querySelector('#inspectorTitle'),

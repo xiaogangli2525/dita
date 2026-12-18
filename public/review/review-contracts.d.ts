@@ -28,7 +28,7 @@ export type ReviewWriter = (file: DocumentState, content: string, options: { his
 export interface ReviewControllerPorts {
   state: ReviewState & Pick<WorkspaceState, 'mode' | 'mapAuthorPaths'>;
   dom: {
-    visualEditor: HTMLElement; reviewPane?: HTMLElement | null; reviewScope?: HTMLSelectElement | null;
+    visualEditor: HTMLElement; reviewPane?: HTMLElement | null; reviewScope?: HTMLSelectElement | null; reviewSwitchScope?: HTMLButtonElement | null;
     diff: HTMLElement; reviewMeta: HTMLElement; acceptAllButton: HTMLButtonElement; rejectAllButton: HTMLButtonElement;
   };
   ditaCore: {
