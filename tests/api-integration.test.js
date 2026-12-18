@@ -37,6 +37,12 @@ test('HTTP workflow protects edits, Git baselines, repository boundaries and wor
   });
   const base = 'http://127.0.0.1:' + port;
   const workspace = await (await fetch(base + '/api/workspace')).json();
+  await t.test('workspace inventory and navigation share the parsed Map title', () => {
+    const map = workspace.files.find(item => item.path === 'main.ditamap');
+    assert.equal(map.title, 'Guide');
+    assert.equal(workspace.maps.find(item => item.path === map.path).title, map.title);
+    assert.equal(workspace.files.find(item => item.path === 'topics').children[0].title, 'Initial');
+  });
   let token = workspace.workspaceToken;
   const request = (url, method = 'GET', body) => fetch(base + url, {
     method, headers: { 'x-workspace-token': token, 'content-type': 'application/json' },

@@ -19,6 +19,7 @@
     "resolveJsonModule": true
   },
   "files": [
+    "server.js",
     "types/browser.d.ts",
     "types/boundaries.test.ts",
     "types/ai-boundaries.test.ts",
