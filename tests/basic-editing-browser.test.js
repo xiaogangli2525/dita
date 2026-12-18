@@ -124,6 +124,50 @@ test('basic writing commands preserve content, structure, applicability and undo
     assert.equal(await current(), fixture);
     await require('./browser-ui').closePanel(page);
   });
+  await t.test('opening and closing settings keeps a visible cell in place without chasing an offscreen selection', async () => {
+    const source = original.replace('<body>', '<body>' + ('<p>' + '参数说明与默认值'.repeat(22) + '</p>').repeat(18))
+      .replace('</body>', '<p>' + '后续内容'.repeat(500) + '</p></body>');
+    await page.evaluate(content => { const A = window.DitaApp; A.setFileContent(A.state.filesMap.get('a.dita'), content); }, source);
+    const cell = page.locator('#params td:first-child');
+    await cell.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await cell.click();
+    const top = () => cell.evaluate(node => node.getBoundingClientRect().top);
+    const initial = await top();
+    const ui = require('./browser-ui');
+    await ui.openProperties(page);
+    assert.ok(Math.abs(await top() - initial) <= 2);
+    await ui.closePanel(page);
+    assert.ok(Math.abs(await top() - initial) <= 2);
+    const editor = page.locator('#visualEditor');
+    await editor.evaluate(node => { node.scrollTop = 0; });
+    await ui.openProperties(page);
+    assert.equal(await editor.evaluate(node => node.scrollTop), 0);
+    assert.equal(await current(), source);
+    await ui.closePanel(page);
+  });
+  await t.test('merged table coordinates include occupied columns and preserve editing restrictions', async () => {
+    const source = original.replace(/<table id="merged">.*?<\/table>/, '<table id="merged"><tgroup cols="3">' +
+      '<colspec colname="c1"/><colspec colname="c2"/><colspec colname="c3"/>' +
+      '<thead><row><entry>参数</entry><entry>默认值</entry><entry>范围</entry></row></thead>' +
+      '<tbody><row><entry morerows="1">跨行</entry><entry namest="c2" nameend="c3">跨列</entry></row>' +
+      '<row><entry>甲</entry><entry>乙</entry></row></tbody></tgroup></table>');
+    await page.evaluate(content => { const A = window.DitaApp; A.setFileContent(A.state.filesMap.get('a.dita'), content); }, source);
+    await require('./browser-ui').openProperties(page);
+    const location = page.locator('#contextToolbar .context-label'), heading = page.locator('#merged th.active-column');
+    await select('#merged tbody tr:first-child td:first-child', 1);
+    assert.equal(await location.innerText(), '正文第 1–2 行 · 第 1 列 · 参数');
+    await select('#merged tbody tr:first-child td:last-child', 1);
+    assert.deepEqual(await heading.allTextContents(), ['默认值', '范围']);
+    assert.equal(await location.innerText(), '正文第 1 行 · 第 2–3 列 · 默认值 / 范围');
+    await select('#merged tbody tr:last-child td:first-child', 1);
+    assert.deepEqual(await heading.allTextContents(), ['默认值']);
+    assert.equal(await location.innerText(), '正文第 2 行 · 第 2 列 · 默认值');
+    assert.ok(await page.locator('[data-context-action="col-delete"]').isDisabled());
+    assert.equal(await page.locator('[aria-label="当前列宽"]').count(), 0);
+    await select('#plain', 1); assert.equal(await heading.count(), 0);
+    assert.equal(await current(), source);
+    await require('./browser-ui').closePanel(page);
+  });
   await t.test('Tab moves across header, body and empty cells without cloning or editing the topic', async () => {
     const source = original.replace('<entry>A</entry><entry>B</entry>', '<entry/><entry><p>B</p></entry>');
     await page.evaluate(source => { const A = window.DitaApp; A.setFileContent(A.state.filesMap.get('a.dita'), source); }, source);
