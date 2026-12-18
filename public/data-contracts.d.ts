@@ -11,7 +11,7 @@ export interface DocumentState {
 export type DocumentSnapshot = Readonly<Omit<DocumentState, 'history'>>;
 export interface HistoryGroup { key: string; time?: number; composition?: boolean; beforeCursor?: string; afterCursor?: string }
 export interface HistoryMeta {
-  selectionBefore?: unknown; selectionAfter?: unknown; mapTitle?: boolean;
+  selectionBefore?: unknown; selectionAfter?: unknown; mapTitle?: boolean; mapTracking?: boolean;
   reviewDecisionsBefore?: ReadonlyMap<ReviewKey, ReviewDecision>; reviewDecisionsAfter?: ReadonlyMap<ReviewKey, ReviewDecision>;
   reviewInManual?: boolean;
   reviewSource?: { readonly baseline: string; readonly current: string };

@@ -85,7 +85,17 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     await select('#plain', 2); await page.keyboard.press('Enter'); assert.equal(await current(), value); assert.match(await page.locator('#status').textContent(), /第一版/);
   });
   await t.test('Map tracking covers Topic buffers and keeps their histories independent', async () => {
-    await open('main.ditamap'); await page.waitForSelector('[data-map-topic-path="b.dita"] #other-code'); await configure(true);
+    await open('main.ditamap'); await page.waitForSelector('[data-map-topic-path="b.dita"] #other-code');
+    const mounted = await page.locator('#other-code').elementHandle(), before = await current('main.ditamap');
+    const resolutions = [];
+    const record = request => { if (new URL(request.url()).pathname === '/api/map/resolve') resolutions.push(request.url()); };
+    page.on('request', record);
+    await configure(true);
+    assert.equal(await current('main.ditamap'), tracking.setEnabled(before, true));
+    await page.click('#authorUndoButton'); assert.equal(await current('main.ditamap'), before);
+    await page.click('#authorRedoButton'); assert.equal(await current('main.ditamap'), tracking.setEnabled(before, true));
+    assert.ok(await mounted.evaluate(node => node.isConnected));
+    assert.ok(await page.evaluate(() => document.querySelector('[data-map-title]').ditaSourceContent === window.DitaApp.state.filesMap.get('main.ditamap').current));
     await select('#other-code', 4); await page.keyboard.type(' X'); const changed = await current('b.dita'); assert.match(changed, /oxy_insert_start/);
     assert.equal(tracking.resolve(changed, false), tracking.setEnabled(other, true));
     await page.click('#authorUndoButton'); assert.equal(await current('b.dita'), other); await page.click('#authorRedoButton'); assert.equal(await current('b.dita'), changed);
@@ -96,6 +106,8 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     await page.click('#authorUndoButton'); assert.equal(await current('b.dita'), changed);
     await configure(false); await select('#other-code', 6); await page.keyboard.type('!'); const off = await current('b.dita');
     assert.equal(tracking.resolve(off, false).includes('OPEN!'), true);
+    page.off('request', record);
+    assert.deepEqual(resolutions, []);
   });
   await t.test('Map bulk rejection validates every restored file before changing any buffer', async () => {
     await page.evaluate(() => {
