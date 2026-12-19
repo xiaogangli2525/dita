@@ -171,6 +171,24 @@ test('contextual writing and model note details preserve source and editing cont
     const text=await page.locator('#rich').evaluate(node=>{const w=document.createTreeWalker(node,NodeFilter.SHOW_TEXT),out=[];let n;while((n=w.nextNode()))out.push([n.data,!!n.parentElement.closest('[data-dita-source=b],[data-dita-source=i],[data-dita-source=codeph]')]);return out;});assert.ok(text.some(([s,f])=>s==='BC'&&!f));assert.ok(text.some(([s,f])=>s==='A'&&f));assert.ok(text.some(([s,f])=>s==='D'&&f));await toolsUndo(page);
     await toolsSelect(page,'#guard',0,3);await quick(page,'[data-quick-action=clear]');assert.match(await toolsCurrent(page),/<b><fn>PROTECTED<\/fn><\/b>/);await toolsUndo(page);
   });
+  await t.test('typing an address while the link picker loads takes precedence over suggestions', async st => {
+    const page = await fresh(st);
+    await toolsSelect(page, '#lb', 1, 4);
+    const result = await page.locator('#l').evaluate(async link => {
+      const loading = window.DitaApp.resources.edit(link);
+      const field = document.getElementById('resourceHref');
+      const pending = document.getElementById('resourceApply').disabled;
+      field.value = 'b.dita#b';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await loading;
+      const options = document.getElementById('resourceTarget');
+      return [pending, options.options.length > 0, field.value, options.selectedIndex];
+    });
+    assert.deepEqual(result, [true, true, 'b.dita#b', -1]);
+    await page.click('#resourceApply');
+    assert.match(await toolsCurrent(page), /href="b.dita#b"/);
+    await toolsUndo(page);
+  });
   await t.test('link edit and unlink keep rich children, anchors, conditions and undo',async st=>{
     const page=await fresh(st);await toolsSelect(page,'#lb',1,4);await quick(page,'[data-quick-action=clear]');assert.equal(await page.locator('#l').getAttribute('href'),'a.dita#a');assert.equal(await page.locator('#l').getAttribute('product'),'M100');assert.equal(await page.locator('#lb').getAttribute('data-dita-source'),'ph');await toolsUndo(page);await toolsSelect(page,'#lb',1,4);assert.equal(await page.locator('#authorQuickTools [data-quick-insert=xref]').isVisible(),false);await quick(page,'[data-quick-action=edit-link]');await page.waitForSelector('#resourceDialog[open]');await page.fill('#resourceHref','b.dita#b');await page.click('#resourceForm button[type=submit]');assert.match(await toolsCurrent(page),/href="b.dita#b"/);await toolsUndo(page);
     await toolsSelect(page,'#lb',1,4);await quick(page,'[data-quick-action=unlink]');assert.match(await toolsCurrent(page),/<ph id="l" outputclass="retain" product="M100"><b id="lb">LINKTEXT<\/b><\/ph>/);await toolsUndo(page);
