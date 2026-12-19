@@ -391,3 +391,11 @@ test('flow control headings, partial constraints and arbitrary rates stay refere
     }
   }
 });
+
+test('offline and shared search reject stale structured evidence with the same diagnostic', () => {
+  for (const engine of [search.createSearchEngine(), vm.runInNewContext(search.runtimeSource())]) {
+    const stale = structuredClone(records);
+    stale[1].text += '已更新';
+    assert.throws(() => engine.search(stale, engine.build(stale), '支持多少串口'), /章节结构与正文不一致/);
+  }
+});
