@@ -143,6 +143,36 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.click('#inspectorCloseButton');
     assert.equal(await page.locator('#footnotesButton').getAttribute('aria-expanded'), 'false');
   });
+  await t.test('inspector width persists, respects the document area and resets independently', async () => {
+    const nav = await browser.newPage({ viewport: { width: 1540, height: 840 } });
+    try {
+      nav.on('pageerror', error => errors.push(error.message));
+      await nav.goto('http://127.0.0.1:' + port);
+      await nav.waitForFunction(() => window.DitaApp?.state.root);
+      await nav.click('#footnotesButton');
+      const handle = nav.locator('#inspectorResize');
+      const width = async () => (await nav.locator('#inspector').boundingBox()).width;
+      const initial = await width();
+      await nav.locator('#sidebarResize').press('End');
+      await handle.press('End');
+      assert.equal(await width(), 480);
+      await nav.setViewportSize({ width: 1300, height: 840 });
+      await nav.waitForFunction(() => Number(document.getElementById('inspectorResize').getAttribute('aria-valuemax')) < 480);
+      assert.ok((await nav.locator('.content').boundingBox()).width >= 520);
+      assert.equal(await width(), Number(await handle.getAttribute('aria-valuenow')));
+      await nav.setViewportSize({ width: 1540, height: 840 });
+      await nav.reload(); await nav.waitForFunction(() => window.DitaApp?.state.root);
+      await nav.click('#footnotesButton');
+      assert.equal(await width(), 480);
+      const box = await handle.boundingBox();
+      await nav.mouse.move(box.x + box.width / 2, box.y + 60);
+      await nav.mouse.down(); await nav.mouse.move(box.x + box.width / 2 + 32, box.y + 60); await nav.mouse.up();
+      assert.equal(await width(), 448);
+      await handle.dblclick();
+      assert.equal(await width(), initial);
+      assert.equal(await nav.locator('#sidebarResize').getAttribute('aria-valuenow'), '400');
+    } finally { await nav.close(); }
+  });
   await t.test('navigation width supports dragging and keyboard adjustment, persists and adapts to the viewport', async () => {
     const nav = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     try {
