@@ -18,6 +18,8 @@ test('Oxygen tracking persists real code edits and supports review, history and 
   await fs.writeFile(path.join(repo, 'ime.dita'), iconv.encode(gbk, 'gbk'));
   const native = await fs.readFile(path.join(__dirname, 'fixtures/oxygen-webauthor-28.1-native.dita'), 'utf8');
   await fs.writeFile(path.join(repo, 'native.dita'), native);
+  await fs.writeFile(path.join(repo, 'z-partial.ditamap'), map.replace('a.dita', 'native.dita').replace('b.dita', 'z-late.dita'));
+  await fs.writeFile(path.join(repo, 'z-late.dita'), other);
   const insert = '<?oxy_insert_start author="Writer"?>', insertEnd = '<?oxy_insert_end?>';
   const comment = '<?oxy_comment_start author="QA" mid="qa" comment="Check"?>', commentEnd = '<?oxy_comment_end mid="qa"?>';
   const overlapping = '<topic id="overlap"><title>HTTP</title><body><p>Keep ' + insert + 'inserted ' + comment + 'annotated' + insertEnd + ' end' + commentEnd + '.</p><p>' + comment + 'Original ' + insert + 'inserted' + commentEnd + ' text' + insertEnd + '.</p></body></topic>';
@@ -289,6 +291,28 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     await page.click('#reviewButton'); await page.selectOption('#reviewScope', 'oxygen');
     await page.click('#rejectAllButton');
     assert.equal(await current('ime.dita'), tracking.setEnabled(gbk, true));
+  });
+  await t.test('Map bulk review cannot silently skip an unavailable Topic and recovers after retry', async () => {
+    await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root);
+    const unavailable = url => url.pathname === '/api/file' && url.searchParams.get('path') === 'z-late.dita';
+    await page.route(unavailable, route => route.fulfill({ status: 503, body: '暂时无法读取章节' }));
+    await open('z-partial.ditamap');
+    await page.click('#reviewButton');
+    await page.selectOption('#reviewScope', 'oxygen');
+    await page.locator('[data-map-topic-path="z-late.dita"] .preview-error').waitFor();
+    await page.locator('#diff .oxy-change').first().waitFor();
+    const original = await current('native.dita');
+    assert.equal(await page.isDisabled('#acceptAllButton'), true);
+    assert.equal(await page.isDisabled('#rejectAllButton'), true);
+    assert.match(await page.innerText('#reviewMeta'), /1 个章节未加载/);
+    await page.dispatchEvent('#acceptAllButton', 'click');
+    assert.equal(await current('native.dita'), original);
+    await page.unroute(unavailable);
+    await page.click('#closeReviewButton');
+    await page.click('#reviewButton');
+    await page.locator('[data-map-topic-path="z-late.dita"] #other-code').waitFor();
+    assert.equal(await page.isEnabled('#acceptAllButton'), true);
+    assert.doesNotMatch(await page.innerText('#reviewMeta'), /未加载/);
   });
   assert.deepEqual(errors, []);
 });

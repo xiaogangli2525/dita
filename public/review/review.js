@@ -219,7 +219,7 @@
       clearReviewLocations(); oxygenError = '';
       const restoreAll = reviewSurface !== file || !reviewingMap;
       reviewSurface = file; reviewingMap = true;
-      const allFiles = manualFiles(file);
+      const { files: allFiles, warning } = manualFiles(file);
       session.prepareManual(allFiles, restoreAll);
       const changedFiles = allFiles.filter(topic => { const frame = reviewFrame(topic, true); return frame.baseline !== frame.current; });
       const fragment = document.createDocumentFragment();
@@ -248,10 +248,10 @@
         }
       }
       if (!changedFiles.length && !totalOxy) {
-        showReviewEmpty(oxygenError || '当前手册没有待审阅的变更。修改正文或应用 AI 提案后，可在这里查看差异。');
-        dom.reviewMeta.textContent = '无变更';
+        showReviewEmpty(oxygenError || warning || '当前手册没有待审阅的变更。修改正文或应用 AI 提案后，可在这里查看差异。');
+        dom.reviewMeta.textContent = warning || '无变更';
         updateBulkButtons(false, false);
-        setStatus(oxygenError || '完整 Map 无变更', Boolean(oxygenError));
+        setStatus(oxygenError || warning || '完整 Map 无变更', Boolean(oxygenError));
         return;
       }
       for (const topic of changedFiles) {
@@ -269,11 +269,11 @@
         fragment.append(section);
       }
       dom.diff.replaceChildren(fragment);
-      updateBulkButtons(changedFiles.length > 0, totalOxy > 0);
+      updateBulkButtons(!warning && changedFiles.length > 0, !warning && totalOxy > 0);
 
       const oxySummary = totalOxy ? totalOxy + ' 个 Oxygen 修订' : '';
       const gitSummary = changedFiles.length ? changedFiles.length + ' 个 topic 有变更' : '';
-      const combinedSummary = [oxySummary, gitSummary].filter(Boolean).join('；') || '无变更';
+      const combinedSummary = [warning, oxySummary, gitSummary].filter(Boolean).join('；') || '无变更';
       dom.reviewMeta.textContent = combinedSummary;
       if (reviewStore.warning) dom.reviewMeta.textContent += ' · ' + reviewStore.warning;
       setStatus(oxygenError || combinedSummary, Boolean(oxygenError));
@@ -320,18 +320,16 @@
     /** @param {DocumentState} map */
     function manualFiles(map) {
       const files = new Set([map]);
+      let missing = 0;
       for (const path of state.mapAuthorPaths || []) {
         const topic = state.filesMap.get(path);
         if (topic) files.add(topic);
+        else missing++;
       }
-      return [...files];
+      const warning = missing ? missing + ' 个章节未加载，暂不能批量处理' : '';
+      return { files: [...files], warning };
     }
 
-    function reviewFiles() {
-      const active = state.filesMap.get(state.activePath);
-      if (!active) return [];
-      return /\.ditamap$/i.test(active.path) ? manualFiles(active) : [active];
-    }
     // Changing scope affects what a bulk decision edits. Always let the
     // reviewer opt in, even when only one source has changes.
     dom.reviewSwitchScope?.addEventListener('click', () => {
@@ -359,7 +357,10 @@
     }
     /** @param {boolean} accept */
     function reviewAll(accept) {
-      const files = reviewFiles();
+      const target = state.filesMap.get(state.activePath);
+      if (!target) return;
+      const { files, warning } = /\.ditamap$/i.test(target.path) ? manualFiles(target) : { files: [target], warning: '' };
+      if (warning) { setStatus(warning, true); return; }
       const scope = dom.reviewScope?.value || 'git';
       if (scope === 'oxygen') {
         // Validate every restored document before changing any buffer in a Map.
