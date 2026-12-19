@@ -1,7 +1,7 @@
 import type { KnowledgeBookManual, SearchRecord, SemanticEstimate } from '../public/knowledge/knowledge-contracts';
 import type { SemanticIndex } from '../public/knowledge/knowledge-semantic';
 export type IndexManual = Pick<KnowledgeBookManual, 'id'|'title'|'entries'>;
-export interface IndexBook { readonly model:string; readonly manuals:readonly IndexManual[]; readonly semantic?:SemanticIndex }
+export interface IndexBook { readonly model?:string; readonly manuals:readonly IndexManual[]; readonly semantic?:SemanticIndex }
 export interface IndexProgress { readonly stage?:'estimate'|'vectors'; readonly manual?:string; readonly position?:number; readonly totalManuals?:number; readonly done?:number; readonly total?:number; readonly source?:'generated'|'cache'|'embedded' }
 export interface IndexOptions { readonly model?:string; readonly legacy?:boolean; readonly force?:boolean; readonly compact?:boolean; readonly signal?:AbortSignal; readonly seed?:SemanticIndex; readonly seeds?:readonly IndexBook[]; readonly onProgress?:(value:IndexProgress)=>void }
 export interface IndexStats { readonly reusedManuals:number; readonly rebuiltManuals:number; readonly totalManuals:number; readonly totalChunks:number }

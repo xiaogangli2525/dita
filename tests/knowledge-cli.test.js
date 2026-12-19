@@ -32,6 +32,20 @@ function run(args, cwd, env = {}) {
   });
 }
 
+test('empty explicit CLI arguments never fall back to a default knowledge base or a broader search', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blink-empty-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const kb = path.join(dir, 'knowledge.json');
+  fs.writeFileSync(kb, JSON.stringify(fixture()));
+  for (const args of [['--kb=', '--list'], ['--kb', '   ', '--list'], ['--manual=', 'HTTP'],
+    ['--module', '', 'HTTP'], ['--merge=', '--info'], ['--search=', 'HTTP']]) {
+    const result = run(args, dir, { BLINK_KB: kb });
+    assert.equal(result.status, 2, args.join(' '));
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /缺少参数/);
+  }
+});
+
 test('search-only legacy data remains readable but cannot launch an incomplete reader', async t => {
   const { bookFromPath, flatten } = require('../lib/knowledge-book');
   const { startReader } = require('../lib/knowledge-reader-server');

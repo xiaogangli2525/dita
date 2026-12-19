@@ -20,6 +20,7 @@
   },
   "files": [
     "server.js",
+    "bin/blink-cli.js",
     "types/browser.d.ts",
     "types/boundaries.test.ts",
     "types/ai-boundaries.test.ts",

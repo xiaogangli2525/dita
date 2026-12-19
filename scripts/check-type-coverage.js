@@ -14,7 +14,7 @@ function sources(directory) {
 }
 
 const files = ['public', 'lib', 'bin'].flatMap(name => sources(path.join(root, name))).concat(path.join(root, 'server.js'));
-const checked = files.filter(file => /^\s*\/\/\s*@ts-check\b/.test(fs.readFileSync(file, 'utf8')));
+const checked = files.filter(file => /^(?:#![^\n]*\n)?\s*\/\/\s*@ts-check\b/.test(fs.readFileSync(file, 'utf8')));
 const missing = checked.filter(file => !program.has(file));
 if (missing.length) throw Error('Files marked @ts-check missing from the TypeScript program:\n' + missing.join('\n'));
 console.log('Strict JavaScript files: ' + checked.length + '/' + files.length + ' (' + (100 * checked.length / files.length).toFixed(1) + '%)');
