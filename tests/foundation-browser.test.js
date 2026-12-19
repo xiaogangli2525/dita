@@ -168,7 +168,15 @@ test('foundation browser workflows', async t => {
   }
   await scenario('image and Topic-link pickers insert correct relative paths and upload without overwriting', async () => {
     await open('topics/publish.dita'); await source(); const before = await current();
-    await picker('image'); await page.fill('#resourceLabel', '网络图'); await page.click('#resourceForm button[type=submit]');
+    await picker('image');
+    await page.fill('#resourceFilter', 'not-in-this-list');
+    assert.equal(await page.locator('#resourceTarget option').count(), 0);
+    assert.equal(await page.isVisible('#resourcePreview'), false);
+    await page.click('#resourceApply');
+    assert.equal(await current(), before);
+    assert.match(await page.innerText('#resourceError'), /请先选择图片/);
+    await page.fill('#resourceFilter', 'network');
+    await page.fill('#resourceLabel', '网络图'); await page.click('#resourceForm button[type=submit]');
     assert.match(await current(), /href="\.\.\/assets\/network.svg" alt="网络图"/);
     await source(); await page.focus('#editor'); await page.keyboard.press('Control+z'); assert.equal(await current(), before);
     await picker('image');
@@ -179,8 +187,42 @@ test('foundation browser workflows', async t => {
     assert.deepEqual(await fs.readFile(path.join(repo, 'assets/upload.png')), png);
     assert.match(await current(), /href="\.\.\/assets\/upload.png"/);
     await picker('link'); const options = await page.locator('#resourceTarget option').allTextContents();
+    await page.fill('#resourceFilter', 'not-in-this-list');
+    assert.equal(await page.inputValue('#resourceHref'), '');
+    await page.fill('#resourceFilter', '');
     await page.selectOption('#resourceTarget', String(options.findIndex(text => text.includes('topics/connect.dita'))));
     await page.fill('#resourceLabel', '连接命令'); await page.click('#resourceForm button[type=submit]'); assert.match(await current(), /href="connect.dita#connect">连接命令/);
+  });
+  await scenario('a late upload cannot modify the next resource dialog', async () => {
+    await source();
+    const before = await current();
+    await picker('image');
+    let release, started;
+    const wait = new Promise(resolve => { release = resolve; });
+    const sending = new Promise(resolve => { started = resolve; });
+    const intercept = async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      started(); await wait;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({error:'旧请求失败'}) });
+    };
+    await page.route('**/api/assets', intercept);
+    try {
+      await page.setInputFiles('#resourceUpload', { name: 'late.png', mimeType: 'image/png',
+        buffer: await fs.readFile(path.join(repo, 'assets/upload.png')) });
+      await sending;
+      assert.equal(await page.isDisabled('#resourceApply'), true);
+      await page.click('#resourceClose');
+      await picker('link');
+      const address = await page.inputValue('#resourceHref');
+      const done = page.waitForResponse(r => r.url().endsWith('/api/assets') && r.request().method() === 'POST');
+      release(); await (await done).finished();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await page.innerText('#resourceError'), '');
+      assert.equal(await page.inputValue('#resourceHref'), address);
+      assert.equal(await page.isEnabled('#resourceApply'), true);
+      await page.click('#resourceClose');
+      assert.equal(await current(), before);
+    } finally { release(); await page.unroute('**/api/assets', intercept); }
   });
   await scenario('document creation, GBK save-as and UTF-8 XML downloads retain text and declared encodings', async () => {
     await ui.newDocument(page); await page.selectOption('#newDocumentTemplate', 'topic'); await page.fill('#newDocumentPath', 'new-topic.dita'); await page.fill('#newDocumentTitle', '新建基础文档'); await page.click('#newDocumentSubmit');
