@@ -298,3 +298,22 @@ test('embedding routes reject stale encoding profiles and invalid chunk sources 
   await assert.rejects(call('chunks', { record: { text: 'HTTP' }, position: 0 }), /来源无效/);
   await assert.rejects(call('chunks', { record: { text: 'HTTP', title: 'HTTP', manualTitle: '参数', manualId: 'a', anchor: 'b' }, position: -1 }), /来源无效/);
 });
+
+test('invalid publication inputs fail before starting the response or index builder', async () => {
+  const { PROFILE } = require('../public/knowledge/knowledge-semantic');
+  const handle = createKnowledgeHandler({ workspace: { root: '' }, git: {}, indexBuilder: () => assert.fail('unexpected builder') });
+  const entry = { anchor: 'a', title: 'HTTP', text: '请求超时' };
+  const manual = { id: 'a', title: '开发手册', entries: [entry] };
+  const input = { profile: PROFILE.id, model: 'ML307G', manuals: [manual], archiveOverhead: 0 };
+  for (const [changes, error] of [
+    [{ manuals: [manual, manual] }, /标识重复/],
+    [{ manuals: [manual, { ...manual, id: 'b', entries: [null] }] }, /来源无效/],
+    [{ manuals: [{ ...manual, entries: [{ ...entry, structure: { schema: 1 } }] }] }, /章节结构/],
+    [{ archiveOverhead: -1 }, /容量预算/],
+    [{ archiveOverhead: '0' }, /容量预算/]
+  ]) {
+    const req = { method: 'POST', headers: {}, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ ...input, ...changes })); } };
+    const res = { writeHead: () => assert.fail('headers sent before validation') };
+    await assert.rejects(handle(req, res, '/api/knowledge/publish'), { status: 400, message: error });
+  }
+});

@@ -15,4 +15,4 @@ export function rawText(node:StructureTree):string;
 export function definitions(node:StructureTree):Map<string,string>;
 export function extract(fragment:StructureTree, noteMap?:ReadonlyMap<string,string>, chapterAnchor?:string):{units:StructureUnit[];warnings:string[]};
 export function seal(title:string, value:string, units:readonly StructureUnit[], warnings?:readonly string[]):KnowledgeStructure;
-export function validate(record:Pick<SearchRecord, 'title'|'text'|'structure'>):KnowledgeStructure|null;
+export function validate(record:Pick<SearchRecord, 'title'|'text'> & {readonly structure?:unknown}):KnowledgeStructure|null;

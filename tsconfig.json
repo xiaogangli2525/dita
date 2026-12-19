@@ -85,6 +85,7 @@
     "lib/workspace-tools.js",
     "lib/pdf-export.js",
     "lib/knowledge-book.js",
+    "lib/knowledge-routes.js",
     "lib/knowledge-index.js"
   ],
   "include": [

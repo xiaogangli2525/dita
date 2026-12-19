@@ -232,17 +232,22 @@
   }
   /** @param {string} title @param {string} value @param {readonly Unit[]} units @param {readonly string[]} [warnings] @returns {import('./knowledge-structure').KnowledgeStructure} */
   function seal(title, value, units, warnings = []) { return { schema: SCHEMA, source: fingerprint(title + '\n' + prose(value)), units, warnings }; }
-  /** @param {Pick<import('./knowledge-contracts').SearchRecord,'title'|'text'|'structure'>} record */
-  function validate(record) {
-    const value = record.structure;
-    if (!value) return null;
-    if (value.schema !== SCHEMA || value.source !== fingerprint(record.title + '\n' + prose(record.text)) || !Array.isArray(value.units) || value.units.length > 12000 || !Array.isArray(value.warnings)) throw Error('章节结构与正文不一致，请重新发布：' + record.title);
+  /** @param {unknown} value @param {{title:string,text:string}} record
+   * @returns {value is import('./knowledge-structure').KnowledgeStructure} */
+  function validStructure(value, record) {
+    if (!value || typeof value !== 'object' || !('schema' in value && 'source' in value && 'units' in value && 'warnings' in value) ||
+        value.schema !== SCHEMA || value.source !== fingerprint(record.title + '\n' + prose(record.text)) || !Array.isArray(value.units) || value.units.length > 12000 || !Array.isArray(value.warnings) || value.warnings.some(warning => typeof warning !== 'string')) throw Error('章节结构与正文不一致，请重新发布：' + record.title);
     const ids = new Set();
     for (const unit of value.units) {
       if (!unit || typeof unit.id !== 'string' || ids.has(unit.id) || typeof unit.kind !== 'string' || typeof unit.text !== 'string' || !Array.isArray(unit.section) || !Array.isArray(unit.context) || [...unit.section, ...unit.context].some(item => typeof item !== 'string') || !Array.isArray(unit.notes) || unit.notes.some((/** @type {import('./knowledge-structure').StructureNote} */ note) => !note || typeof note.id !== 'string' || typeof note.text !== 'string') || typeof unit.sourceAnchor !== 'string' || unit.fingerprint !== fingerprint({ kind: unit.kind, section: unit.section, context: unit.context, text: unit.text, notes: unit.notes })) throw Error('章节结构块无效，请重新发布：' + record.title);
       ids.add(unit.id);
     }
-    return value;
+    return true;
+  }
+  /** @param {{title:string,text:string,structure?:unknown}} record */
+  function validate(record) {
+    const value = record.structure;
+    return value != null && validStructure(value, record) ? value : null;
   }
   /** @satisfies {typeof import('./knowledge-structure')} */
   const api = { SCHEMA, prose, fingerprint, tree, rawText, definitions, extract, seal, validate };
