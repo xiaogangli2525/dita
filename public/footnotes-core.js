@@ -26,6 +26,8 @@
     const tree = xml.inspectSource(source);
     /** @type {Footnote[]} */
     const notes = [];
+    /** @type {WeakMap<SourceElement,string>} */
+    const contexts = new WeakMap();
     /** @param {SourceElement|import('./data-contracts').XmlSourceToken} node @returns {string} */
     function withoutNotes(node) {
       if (node.kind !== 'element') return source.slice(node.start, node.end);
@@ -40,7 +42,11 @@
         const product = textOf(node.attrs.product || '').trim();
         const products = product.split(/\s+/).filter(Boolean);
         const parent = [...ancestors].reverse().find(n => ['p', 'row', 'li', 'step', 'section'].includes(n.name)) || ancestors.at(-1);
-        const context = parent && ['p', 'row', 'li', 'step', 'section'].includes(parent.name) ? textOf(withoutNotes(parent)).replace(/\s+/g, ' ').trim() : node.attrs.id ? '注脚定义 ' + textOf(node.attrs.id) : '';
+        let context = '';
+        if (parent && ['p', 'row', 'li', 'step', 'section'].includes(parent.name)) {
+          context = contexts.get(parent) ?? textOf(withoutNotes(parent)).replace(/\s+/g, ' ').trim();
+          contexts.set(parent, context);
+        } else if (node.attrs.id) context = '注脚定义 ' + textOf(node.attrs.id);
         notes.push({ path, index: notes.length, xmlPath: indexes.join('/'), start: node.start, end,
           openEnd: node.end, closeStart: node.close?.start ?? node.end,
           before: source.slice(node.start, end), inner, text: textOf(inner), products, product, conditions: manual.conditions(node, ancestors), common: manual.common(node.attrs), inherited: ancestors.some(parent => Boolean(parent.attrs.product)),
