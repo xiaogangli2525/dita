@@ -13,7 +13,7 @@
   /** @param {unknown} error */
   const errorMessage = error => error instanceof Error ? error.message : String(error);
   /** @param {import('./review-contracts').ReviewControllerPorts} ports */
-  function createReviewController({ state, dom, ditaCore, setFileContent, updateVisual, renderTabs, updateHistoryButtons, setStatus }) {
+  function createReviewController({ state, dom, ditaCore, setFileContent, updateVisual, renderTabs, updateHistoryButtons, setStatus, topicSurface }) {
     const { inlineDiff } = ditaCore;
     const diskBaselineNote = 'Git 基线不可用，显示与覆盖前磁盘版本的差异';
     const REVIEW_CONTEXT_SIZE = 3;
@@ -122,6 +122,7 @@
     function surfaceFor(file) {
       if (file.path === state.activePath) return /\.ditamap$/i.test(file.path) ?
         dom.visualEditor.querySelector('[data-map-title]') : dom.visualEditor;
+      if (topicSurface) return topicSurface(file.path);
       return Array.from(dom.visualEditor.querySelectorAll('.map-topic-surface')).find(node => node.getAttribute('data-map-topic-path') === file.path);
     }
 

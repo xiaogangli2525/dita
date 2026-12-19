@@ -41,5 +41,6 @@ export interface ReviewControllerPorts {
   updateVisual(file: DocumentState, reviewing: boolean): void;
   renderTabs(): void;
   updateHistoryButtons(): void;
+  topicSurface?(path:string): HTMLElement | null;
   setStatus(message: string, error?: boolean): void;
 }

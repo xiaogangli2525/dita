@@ -88,6 +88,7 @@ test('Oxygen tracking persists real code edits and supports review, history and 
   });
   await t.test('Map tracking covers Topic buffers and keeps their histories independent', async () => {
     await open('main.ditamap'); await page.waitForSelector('[data-map-topic-path="b.dita"] #other-code');
+    const sibling = await page.locator('#code').elementHandle();
     const mounted = await page.locator('#other-code').elementHandle(), before = await current('main.ditamap');
     const resolutions = [];
     const record = request => { if (new URL(request.url()).pathname === '/api/map/resolve') resolutions.push(request.url()); };
@@ -108,6 +109,18 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     await page.click('#authorUndoButton'); assert.equal(await current('b.dita'), changed);
     await configure(false); await select('#other-code', 6); await page.keyboard.type('!'); const off = await current('b.dita');
     assert.equal(tracking.resolve(off, false).includes('OPEN!'), true);
+    assert.ok(await sibling.evaluate(node => node.isConnected), 'editing and history keep the other Topic mounted');
+    await page.click('#previewButton');
+    await page.locator('.map-topic-surface[contenteditable=false] #other-code').waitFor();
+    await page.click('#visualButton');
+    await page.locator('.map-topic-surface[contenteditable=true] #other-code').waitFor();
+    assert.equal(await sibling.evaluate(node => node.isConnected), false);
+    const remounted = await page.locator('#code').elementHandle();
+    await select('#other-code', 0);
+    await page.keyboard.type('Z');
+    await page.click('#authorUndoButton');
+    assert.equal(await current('b.dita'), off);
+    assert.ok(await remounted.evaluate(node => node.isConnected), 'undo after remount uses the new surface index');
     page.off('request', record);
     assert.deepEqual(resolutions, []);
   });
