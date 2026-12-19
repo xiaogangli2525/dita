@@ -18,6 +18,6 @@ const checked = files.filter(file => /^(?:#![^\n]*\n)?\s*\/\/\s*@ts-check\b/.tes
 const missing = checked.filter(file => !program.has(file));
 if (missing.length) throw Error('Files marked @ts-check missing from the TypeScript program:\n' + missing.join('\n'));
 console.log('Strict JavaScript files: ' + checked.length + '/' + files.length + ' (' + (100 * checked.length / files.length).toFixed(1) + '%)');
-// Preserve the checked baseline and at least 90% coverage as production grows.
-const minimum = Math.max(178, Math.ceil(files.length * 0.90));
+// Preserve the checked baseline and at least 95% coverage as production grows.
+const minimum = Math.max(187, Math.ceil(files.length * 0.95));
 if (checked.length < minimum) throw Error('Strict JavaScript coverage dropped below ' + minimum + ' files');
