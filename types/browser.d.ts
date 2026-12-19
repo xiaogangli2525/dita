@@ -22,6 +22,7 @@ declare global {
   var DitaEditorController: typeof import('../public/editor/editor-controller');
   var DitaWorkspaceShell: typeof import('../public/workspace/workspace-shell');
   var DitaResources: typeof import('../public/resources');
+  var DitaNoteRules: typeof import('../public/note-rules');
   var DitaAuthorSelection: typeof import('../public/editor/author-selection');
   var DitaAuthorInput: typeof import('../public/editor/author-input');
   var DitaAuthorCommands: typeof import('../public/editor/author-commands');

@@ -106,6 +106,10 @@ test('external footnote rules are reviewed independently and applied only to cap
     await page.waitForFunction(() => document.getElementById('noteRuleStatus').textContent.includes('全部确认'));
     assert.match(await page.locator('#noteRulesCount').innerText(), /已确认 2\/2/);
     assert.equal(await page.locator('#noteRuleList button').count(), 0);
+    assert.equal(await page.locator('#noteRuleOriginal').textContent(), '');
+    assert.equal(await page.locator('.note-rule-part').count(), 0);
+    for (const id of ['Save','SaveNext','Delete','Common','Suggestions','PreviewModel'])
+      assert.equal(await page.locator('#noteRule' + id).isDisabled(), true, id);
     await page.selectOption('#noteRuleFilter', 'confirmed');
     assert.equal(await page.locator('#noteRuleList button').count(), 2);
     assert.equal(await fs.readFile(path.join(repo, 'a.dita'), 'utf8'), source);
