@@ -207,6 +207,7 @@ test('workspace shell preserves editing state across panels and delivery steps',
         a.session.upsertMap({ ...a.state.maps.find(map => map.path === a.state.selectedMap), children: [node] }); a.maps.updateTree();
       });
       const label = page.locator('#tree .map-node-label').last();
+      await label.waitFor({ state: 'visible' });
       assert.ok((await label.boundingBox()).height < 30, 'long titles should fit a single line');
       const title = await label.textContent();
       assert.equal(await label.locator('..').getAttribute('title'), title + '\ntopics/long-title-compatibility.dita');

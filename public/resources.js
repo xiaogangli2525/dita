@@ -38,7 +38,11 @@
     let snapshot = null;
     /** @type {Target[]} */
     let targets = [];
-    let loadGeneration = 0;
+    let loadGeneration = 0, manualAddress = false;
+    hrefField.addEventListener('input', () => {
+      manualAddress = true;
+      targetField.selectedIndex = -1;
+    });
     function selectedTarget() {
       return targetField.selectedIndex < 0 ? undefined : targets[Number(targetField.value)];
     }
@@ -92,6 +96,8 @@
       for (const [index, target] of targets.entries()) if (!query || target.label.toLowerCase().includes(query)) {
         const option = document.createElement('option'); option.value = String(index); option.textContent = target.label; select.append(option);
       }
+      // A late catalog or filter redraw must not replace an address the author typed.
+      if (manualAddress) { select.selectedIndex = -1; updatePreview(); return; }
       if (select.options.length) select.selectedIndex = 0;
       updateTarget();
     }
@@ -100,12 +106,14 @@
       const ticket = ++loadGeneration;
       const active = snapshot, kind = kindField.value;
       const current = () => ticket === loadGeneration && snapshot === active && active.workspace === A.api.token && kind === kindField.value;
+      manualAddress = false;
       targets = [];
       submit.disabled = uploadField.disabled = true;
       get('resourceError').textContent = '';
       get('resourceMessage').textContent = '正在读取资源…';
       get('resourceUploadRow').hidden = kind !== 'image';
       draw();
+      if (kind === 'link') hrefField.value = active.edit?.node.getAttribute('href') || '';
       try {
         const result = await readTargets(kind, Boolean(active.edit));
         if (!current()) return;
@@ -175,7 +183,7 @@
       if (target?.author) try { if (target.edit) { if (target.edit.file.current === target.current) A.authorSelection.restore(target.edit.surface, target.edit.before); } else A.authorSelection.restoreTarget(target); } catch { /* A stale context is never restored over a newer buffer. */ }
     }
     filterField.addEventListener('input', draw); get('resourceClose').addEventListener('click', cancel);
-    targetField.addEventListener('change', updateTarget);
+    targetField.addEventListener('change', () => { manualAddress = false; updateTarget(); });
     dialogField.addEventListener('cancel', event => { event.preventDefault(); cancel(); });
     uploadField.addEventListener('change', async () => {
       const file = uploadField.files?.[0], active = snapshot;
