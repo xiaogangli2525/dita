@@ -420,7 +420,7 @@
     }
     // Input history and Map lifecycle subscribe to workspace changes themselves.
     return { setFileContent, undoFile, redoFile, updateHistoryButtons, updateActivePanes,
-      setMode, ensureMapAuthorFile, updateVisual, syncVisualToModel, markDirty,
+      setMode, ensureMapAuthorFile, topicSurface, updateVisual, syncVisualToModel, markDirty,
       resetReviewSnapshot, renderDiff, renderMapReview, reviewAll, applyAuthorEdit, reset };
   }
   const api = { createEditorController };

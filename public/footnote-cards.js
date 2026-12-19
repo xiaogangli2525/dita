@@ -1,8 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  /** @typedef {Pick<ReturnType<typeof import('./footnotes-core').listFootnotes>[number],'path'|'xmlPath'|'index'|'text'|'context'|'conditions'|'common'|'referenced'> &
-   * {publicationPath:string,label:string,unmarked:boolean,reused:boolean,usages:readonly unknown[]}} Note
+  /** @typedef {ReturnType<typeof DitaManualDomain.listNotes>['notes'][number]} Note
    * @typedef {(note:Note)=>void} Action */
   /** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} cls @param {string} [text] */
   function el(tag, cls, text) {
