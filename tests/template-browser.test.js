@@ -25,6 +25,32 @@ test('replaceable enterprise delivery templates', async t => {
   const download = async () => { const waiting = page.waitForEvent('download', { timeout: 60000 }); await page.click('#modelExportForm [value=download]'); const file = await waiting; const bytes = await fs.readFile(await file.path()); await page.waitForFunction(() => !document.getElementById('modelExportDialog').open); return bytes; };
   const request = async (method, pack, headers = {}) => fetch('http://127.0.0.1:' + port + '/api/templates', { method, headers: { 'Content-Type': 'application/json', 'x-workspace-token': await page.evaluate(() => window.DitaApp.api.token), ...headers }, ...(pack ? { body: JSON.stringify(pack) } : {}) });
   await start();
+  await t.test('a late import cannot unlock a newer template or show its error in the reopened dialog', async () => {
+    await delivery('pdf');
+    const pendingImport = async key => {
+      await page.click('#templateManage');
+      await page.evaluate(key => {
+        const field = document.getElementById('templateImport');
+        const files = new DataTransfer();
+        files.items.add(new File(['{}'], key + '.json', { type: 'application/json' }));
+        field.files = files.files;
+        field.files[0].text = () => new Promise((_, reject) => { window[key] = () => reject(Error(key)); });
+        field.dispatchEvent(new Event('change'));
+      }, key);
+      assert.equal(await page.isDisabled('#templateSave'), true);
+    };
+    await pendingImport('oldFailure');
+    await page.click('#templateClose');
+    await pendingImport('currentFailure');
+    await page.evaluate(() => window.oldFailure());
+    assert.equal(await page.isDisabled('#templateSave'), true);
+    assert.equal(await page.textContent('#templateError'), '');
+    await page.evaluate(() => window.currentFailure());
+    assert.equal(await page.isEnabled('#templateSave'), true);
+    assert.equal(await page.textContent('#templateError'), 'currentFailure');
+    await page.click('#templateClose');
+    await page.click('#modelExportCancel');
+  });
   await t.test('A4 enterprise export captures exact template identity, metadata and model scope', async () => {
     await delivery('pdf'); await page.selectOption('#exportTemplate', 'enterprise-blue@1.1.0');
     assert.equal(await page.locator('#exportDate').inputValue(), '');
