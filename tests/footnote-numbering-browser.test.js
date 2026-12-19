@@ -125,6 +125,21 @@ test('manual footnote numbers share source identity across Author, panel and dia
     assert.equal(await marker(page, 'C_INLINE').innerText(), '[1]'); await page.click('#previewButton'); await ready(page); assert.equal(await marker(page, 'C_INLINE').innerText(), '[1]');
     assert.equal(await page.locator('.map-topic-surface').getAttribute('contenteditable'), 'false');
   });
+  await t.test('a delayed marker edit cannot navigate back after switching manuals', async subtest => {
+    const page = await fresh(subtest);
+    const result = await marker(page, 'B_INLINE').evaluate(async marker => {
+      const app = window.DitaApp, presentation = app.notePresentation;
+      const resolved = await presentation.resolve('b.dita', marker.ditaSourcePath);
+      let release;
+      presentation.resolve = () => new Promise(resolve => { release = () => resolve(resolved); });
+      const editing = app.footnotes.editAt('b.dita', marker.ditaSourcePath);
+      await app.openFile('other.ditamap');
+      release();
+      await editing;
+      return [resolved.text, app.state.activePath, document.getElementById('footnoteEditDialog').open];
+    });
+    assert.deepEqual(result, ['B_INLINE', 'other.ditamap', false]);
+  });
   await t.test('a late snapshot cannot replace the new manual numbering', async subtest => {
     const page = await fresh(subtest); await page.selectOption('#mapSelect', 'other.ditamap'); await page.click('.map-open-author'); await page.waitForFunction(() => window.DitaApp.state.activePath === 'other.ditamap'); await page.waitForSelector('.map-topic-surface[data-map-topic-path="c.dita"]'); await ready(page);
     let release, seen; const gate = new Promise(resolve => { release = resolve; }), observed = new Promise(resolve => { seen = resolve; }); subtest.after(() => release());

@@ -4,8 +4,8 @@
   // One presentation snapshot supplies Author markers, the list and edit labels.
   // Updating a number never edits XML or creates a document history entry.
   /** @typedef {import('./contracts').ManualSnapshot} Snapshot
-   * @typedef {{path:string,xmlPath:string,origin?:boolean,number:number,note:{label:string,text:string,common:boolean,conditions:string[]}}} Call
-   * @typedef {{calls:Call[]}} Data
+   * @typedef {ReturnType<typeof DitaManualDomain.listNotes>} Data
+   * @typedef {Data['calls'][number]} Call
    * @param {{state:Pick<import('./contracts').WorkspaceState,'activePath'|'filesMap'|'maps'>,dom:{visualEditor:HTMLElement},
    * manual:Pick<import('./contracts').ManualService,'capture'|'current'> & {listNotes(snapshot:Snapshot):Data},
    * events:{on(name:string,callback:(file:import('./contracts').DocumentState)=>void):void,emit(name:string,payload:unknown):void}}} A */

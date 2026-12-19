@@ -90,7 +90,7 @@
   });
   const { setFileContent, setMode, updateHistoryButtons, updateActivePanes,
     ensureMapAuthorFile } = editor;
-  Object.assign(A, { setFileContent, setMode, applyAuthorEdit: editor.applyAuthorEdit });
+  Object.assign(A, { setFileContent, setMode, topicSurface: editor.topicSurface, applyAuthorEdit: editor.applyAuthorEdit });
 
   const navigation = window.DitaDocumentNavigation.createController({
     state, session, dom, ditaCore, events, api: workspaceClient,
