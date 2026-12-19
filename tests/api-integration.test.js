@@ -88,6 +88,26 @@ test('HTTP workflow protects edits, Git baselines, repository boundaries and wor
       audience: ['O"Brien'], otherprops: ["a'b"], platform: ['4G'], product: ['型号乙', '型号甲'], rev: ["draft's"]
     } });
   });
+  await t.test('invalid JSON and non-string document fields return 400 without changing the file', async t => {
+    const target = 'topics/malformed.dita', disk = path.join(repo, target);
+    await fs.writeFile(disk, initial);
+    t.after(() => fs.rm(disk, { force: true }));
+    for (const method of ['PUT', 'POST']) {
+      const response = await request('/api/file', method, {
+        path: target, content: ['<topic/>'], overwrite: true, expectedContent: initial
+      });
+      assert.equal(response.status, 400, method);
+      assert.equal(await fs.readFile(disk, 'utf8'), initial);
+    }
+    for (const raw of ['null', '{', '[]', '{"path":42}']) {
+      const response = await fetch(base + '/api/map/resolve', {
+        method: 'POST', headers: { 'x-workspace-token': token, 'content-type': 'application/json' }, body: raw
+      });
+      assert.equal(response.status, 400, raw);
+      assert.ok((await response.json()).error);
+    }
+  });
+
   await t.test('large Topic edits share a request budget across single save, Save As and batch save', async t => {
     const large = 'topics/large.dita', small = 'topics/small.dita';
     t.after(() => Promise.all([large, small].map(name => fs.rm(path.join(repo, name), { force: true }))));
