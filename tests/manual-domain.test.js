@@ -66,3 +66,24 @@ test('delivery diagnostics include only model-visible notes, including sources o
   assert.throws(() => engine.prepare(snapshot, 'A1', true, { prefixes: true }),
     error => error.issues.length === 1 && error.issues[0].note.before.includes('id="used"'));
 });
+
+test('many notes in one paragraph share context and retain distinct edit locations across refreshes', () => {
+  const path = 'many.dita', count = 128;
+  const xml = '<topic><body><p>AT+TEST ' + Array.from({ length: count }, (_, i) =>
+    '<fn product="A1"><b>参数 ' + i + '</b> &amp; 值</fn>').join('') + ' END</p></body></topic>';
+  const snapshot = { map: { children: [{ type: 'file', path }] }, project: { models: ['A1'] }, files: new Map([[path, { path, current: xml }]]) };
+  const first = engine.listNotes(snapshot, 'A1').notes;
+  assert.equal(first.length, count);
+  for (const [i, note] of first.entries()) {
+    assert.equal(note.text, '参数 ' + i + ' & 值');
+    assert.equal(note.context, 'AT+TEST END');
+    assert.equal(note.usages.length, 1);
+    assert.equal(note.usages[0].xmlPath, note.xmlPath);
+    assert.equal(xml.slice(note.start, note.end), note.before);
+  }
+  snapshot.files.set(path, { path, current: xml.replace('AT+TEST', 'AT+UPDATED').replace('参数 127', '新参数') });
+  const last = engine.listNotes(snapshot, 'A1').notes.at(-1);
+  assert.equal(last.context, 'AT+UPDATED END');
+  assert.equal(last.text, '新参数 & 值');
+  assert.equal(first.at(-1).context, 'AT+TEST END');
+});
