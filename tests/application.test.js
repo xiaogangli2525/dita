@@ -27,6 +27,7 @@ test('feature contexts expose only declared capabilities, resolve late services 
 test('composition validates the full initialization plan before invoking a feature factory', () => {
   for (const bad of [
     { name: 'bad', ports: ['missing'], create() {} },
+    { name: 'bad', ports: ['state', 'state'], create() {} },
     { name: 'bad', ports: [], requires: ['later'], create() {} },
     { name: 'bad', ports: [] },
     { name: 'bad', ports: ['state'], writable: ['missing'], create() {} }
