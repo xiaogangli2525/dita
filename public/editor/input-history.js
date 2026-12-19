@@ -2,8 +2,7 @@
 'use strict';
 (function (root) {
   /** @typedef {import('../data-contracts').DocumentState} DocumentState */
-  /** @typedef {{mode: 'editor', path: string, start: number, end: number} |
-   * {mode: 'visual', path: string, bookmark: {start: object, end: object}}} Selection */
+  /** @typedef {import('../data-contracts').EditorSelection} Selection */
   /** @typedef {{file: DocumentState, id: number, before: string, selection: Selection | null}} Composition */
   /**
    * @param {{state: Pick<import('../data-contracts').WorkspaceState, 'mode' | 'filesMap'>,

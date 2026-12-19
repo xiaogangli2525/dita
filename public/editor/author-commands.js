@@ -5,8 +5,8 @@
   // commit through the same validated history boundary as selection tools.
   /** @typedef {import('../data-contracts').XmlSourceElement} XmlElement
    * @param {{state:Pick<import('../data-contracts').WorkspaceState,'activePath'|'mode'|'filesMap'>, dom:{visualEditor:HTMLElement},
-   * core:Pick<typeof DitaVisualCore,'parseXml'>,selection:{PROTECTED:string,bookmark(node:HTMLElement):unknown,afterNode(path:string):unknown},
-   * apply(file:import('../data-contracts').DocumentState,content:string,surface:HTMLElement,meta:import('../data-contracts').HistoryMeta):void,
+   * core:Pick<typeof DitaVisualCore,'parseXml'>,selection:Pick<ReturnType<typeof DitaAuthorSelection.createController>,'PROTECTED'|'bookmark'|'afterNode'>,
+   * apply(file:import('../data-contracts').DocumentState,content:string,surface:HTMLElement,meta:import('../data-contracts').AuthorEditSelection):void,
    * validate(content:string):void}} options */
   function createController({ state, dom, core, selection, apply, validate }) {
     /** @param {Element} node */
@@ -24,7 +24,7 @@
       const xmlPath = element.ditaSourcePath, document = core.parseXml(file.current), node = at(document.documentElement, xmlPath);
       return { file, surface, element, node, document, xmlPath, current: file.current, activePath: state.activePath, before: selection.bookmark(surface) };
     }
-    /** @param {ReturnType<typeof capture>} target @param {string} path @param {string} replacement @param {unknown} [after] */
+    /** @param {ReturnType<typeof capture>} target @param {string} path @param {string} replacement @param {import('../data-contracts').AuthorBookmark|null} [after] */
     function commit(target, path, replacement, after) {
       if (state.activePath !== target.activePath || state.filesMap.get(target.file.path) !== target.file || target.file.current !== target.current || target.surface.ditaSourceContent !== target.current || !target.element.isConnected) throw new Error('正文已变化，请重新选择元素');
       const span = spanAt(root.DitaXmlSource.inspectSource(target.current), path), end = span.close?.end ?? span.end;

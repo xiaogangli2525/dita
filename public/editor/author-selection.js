@@ -24,12 +24,12 @@
   /** @typedef {import('../data-contracts').DocumentState} FileState
    * @typedef {{surface:HTMLElement,file:FileState,range:Range,activePath:string,workspace:string,path:string}} Saved
    * @typedef {Saved & {current:string}} Target
-   * @typedef {{block?:string|null,offset?:number,edge?:string,after?:boolean}} Point
-   * @typedef {{start:Point,end:Point,backward?:boolean,scrollTop?:number,scrollLeft?:number}} Bookmark
+   * @typedef {import('../data-contracts').AuthorPoint} Point
+   * @typedef {import('../data-contracts').AuthorBookmark} Bookmark
    * @param {{state:Pick<import('../data-contracts').WorkspaceState,'mode'|'activePath'|'filesMap'>,
    * dom:{visualEditor:HTMLElement},api:{token:string},events:{on(name:string,handler:(path:string)=>void):void},
    * ditaCore:Pick<typeof DitaVisualCore,'updateCurrentFromVisual'>,tracking?:{active(file:FileState):boolean},
-   * applyAuthorEdit(file:FileState,content:string,surface:HTMLElement,meta:import('../data-contracts').HistoryMeta):void}} A */
+   * applyAuthorEdit(file:FileState,content:string,surface:HTMLElement,meta:import('../data-contracts').AuthorEditSelection):void}} A */
   function createController(A) {
     /** @type {Saved|null} */
     let remembered = null;

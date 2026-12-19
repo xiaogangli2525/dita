@@ -10,8 +10,14 @@ export interface DocumentState {
 }
 export type DocumentSnapshot = Readonly<Omit<DocumentState, 'history'>>;
 export interface HistoryGroup { key: string; time?: number; composition?: boolean; beforeCursor?: string; afterCursor?: string }
+export interface AuthorPoint { block?:string|null; offset?:number; edge?:string; after?:boolean }
+export interface AuthorBookmark { start:AuthorPoint; end:AuthorPoint; backward?:boolean; scrollTop?:number; scrollLeft?:number }
+export interface AuthorEditSelection { selectionBefore?:AuthorBookmark|null; selectionAfter?:AuthorBookmark|null }
+export type EditorSelection =
+  | {mode:'editor'; path:string; start:number; end:number; direction:'forward'|'backward'|'none'; scrollTop:number; scrollLeft:number}
+  | {mode:'visual'; path:string; bookmark:AuthorBookmark};
 export interface HistoryMeta {
-  selectionBefore?: unknown; selectionAfter?: unknown; mapTitle?: boolean; mapTracking?: boolean;
+  selectionBefore?: EditorSelection|null; selectionAfter?: EditorSelection|null; mapTitle?: boolean; mapTracking?: boolean;
   reviewDecisionsBefore?: ReadonlyMap<ReviewKey, ReviewDecision>; reviewDecisionsAfter?: ReadonlyMap<ReviewKey, ReviewDecision>;
   reviewInManual?: boolean;
   reviewSource?: { readonly baseline: string; readonly current: string };

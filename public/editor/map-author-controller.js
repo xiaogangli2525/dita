@@ -38,7 +38,15 @@
     let renderRevision = 0, workspaceRevision = 0;
     /** @type {Map<string, {timer?: ReturnType<typeof setTimeout>}>} */
     const refreshJobs = new Map();
-    function invalidate() { renderRevision++; }
+    // One index per mounted Map. Input, history and review share these nodes.
+    /** @type {Map<string,HTMLElement>} */
+    let surfaces = new Map();
+    /** @param {string} path */
+    function surfaceFor(path) {
+      const node = surfaces.get(path);
+      return node && node.dataset.mapTopicPath === path && dom.visualEditor.contains(node) ? node : null;
+    }
+    function invalidate() { renderRevision++; surfaces.clear(); }
     function reset() {
       invalidate(); workspaceRevision++;
       for (const job of refreshJobs.values()) clearTimeout(job.timer);
@@ -147,6 +155,8 @@
         }));
         if (!current()) return;
         const fragment = document.createDocumentFragment();
+        /** @type {Map<string,HTMLElement>} */
+        const mounted = new Map();
         const heading = document.createElement('h1');
         heading.className = 'map-author-title';
         heading.dataset.mapTitle = 'true';
@@ -191,6 +201,7 @@
               surface.dataset.mapTopicPath = item.entry.path;
               surface.contentEditable = state.mode === 'visual' ? 'true' : 'false';
               topic.append(surface);
+              mounted.set(item.entry.path, surface);
               if (state.mode === 'visual') ditaCore.watchLeaf(surface, item.file.current);
             } catch (error) {
               const message = document.createElement('p');
@@ -202,6 +213,7 @@
           fragment.append(topic);
         }
         dom.visualEditor.replaceChildren(fragment);
+        surfaces = mounted;
         events.emit('author:rendered');
         renderTabs(); updateTree();
         renderInspector(null);
@@ -264,7 +276,7 @@
       return true;
     }
 
-    return { render: updateMapAuthor, sync: syncMapAuthorToModel, scheduleRefresh, refreshTitle, refreshTracking, invalidate, reset };
+    return { surface: surfaceFor, render: updateMapAuthor, sync: syncMapAuthorToModel, scheduleRefresh, refreshTitle, refreshTracking, invalidate, reset };
   }
   const api = { createController };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaMapAuthorController = api;
