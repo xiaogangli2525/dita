@@ -80,19 +80,19 @@
  * @typedef {import('./data-contracts').SavePorts} SavePorts
  *
  * @typedef {Object} ExportPorts
- * @property {{show:Function}} noteRules Source-rule review entry, resolved by application composition.
+ * @property {Pick<ReturnType<typeof DitaNoteRules.createController>,'show'>} noteRules Source-rule review entry, resolved by application composition.
  * @property {WorkspaceState} state
  * @property {WorkspaceApi} api
- * @property {ManualService} manual
- * @property {Object} dom
- * @property {Object} ditaCore
+ * @property {ReturnType<typeof DitaManualService.createManualService>} manual
+ * @property {ReturnType<typeof DitaAppDom.createDom>} dom
+ * @property {ReturnType<typeof DitaDeliveryCore.createDeliveryCore>} ditaCore
  * @property {(message:string,error?:boolean)=>void} setStatus
  * @property {(message:string,level?:string)=>void} toast
- * @property {{node:Function}} bodyNavigation
+ * @property {Pick<ReturnType<typeof DitaBodyNavigation.createController>,'node'>} bodyNavigation
  * @property {DocumentNavigation['navigateToSource']} navigateToSource
- * @property {Function} downloadText
- * @property {Function} showLoading
- * @property {Function} hideLoading
+ * @property {typeof DitaBrowserFiles.downloadText} downloadText
+ * @property {()=>void} showLoading
+ * @property {()=>void} hideLoading
  *
  * Events: document:changed carries DocumentState; file:opened carries
  * DocumentState; file:discarded carries DocumentState after a confirmed dirty

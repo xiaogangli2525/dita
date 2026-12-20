@@ -239,6 +239,7 @@
       return snapshot;
     }
 
+    /** @returns {Promise<{files:string[], truncated?:boolean, descriptions?:Record<string,string>}>} */
     async function listFilters() {
       const response = await A.api.request('/api/filters');
       if (response.status === 404) return { files: [] };

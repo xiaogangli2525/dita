@@ -14,10 +14,11 @@ function sources(directory) {
 }
 
 const files = ['public', 'lib', 'bin'].flatMap(name => sources(path.join(root, name))).concat(path.join(root, 'server.js'));
-const checked = files.filter(file => /^(?:#![^\n]*\n)?\s*\/\/\s*@ts-check\b/.test(fs.readFileSync(file, 'utf8')));
-const missing = checked.filter(file => !program.has(file));
-if (missing.length) throw Error('Files marked @ts-check missing from the TypeScript program:\n' + missing.join('\n'));
-console.log('Strict JavaScript files: ' + checked.length + '/' + files.length + ' (' + (100 * checked.length / files.length).toFixed(1) + '%)');
-// Preserve the checked baseline and at least 95% coverage as production grows.
-const minimum = Math.max(187, Math.ceil(files.length * 0.95));
-if (checked.length < minimum) throw Error('Strict JavaScript coverage dropped below ' + minimum + ' files');
+const unchecked = files.filter(file => {
+  const source = fs.readFileSync(file, 'utf8');
+  return !/^(?:#![^\n]*\n)?\s*\/\/\s*@ts-check\b/.test(source) || /^\s*\/\/\s*@ts-nocheck\b/m.test(source);
+});
+const missing = files.filter(file => !program.has(file));
+if (missing.length) throw Error('Production files missing from the TypeScript program:\n' + missing.join('\n'));
+if (unchecked.length) throw Error('Production files missing @ts-check:\n' + unchecked.join('\n'));
+console.log('Strict JavaScript files: ' + (files.length - unchecked.length) + '/' + files.length + ' (100%)');
