@@ -3,27 +3,7 @@
 (function (root) {
   /** @typedef {ReturnType<typeof DitaAuthorCommands.createController>} Commands */
   /** @typedef {ReturnType<Commands['capture']>} Target */
-  // DOM cellIndex counts elements, not displayed columns. Account for
-  // cells spanning down from earlier rows, within this row group only.
-  /** @param {HTMLTableSectionElement} section */
-  function* positions(section) {
-    /** @type {number[]} */
-    const occupied = [];
-    for (const row of section.rows) {
-      const index = row.sectionRowIndex;
-      let column = 0;
-      for (const cell of row.cells) {
-        while (occupied[column] > index) column++;
-        const end = column + cell.colSpan;
-        const limit = cell.rowSpan ? Math.min(index + cell.rowSpan, section.rows.length) : section.rows.length;
-        if (limit > index + 1) for (let i = column; i < end; i++) occupied[i] = limit;
-        yield { cell, column, end, index, limit };
-        column = end;
-      }
-    }
-  }
-  /** @param {number} start @param {number} end */
-  const spanLabel = (start, end) => String(start + 1) + (end > start + 1 ? '–' + end : '');
+  const tableContext = typeof module !== 'undefined' ? require('./editor/table-context') : root.DitaTableContext;
 
   /**
    * @param {{
@@ -82,6 +62,7 @@
       for (const heading of activeHeadings.splice(0)) heading.classList.remove('active-column');
       state.selectedVisualElement?.classList.remove('author-selected'); target = null; selectedKey = null;
       state.selectedVisualElement = element && dom.visualEditor.contains(element) ? element : null;
+      dom.contextToolbar.classList.remove('table-restricted');
       dom.attributesPanel.replaceChildren(); dom.contextToolbar.replaceChildren(); dom.contextToolbar.hidden = true;
       if (!element || !state.selectedVisualElement || state.mode !== 'visual') {
         dom.inspectorElement.textContent = '未选择内容'; hint('在正文中选择段落、表格、图片或链接，查看对应设置。'); return;
@@ -114,22 +95,25 @@
         const visual = cell && element.closest('td,th');
         const section = visual?.parentElement?.parentElement;
         if (visual instanceof HTMLTableCellElement && section instanceof HTMLTableSectionElement) {
-          const head = visual.closest('table')?.tHead;
-          const row = visual.parentElement;
-          if (row instanceof HTMLTableRowElement && grid) {
-            const heading = head?.rows[head.rows.length - 1]?.cells[visual.cellIndex];
-            if (heading) activeHeadings.push(heading);
-            const part = section === head ? '表头' : '正文';
-            location.textContent = part + '第 ' + (row.sectionRowIndex + 1) + ' 行 · 第 ' + (visual.cellIndex + 1) + ' 列';
-          } else {
-            for (const pos of positions(section)) {
-              if (pos.cell !== visual) continue;
-              const part = section === head ? '表头' : '正文';
-              location.textContent = part + '第 ' + spanLabel(pos.index, pos.limit) + ' 行 · 第 ' + spanLabel(pos.column, pos.end) + ' 列';
-              if (head) for (const header of positions(head)) {
-                if (header.column < pos.end && header.end > pos.column) activeHeadings.push(header.cell);
-              }
-              break;
+          const info = tableContext.describe(visual, section, Boolean(grid));
+          activeHeadings.push(...info.headings);
+          location.textContent = info.label;
+          const links = tableContext.sectionLinks(visual, section, destination => {
+            if (state.mode !== 'visual' || !dom.visualEditor.contains(destination) || !destination.isContentEditable) return;
+            const host = destination.closest('.map-topic-surface') || dom.visualEditor;
+            if (!(host instanceof HTMLElement)) return;
+            host.focus({ preventScroll: true });
+            root.getSelection()?.collapse(destination, 0);
+            render(destination);
+            destination.scrollIntoView({ block: 'start', inline: 'nearest' });
+          });
+          if (links) {
+            dom.attributesPanel.prepend(links);
+            if (blocked) {
+              dom.contextToolbar.classList.add('table-restricted');
+              const limit = el('span', '行列调整受限', 'table-limit');
+              limit.title = blocked;
+              dom.contextToolbar.insertBefore(limit, dom.contextToolbar.lastElementChild);
             }
           }
           for (const heading of activeHeadings) heading.classList.add('active-column');
