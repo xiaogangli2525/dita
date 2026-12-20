@@ -3,8 +3,7 @@
 (function (root) {
   /** @typedef {import('./knowledge-contracts').KnowledgeRecipe} Recipe
    * @typedef {Pick<Recipe,'repositoryRoot'|'path'|'filterPath'>} Draft
-   * @typedef {{root:string,branch:string,revision?:string,commit:string,dirty:boolean,refs?:{label:string,value:string}[],
-   * maps:{path:string,title:string}[],filters:string[]}} Catalog
+   * @typedef {import('./knowledge-contracts').KnowledgeCatalog} Catalog
    * @typedef {{knowledgeSourceDialog:HTMLDialogElement, knowledgeSourceClose:HTMLButtonElement, knowledgeSourceRepo:HTMLSelectElement,
    * knowledgeSourceMode:HTMLSelectElement, knowledgeSourceRevision:HTMLInputElement, knowledgeSourceRefs:HTMLDataListElement,
    * knowledgeSourceReload:HTMLButtonElement, knowledgeSourceInfo:HTMLElement, knowledgeSourceEntry:HTMLSelectElement,

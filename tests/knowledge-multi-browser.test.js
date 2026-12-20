@@ -566,10 +566,18 @@ test('one publication plan captures real HTTP and a separate Git manual without 
       if (name === 'OpenCPU-03' && reads.filter(n => n === name).length === 1) return route.fulfill({ status: 503, json: { error: '暂时不可用' } });
       return route.continue();
     });
-    await search.fill('OpenCPU-01'); await page.click('#knowledgeBulkRead');
-    await page.locator('#knowledgeBulkStatus').filter({ hasText: '1 个读取失败' }).waitFor();
-    await page.click('#knowledgeBulkRead');
-    await page.locator('#knowledgeBulkStatus').filter({ hasText: '1 个待核对', hasNotText: '读取失败' }).waitFor();
+    async function readSelection() {
+      await page.click('#knowledgeBulkRead');
+      // Wait for the batch to finish, then assert its outcome independently.
+      await page.locator('#knowledgeBulkRows[aria-busy="false"]').waitFor({ timeout: 90000 });
+      return page.innerText('#knowledgeBulkStatus');
+    }
+    await search.fill('OpenCPU-01');
+    const status = await readSelection();
+    assert.deepEqual([...reads].sort(), names);
+    assert.match(status, /1 个读取失败/);
+    const retried = await readSelection();
+    assert.match(retried, /1 个待核对/); assert.doesNotMatch(retried, /读取失败/);
     assert.deepEqual(reads.slice(24), ['OpenCPU-03']);
     assert.equal(await page.isDisabled('#knowledgeBulkAdd'), true);
     await page.click('#knowledgeBulkLocate');
