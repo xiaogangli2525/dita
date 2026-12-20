@@ -125,6 +125,33 @@
       blocks.slice(1).forEach(node => node.remove());
       return { block: first, range: caret, start };
     }
+    /** @param {{target:Target,copy:HTMLElement,range:Range}} ctx @param {string} value @param {Bookmark|null} [before] */
+    function insertText(ctx, value, before) {
+      const deleted = deleteRange(ctx.range, ctx.copy), node = document.createTextNode(value);
+      deleted.range.insertNode(node);
+      const caret = offset(deleted.block, node, node.length);
+      commit(ctx.target, ctx.copy, deleted.block, caret, caret, before);
+    }
+    // IME beforeinput cannot reliably be cancelled. Inspect the original range
+    // while its cells, conditions and protected inline nodes are still intact.
+    /** @param {FileState} file @param {HTMLElement} surface */
+    function prepareComposition(file, surface) {
+      const range = activeRange();
+      if (!range || !surface.contains(range.startContainer) || !surface.contains(range.endContainer)) {
+        throw new Error('请在同一篇正文内输入');
+      }
+      if (blockOf(range.startContainer) === blockOf(range.endContainer)) {
+        validateRange(range, surface);
+        return null;
+      }
+      paragraphs(range, surface);
+      // Snapshot only structural replacements. Native Chromium merges paragraphs
+      // itself and can silently drop the ID of the surviving tail.
+      const target = { range: range.cloneRange(), surface, file, path: file.path, current: file.current,
+        activePath: A.state.activePath, workspace: A.api.token };
+      const before = bookmark(surface, range), ctx = { target, ...clone(target) };
+      return (/** @type {string} */ text) => insertText(ctx, text, before);
+    }
     /** @param {Element} surface */
     function deduplicateIds(surface) {
       /** @type {Map<string,Element[]>} */
@@ -199,13 +226,13 @@
       const block = Array.from(surface.querySelectorAll('*')).find(node => node.ditaSourcePath === path); block?.scrollIntoView({ block: 'nearest' });
     }
     /** @param {Target} target @param {HTMLElement} copy @param {Node|null} focusNode */
-    function commit(target, copy, focusNode, start = 0, end = start) {
+    function commit(target, copy, focusNode, start = 0, end = start, before = bookmark(target.surface, target.range)) {
       check(target);
       deduplicateIds(copy);
       const content = A.ditaCore.updateCurrentFromVisual(null, { visualEditor: copy }, target.current, A.tracking?.active(target.file));
       check(target);
       const path = focusNode?.ditaSourcePath;
-      A.applyAuthorEdit(target.file, content, target.surface, { selectionBefore: bookmark(target.surface, target.range), selectionAfter: path === undefined ? null : { start: { block: path, offset: start }, end: { block: path, offset: end } } });
+      A.applyAuthorEdit(target.file, content, target.surface, { selectionBefore: before, selectionAfter: path === undefined ? null : { start: { block: path, offset: start }, end: { block: path, offset: end } } });
       if (path !== undefined) target.surface.querySelectorAll('*').forEach(node => { if (node.ditaSourcePath === path) node.scrollIntoView({ block: 'nearest' }); });
       return content;
     }
@@ -237,7 +264,7 @@
     A.dom.visualEditor.addEventListener('compositionend', () => { composing = false; remember(); });
     for (const event of ['workspace:willChange', 'file:opened']) A.events.on(event, () => { remembered = null; composing = false; });
     A.events.on('file:closed', path => { if (remembered?.path === path || remembered?.activePath === path) remembered = null; });
-    return { capture, clone, check, commit, insertInline, bookmark, restore, restoreTarget, afterNode, focus, offset, validateRange, paragraphs, deleteRange, attributes, blockOf, textParts, surfaceOf, connected, remember, BLOCKS, PROTECTED };
+    return { capture, clone, check, commit, insertText, prepareComposition, insertInline, bookmark, restore, restoreTarget, afterNode, focus, offset, validateRange, paragraphs, deleteRange, attributes, blockOf, textParts, surfaceOf, connected, remember, BLOCKS, PROTECTED };
   }
   const api = { createController };
   if (typeof module !== 'undefined') module.exports = api;

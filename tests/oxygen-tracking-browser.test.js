@@ -194,6 +194,16 @@ test('Oxygen tracking persists real code edits and supports review, history and 
     const before = await current('typing.dita');
     const text = await page.locator('#typing-p').textContent();
     await select('#typing-p', 0, text.length);
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Input.imeSetComposition', { text: 'she', selectionStart: 3, selectionEnd: 3 });
+      assert.equal(await current('typing.dita'), before);
+      await session.send('Input.insertText', { text: '设置' });
+      assert.equal(tracking.resolve(await current('typing.dita'), false), tracking.setEnabled(prose, true));
+      assert.match(tracking.resolve(await current('typing.dita'), true), /<p id="typing-p">设置<\/p>/);
+      await page.keyboard.press('Control+z'); assert.equal(await current('typing.dita'), before);
+    } finally { await session.detach(); }
+    await select('#typing-p', 0, text.length);
     await page.keyboard.insertText('设置完成 & 继续');
     const changed = await current('typing.dita');
     assert.equal(tracking.resolve(changed, false), tracking.setEnabled(prose, true));

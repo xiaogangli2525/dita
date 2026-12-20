@@ -57,6 +57,40 @@ test('basic writing commands preserve content, structure, applicability and undo
   await open('a.dita');
   t.beforeEach(async () => { await page.evaluate(() => { document.querySelectorAll('dialog[open]').forEach(node => node.close()); window.DitaApp.setMode('visual'); }); await reset(); });
 
+  async function compose(text = '中') {
+    const session = await page.context().newCDPSession(page);
+    try {
+      const before = await current();
+      await session.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 });
+      assert.equal(await current(), before);
+      if (text) await session.send('Input.insertText', { text });
+      else await session.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    } finally { await session.detach(); }
+  }
+  const undoCount = () => page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').history.undo.length);
+  await t.test('native composition cannot erase a footnote, cross model boundaries or overwrite adjacent cells', async () => {
+    for (const args of [['#notes', 1, 8], ['#conditioned', 1, 2, '#different'], ['#params td:first-child', 0, 1, '#params td:last-child']]) {
+      await select(...args);
+      const selection = await page.evaluate(() => getSelection().toString());
+      await compose();
+      assert.equal(await current(), original); assert.equal(await undoCount(), 0);
+      assert.equal(await page.evaluate(() => getSelection().toString()), selection);
+      assert.match(await page.locator('#status').innerText(), /注脚|条件|段落/);
+    }
+    await select('#merged td', 0, 2); await compose();
+    assert.equal(await current(), original.replace('合并', '中')); assert.equal(await undoCount(), 1);
+    await undo(); assert.equal(await current(), original);
+  });
+  await t.test('native composition across compatible paragraphs keeps the surviving anchor and one undo step', async () => {
+    await select('#plain', 2, 3, '#tail');
+    await compose(''); assert.equal(await current(), original); assert.equal(await undoCount(), 0);
+    await compose('中文');
+    const expected = original.replace('ABCDEF</p><p id="tail">GHIJKL', 'AB中文<ph id="tail">JKL</ph>');
+    assert.equal(await current(), expected); assert.equal(await undoCount(), 1);
+    await undo(); assert.equal(await current(), original);
+    await redo(); assert.equal(await current(), expected);
+  });
+
   await t.test('Enter in a title retains its complete text through save and mode changes', async () => {
     await select('#visualEditor h2', 2); await page.keyboard.press('Enter'); assert.equal(await current(), original); assert.equal(await page.locator('#visualEditor h2').textContent(), '手册标题');
     await page.keyboard.insertText('新正文'); await page.click('#saveButton'); await page.waitForFunction(() => !window.DitaApp.state.filesMap.get('a.dita').dirty);
@@ -296,6 +330,9 @@ test('basic writing commands preserve content, structure, applicability and undo
   });
   await t.test('Map keystrokes target only the current Topic and saving/reopening retains exact content', async () => {
     await open('main.ditamap'); await page.locator('.map-topic-surface #other').waitFor();
+    await select('.map-topic-surface #notes', 1, 8); await compose();
+    assert.equal(await current(), original); assert.equal(await current('main.ditamap'), map);
+    assert.equal(await current('b.dita'), other);
     await select('.map-topic-surface #plain', 3); await page.keyboard.press('Enter'); await page.keyboard.insertText('Map正文'); const changed = await current(); assert.match(changed, /Map正文/); assert.equal(await current('b.dita'), other); assert.equal(await current('main.ditamap'), map);
     await undo(); await undo(); assert.equal(await current(), original); await redo(); await redo(); assert.equal(await current(), changed);
     await open('a.dita'); await page.click('#saveButton'); await page.waitForFunction(() => !window.DitaApp.state.filesMap.get('a.dita').dirty); assert.equal(iconv.decode(await fs.readFile(path.join(repo, 'a.dita')), 'gbk'), changed);

@@ -31,12 +31,6 @@
     function context() { const target = selection.capture(), cloned = selection.clone(target); return { target, ...cloned }; }
     /** @param {Context} ctx @param {Node|null} node */
     function commit(ctx, node, start = 0, end = start) { selection.commit(ctx.target, ctx.copy, node, start, end); }
-    /** @param {Context} ctx @param {string} value */
-    function insertText(ctx, value) {
-      const deleted = selection.deleteRange(ctx.range, ctx.copy), node = document.createTextNode(value);
-      deleted.range.insertNode(node);
-      commit(ctx, deleted.block, selection.offset(deleted.block, node, node.length));
-    }
     /** @param {Element} node */
     function duplicate(node) { const copy = /** @type {Element} */ (node.cloneNode(false)); copy.removeAttribute('id'); copy.classList.remove('author-selected'); return copy; }
     /** @param {Element} from @param {Element} into */
@@ -84,7 +78,7 @@
       }
       if (name === 'codeblock' || block.matches('pre')) {
         const start = selection.offset(block, ctx.range.startContainer, ctx.range.startOffset), prefix = block.textContent.slice(0, start), indent = prefix.slice(prefix.lastIndexOf('\n') + 1).match(/^[\t ]*/)?.[0] ?? '';
-        insertText(ctx, '\n' + indent); return;
+        selection.insertText(ctx, '\n' + indent); return;
       }
       const item = element(ctx.range.startContainer).closest('li');
       if (item && tag(item) === 'li') {
@@ -138,7 +132,7 @@
     /** @param {Context} ctx @param {Element} block @param {boolean} out */
     function codeIndent(ctx, block, out) {
       const text = block.textContent, start = selection.offset(block, ctx.range.startContainer, ctx.range.startOffset), end = selection.offset(block, ctx.range.endContainer, ctx.range.endOffset);
-      if (!out && start === end) return insertText(ctx, '    ');
+      if (!out && start === end) return selection.insertText(ctx, '    ');
       const lineStart = start ? text.lastIndexOf('\n', start - 1) + 1 : 0, last = end > start && text[end - 1] === '\n' ? end - 1 : end, lineEnd = text.indexOf('\n', last);
       const stop = lineEnd < 0 ? text.length : lineEnd, lines = text.slice(lineStart, stop).split('\n');
       const transformed = lines.map(line => out ? line.replace(/^(?:\t| {1,4})/, '') : '    ' + line), firstDelta = transformed[0].length - lines[0].length, delta = transformed.join('\n').length - lines.join('\n').length;
@@ -208,7 +202,7 @@
         if (Array.from(host.querySelectorAll(selection.PROTECTED)).some(node => affected.intersectsNode(node))) { event.preventDefault(); fail(new Error('请使用注脚、引用或修订工具修改受保护内容')); return; }
       }
       if (!live.collapsed) {
-        if (first !== last) { event.preventDefault(); run(() => insertText(context(), type.startsWith('insert') ? event.data || '' : '')); }
+        if (first !== last) { event.preventDefault(); run(() => selection.insertText(context(), type.startsWith('insert') ? event.data || '' : '')); }
         else if (Array.from(first?.querySelectorAll(selection.PROTECTED) || []).some(node => live.intersectsNode(node))) { event.preventDefault(); fail(new Error('选区包含注脚、引用或修订，请缩小选区后编辑')); }
       } else if (type.startsWith('deleteContent') && first) {
         const offset = selection.offset(first, live.startContainer, live.startOffset), backward = type.endsWith('Backward');
