@@ -372,14 +372,14 @@
         const queue = run.batches.map((batch, index) => ({ batch, index })).filter(({ batch, index }) => {
           const outcome = run.outcomes.get(index);
           if (mode === 'retry' ? outcome?.status !== 'failed' : Boolean(outcome)) return false;
-          return ++budget[batch.phase] <= core.limits[batch.phase === 'section' ? 'sections' : 'comparisons'];
+          return batch.phase === 'cross' ? ++budget.cross <= core.limits.comparisons : ++budget.section <= core.limits.sections;
         });
         let consecutiveFailures = 0;
         for (const { batch, index } of queue) {
           if (!active()) return;
           if (!contextCurrent(run)) throw Error('手册目录或型号配置已变化，请重新扫描。');
           status.textContent = '正在扫描 ' + (index + 1) + ' / ' + run.batches.length + ' 批 · ' +
-            (batch.phase === 'cross' ? '跨章节核对 ' + batch.command : '章节正文');
+            (batch.phase === 'section' ? '章节正文' : (batch.phase === 'cross' ? '跨章节核对 ' : '参数与示例核对 ') + batch.command);
           const previous = run.outcomes.get(index)?.result;
           const remaining = batch.phase === 'section' && previous ? batch.evidence.filter(ref => !previous.covered.includes(ref.id)) : batch.evidence;
           const requestBatch = remaining.length ? { ...batch, evidence: remaining } : batch;
