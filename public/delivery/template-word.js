@@ -1,8 +1,18 @@
+// @ts-check
 'use strict';
 (function (root) {
   const core = root.DitaTemplateCore;
+  /** @typedef {typeof import('docx')} Docx
+   * @typedef {ReturnType<typeof core.capture>} Publication
+   * @typedef {Publication['package']} Pack
+   * @typedef {Publication['fields']} Fields
+   * @typedef {Pick<import('docx').IParagraphOptions,'alignment'|'border'|'shading'> & {indent?:{left:number,right:number},font:string,
+   * size?:number,bold?:boolean,italics?:boolean,before?:number,after?:number,keepNext?:boolean,color?:string}} CoverOptions
+   * @typedef {Awaited<ReturnType<typeof watermarkImage>>} Watermark */
+  /** @param {number} value */
   const mmToTwips = value => Math.round(value * 1440 / 25.4);
   const pxPerMm = 96 / 25.4;
+  /** @type {Record<string,string>} */
   const labels = {
     'manual.model': '适用型号',
     'manual.version': '文档版本',
@@ -11,12 +21,15 @@
     'manual.classification': '文档级别',
     'company.name': '企业名称'
   };
+  /** @param {AbortSignal} [signal] */
   function cancelled(signal) { if (signal?.aborted) throw new Error('已取消'); }
+  /** @param {string} value */
   function bytesFromDataUrl(value) {
     const binary = atob(value.split(',')[1]), bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
   }
+  /** @param {string} value */
   async function loadImage(value) {
     const image = new Image();
     image.src = value;
@@ -26,13 +39,15 @@
       bytes: bytesFromDataUrl(value),
       width: image.naturalWidth,
       height: image.naturalHeight,
-      type: value.startsWith('data:image/jpeg') ? 'jpg' : 'png'
+      type: value.startsWith('data:image/jpeg') ? /** @type {const} */ ('jpg') : /** @type {const} */ ('png')
     };
   }
+  /** @param {string} font @param {number} size @param {string} color */
   function fontOptions(font, size, color, extra = {}) {
     return { font, size: Math.round(size * 2), color: color.replace('#', ''), ...extra };
   }
-  function coverText(D, text, options = {}) {
+  /** @param {Docx} D @param {string} text @param {CoverOptions} options */
+  function coverText(D, text, options) {
     return new D.Paragraph({
       children: [new D.TextRun({ text, font: options.font, size: Math.round((options.size || 11) * 2),
         color: (options.color || '202B33').replace('#', ''), bold: Boolean(options.bold), italics: Boolean(options.italics) })],
@@ -44,6 +59,7 @@
       ...(options.indent ? { indent: options.indent } : {})
     });
   }
+  /** @param {Docx} D @param {Pack} pack @param {Fields} fields */
   async function coverChildren(D, pack, fields) {
     const font = pack.typography.bodyFont, primary = pack.colors.primary, accent = pack.colors.accent;
     const titleColor = pack.cover.textColor || primary, children = [];
@@ -53,7 +69,9 @@
     let estimatedHeight = 0;
     // Reserve full-width glyphs and extra leading: fonts and pagination differ
     // between Word installations, so this is a conservative capacity check.
+    /** @param {string} text @param {number} size */
     const textHeight = (text, size, width = widthPt) => Math.max(1, Math.ceil([...text].length * size * 1.1 / width)) * size * 1.25;
+    /** @param {string} text @param {CoverOptions} options */
     const addText = (text, options) => {
       const width = widthPt - ((options.indent?.left || 0) + (options.indent?.right || 0)) / 20;
       estimatedHeight += textHeight(text, options.size || 11, width) + ((options.before || 0) + (options.after ?? 140)) / 20;
@@ -106,6 +124,7 @@
     if (estimatedHeight > (pageHeight - margins.top - margins.bottom) * 72 / 25.4 - 12) throw new Error('封面信息超出一页，请缩短标题或交付信息，或减少封面字段后重新检查。');
     return children;
   }
+  /** @param {Docx} D @param {string} field @param {Fields} fields @param {string} font @param {string} color */
   function slotRuns(D, field, fields, font, color) {
     const style = fontOptions(font, 8.5, color);
     if (!field) return [];
@@ -114,6 +133,7 @@
     if (field === 'page.currentTotal') return [new D.TextRun({ ...style, children: [D.PageNumber.CURRENT, ' / ', D.PageNumber.TOTAL_PAGES] })];
     return fields[field] ? [new D.TextRun({ ...style, text: fields[field] })] : [];
   }
+  /** @param {Docx} D @param {'header'|'footer'} part @param {Pack} pack @param {Fields} fields @param {number} contentWidth */
   function headerFooterParagraph(D, part, pack, fields, contentWidth) {
     const config = pack[part], header = part === 'header';
     const color = header ? '4B5E68' : '61717B';
@@ -124,6 +144,7 @@
       new D.TextRun({ children: [new D.Tab()] }),
       ...slotRuns(D, config.right, fields, pack.typography.bodyFont, color)
     ];
+    /** @type {import('docx').IParagraphOptions & {border?:import('docx').IBordersOptions}} */
     const paragraph = {
       alignment: D.AlignmentType.LEFT,
       tabStops: [
@@ -137,6 +158,7 @@
     if (!header && config.rule) paragraph.border = { top: { style: D.BorderStyle.SINGLE, size: 4, color: 'CDD5D9', space: 4 } };
     return new D.Paragraph(paragraph);
   }
+  /** @param {Pack} pack @param {Fields} fields */
   async function watermarkImage(pack, fields) {
     const settings = pack.watermark, source = core.watermarkSource(pack);
     if (source.kind === 'none') return null;
@@ -149,6 +171,7 @@
       height = Math.max(1, Math.round(original.height * scale));
       canvas.width = width; canvas.height = height;
       context = canvas.getContext('2d');
+      if (!context) throw Error('无法绘制 Word 水印，请检查浏览器图形支持。');
       context.globalAlpha = settings.opacity;
       if (settings.tone === 'grayscale') context.filter = 'grayscale(1)';
       context.drawImage(original.image, 0, 0, width, height);
@@ -157,6 +180,7 @@
       if (!value) return null;
       canvas.width = 1600; canvas.height = 360; width = canvas.width; height = canvas.height;
       context = canvas.getContext('2d');
+      if (!context) throw Error('无法绘制 Word 水印，请检查浏览器图形支持。');
       context.globalAlpha = settings.opacity;
       context.fillStyle = pack.colors.primary;
       let size = 112;
@@ -171,11 +195,11 @@
     const bytes = bytesFromDataUrl(data);
     return { bytes, width, height };
   }
-  async function floatingWatermark(D, pack, fields, pageWidthPx, pageHeightPx, pageHeightTwips) {
+  /** @param {Docx} D @param {Pack} pack @param {Watermark} image @param {number} pageWidthPx @param {number} pageHeightPx @param {number} pageHeightTwips */
+  function floatingWatermark(D, pack, image, pageWidthPx, pageHeightPx, pageHeightTwips) {
     const source = core.watermarkSource(pack), settings = pack.watermark;
-    if (source.kind === 'none') return null;
-    const image = await watermarkImage(pack, fields);
-    if (!image) return null;
+    if (source.kind === 'none' || !image) return null;
+    if (settings.widthPercent == null || settings.offsetYPercent == null) throw Error('模板缺少水印尺寸或位置');
     const wholePage = source.kind === 'image' && settings.fit === 'page';
     let width, height, yPercent = settings.offsetYPercent;
     if (wholePage) {
@@ -200,6 +224,7 @@
       altText: { name: 'Document watermark', description: 'Decorative enterprise document watermark' }
     });
   }
+  /** @param {Docx} D @param {Pack} pack @param {number} pageWidthPx @param {number} pageHeightPx */
   async function coverBackgroundHeader(D, pack, pageWidthPx, pageHeightPx) {
     if (!pack.cover.background) return null;
     const image = await loadImage(pack.assets[pack.cover.background]);
@@ -222,9 +247,10 @@
     });
     return new D.Header({ children: [new D.Paragraph({ children: [run], spacing: { before: 0, after: 0 } })] });
   }
-  async function regionWrappers(D, pack, fields, region, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth) {
+  /** @param {Docx} D @param {Pack} pack @param {Fields} fields @param {Watermark} image @param {Pack['regions']['body']} region @param {number} pageWidthPx @param {number} pageHeightPx @param {number} pageHeightTwips @param {number} contentWidth */
+  function regionWrappers(D, pack, fields, image, region, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth) {
     const children = [];
-    const watermark = region.watermark ? await floatingWatermark(D, pack, fields, pageWidthPx, pageHeightPx, pageHeightTwips) : null;
+    const watermark = region.watermark ? floatingWatermark(D, pack, image, pageWidthPx, pageHeightPx, pageHeightTwips) : null;
     if (watermark) children.push(new D.Paragraph({ children: [watermark], spacing: { before: 0, after: 0 } }));
     if (region.header) children.push(headerFooterParagraph(D, 'header', pack, fields, contentWidth));
     // Omitting a reference links the section to its predecessor, rather than hiding it.
@@ -233,8 +259,10 @@
       footers: { default: new D.Footer({ children: [region.footer ? headerFooterParagraph(D, 'footer', pack, fields, contentWidth) : new D.Paragraph('')] }) }
     };
   }
+  /** @param {Docx} D @param {Pack} pack @param {number} pageWidthTwips @param {number} pageHeightTwips */
   function pageProperties(D, pack, pageWidthTwips, pageHeightTwips) {
     const margins = pack.page.marginsMm;
+    if (pack.header.gapMm == null || pack.footer.gapMm == null) throw Error('模板缺少页眉或页脚间距');
     const headerDistance = Math.max(4, margins.top - pack.header.gapMm - 5);
     const footerDistance = Math.max(4, margins.bottom - pack.footer.gapMm - 5);
     return {
@@ -249,8 +277,10 @@
       }
     };
   }
+  /** @param {Pack} pack */
   function documentStyles(pack) {
     const font = pack.typography.bodyFont, text = pack.colors.text.replace('#', ''), primary = pack.colors.primary.replace('#', '');
+    /** @param {number} size @param {number} before @param {number} after */
     const heading = (size, before, after) => ({
       run: { font: { ascii: 'Arial', hAnsi: 'Arial', eastAsia: font }, size, bold: true, color: primary },
       paragraph: { keepNext: true, keepLines: true, spacing: { before, after } }
@@ -274,8 +304,10 @@
       }
     };
   }
+  /** @param {import('docx/html').HtmlWarning[]} warnings */
   function validateWarnings(warnings) {
     if (!warnings.length) return;
+    /** @type {Record<string,string>} */
     const labels = {
       'unsupported-element': '包含不支持的媒体内容',
       'missing-image': '图片缺失',
@@ -287,6 +319,7 @@
     };
     throw new Error('Word 无法完整保留当前内容：' + [...new Set(warnings.map(warning => labels[warning.code] || '存在不支持的结构'))].join('、') + '。请使用 HTML 交付并检查原文。');
   }
+  /** @param {Parameters<Window['DitaTemplateWord']['render']>[0]} options @param {Publication} publication */
   async function render({ doc, convertContent, signal }, publication) {
     cancelled(signal);
     const snapshot = core.capture(publication.package, publication.fields), pack = snapshot.package, fields = snapshot.fields;
@@ -298,8 +331,9 @@
     const pageWidthPx = pageWidthMm * pxPerMm, pageHeightPx = pageHeightMm * pxPerMm;
     const pageWidthTwips = mmToTwips(pageWidthMm), pageHeightTwips = mmToTwips(pageHeightMm);
     const margins = pack.page.marginsMm, contentWidth = pageWidthTwips - mmToTwips(margins.left + margins.right);
-    const bodyDoc = doc.cloneNode(true);
+    const bodyDoc = /** @type {Document} */ (doc.cloneNode(true));
     const toc = bodyDoc.body.querySelector('.toc');
+    /** @type {(import('docx').Paragraph|import('docx').TableOfContents)[]} */
     let frontChildren = [];
     if (toc) {
       const title = toc.querySelector('h2')?.textContent?.trim() || '目录';
@@ -345,11 +379,15 @@
     }, Math.floor(contentWidth / 15));
     validateWarnings(body.warnings);
     cancelled(signal);
+    // Rasterize once per export. Every section still owns its own drawing and header.
+    const usesWatermark = pack.regions.body.watermark || (frontChildren.length && pack.regions.frontMatter.watermark);
+    const image = usesWatermark ? await watermarkImage(pack, fields) : null;
+    cancelled(signal);
     const sections = [];
     if (pack.cover.enabled) {
       const cover = await coverChildren(D, pack, fields);
       const background = await coverBackgroundHeader(D, pack, pageWidthPx, pageHeightPx);
-      const wrappers = await regionWrappers(D, pack, fields, pack.regions.cover, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth);
+      const wrappers = regionWrappers(D, pack, fields, image, pack.regions.cover, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth);
       sections.push({
         properties: pageProperties(D, pack, pageWidthTwips, pageHeightTwips),
         ...wrappers,
@@ -358,10 +396,10 @@
       });
     }
     if (frontChildren.length) {
-      const wrappers = await regionWrappers(D, pack, fields, pack.regions.frontMatter, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth);
+      const wrappers = regionWrappers(D, pack, fields, image, pack.regions.frontMatter, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth);
       sections.push({ properties: pageProperties(D, pack, pageWidthTwips, pageHeightTwips), ...wrappers, children: frontChildren });
     }
-    const wrappers = await regionWrappers(D, pack, fields, pack.regions.body, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth);
+    const wrappers = regionWrappers(D, pack, fields, image, pack.regions.body, pageWidthPx, pageHeightPx, pageHeightTwips, contentWidth);
     sections.push({
       properties: pageProperties(D, pack, pageWidthTwips, pageHeightTwips),
       ...wrappers,
