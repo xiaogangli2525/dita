@@ -3,7 +3,7 @@
 (function (root) {
   const core = typeof module !== 'undefined' ? require('./ai-scan-core') : root.DitaAiScanCore;
   /** @typedef {import('../data-contracts').ManualSnapshot} Snapshot */
-  /** @typedef {{phase:'section'|'cross', command?:string, evidence:readonly {id:string, path:string, text:string, kind:string, conditions:readonly string[]}[]}} Batch */
+  /** @typedef {{phase:'section'|'cross'|'parameter', command?:string, evidence:readonly {id:string, path:string, text:string, kind:string, conditions:readonly string[]}[]}} Batch */
   /** @typedef {{category:keyof typeof core.categories, summary:string, suggestion:string, evidence:{id:string,quote:string}[]}} Finding */
   /** @typedef {{findings:Finding[], covered:string[], failures:string[], omitted:number}} ScanResult */
   /** @typedef {{status:'done'|'failed', result:ScanResult|null, error:string}} Outcome */
@@ -35,7 +35,7 @@
     const combined = [...new Set([...(previous?.covered || []), ...covered])];
     const errors = [...failures];
     if (!errors.length && batch.phase === 'section' && combined.length !== ids.size) errors.push('仍有正文片段未完成');
-    if (!errors.length && batch.phase === 'cross' && new Set(covered).size !== ids.size) errors.push('跨章节证据未完整核对');
+    if (!errors.length && batch.phase !== 'section' && new Set(covered).size !== ids.size) errors.push(batch.phase === 'cross' ? '跨章节证据未完整核对' : '参数证据未完整核对');
     return { findings: [...findings.values()], covered: combined, failures: errors,
       omitted: (previous?.omitted || 0) + (typeof result.omitted === 'number' && Number.isSafeInteger(result.omitted) && result.omitted >= 0 ? result.omitted : 0) + checked.omitted };
   }

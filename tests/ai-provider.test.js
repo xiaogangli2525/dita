@@ -130,3 +130,19 @@ test('followup requests include previous user requirements and the cumulative dr
   assert.deepEqual(input.conversation.instructions, ['润色并修正超时值']); assert.deepEqual(input.conversation.previousResult.questions, previous.questions);
   assert.equal(input.instruction, '已核实，改为 60 秒');
 });
+
+test('parameter checks carry matching syntax, model notes and literal evidence through the provider', async () => {
+  const evidence = ['AT+SET="wait",<timeout>', '<timeout> 允许 1~60 秒', 'AT+SET="wait",90', '仅支持 1~30 秒'].map((text, i) => ({
+    id: 'e' + i, path: 'cfg.dita', kind: i === 3 ? 'fn' : 'entry', conditions: i === 3 ? ['product=ML307G'] : [], text
+  }));
+  const batch = { phase: 'parameter', command: 'AT+SET', evidence };
+  const valid = { category: 'technical', summary: '示例超出范围', suggestion: '核实参数范围',
+    evidence: [{ id: 'e1', quote: '1~60 秒' }, { id: 'e2', quote: 'AT+SET="wait",90' }] };
+  const provider = createAiProvider({ env, fetchImpl: async (_, { body }) => {
+    const { messages } = JSON.parse(body);
+    assert.match(messages[0].content, /phase=parameter/);
+    assert.deepEqual(JSON.parse(messages.at(-1).content), { task: 'scan', ...batch });
+    return response({ findings: [valid, { ...valid, evidence: [{ id: 'e2', quote: '90' }] }] });
+  } });
+  assert.deepEqual(await provider.scan(batch), { findings: [valid], omitted: 1 });
+});

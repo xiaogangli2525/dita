@@ -248,7 +248,7 @@
 
   /** @param {unknown} batch @returns {ReturnType<typeof plan>['batches'][number]} */
   function validateBatch(batch) {
-    if (!object(batch) || (batch.phase !== 'section' && batch.phase !== 'cross') || !Array.isArray(batch.evidence) ||
+    if (!object(batch) || (batch.phase !== 'section' && batch.phase !== 'cross' && batch.phase !== 'parameter') || !Array.isArray(batch.evidence) ||
       !batch.evidence.length || batch.evidence.length > limits.items) return invalidBatch();
     const ids = new Set(); let total = 0;
     /** @type {Input[]} */
@@ -268,8 +268,14 @@
     if (batch.phase === 'section') return { phase: 'section', evidence };
     // Accept only a complete, canonical symbol recognized by the planner.
     const command = batch.command;
-    if (typeof command !== 'string' || command.length > 67 || !commands(command).includes(command) ||
-        new Set(evidence.map(item => item.path)).size < 2) return invalidBatch();
+    if (typeof command !== 'string' || command.length > 67 || !commands(command).includes(command)) return invalidBatch();
+    const paths = new Set(evidence.map(item => item.path));
+    if (batch.phase === 'parameter') {
+      if (paths.size !== 1 || evidence.length < 2 || !command.startsWith('AT') ||
+          !evidence.some(item => commands(item.text).includes(command) && /<\w+>/.test(item.text))) return invalidBatch();
+      return { phase: 'parameter', command, evidence };
+    }
+    if (paths.size < 2) return invalidBatch();
     return { phase: 'cross', command, evidence };
   }
 

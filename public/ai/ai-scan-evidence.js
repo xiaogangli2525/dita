@@ -69,10 +69,11 @@
         if (!record(ref) || typeof ref.id !== 'string' || refs.has(ref.id) || typeof ref.quote !== 'string' || !ref.quote.trim() || ref.quote.length > 240) break;
         const item = source.get(ref.id);
         if (!item?.text.includes(ref.quote)) break;
-        if (batch.phase === 'cross' && batch.command && !matchesCommand(item.text, ref.quote, batch.command)) break;
+        if (batch.phase !== 'section' && batch.command && !matchesCommand(item.text, ref.quote, batch.command)) break;
         refs.add(ref.id); cited.push(item); evidence.push({ id: ref.id, quote: ref.quote });
       }
       if (evidence.length !== entry.evidence.length || (['technical', 'applicability'].includes(entry.category) && evidence.length < 2)) continue;
+      if (batch.phase === 'parameter' && (evidence.length < 2 || !['technical', 'applicability'].includes(entry.category))) continue;
       if (batch.phase === 'cross' && new Set(cited.map(item => item.path)).size < 2) continue;
       let category = entry.category;
       if (category === 'technical') {

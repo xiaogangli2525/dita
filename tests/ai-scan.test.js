@@ -136,7 +136,17 @@ test('real HTTP chapters produce bounded batches and shared-command comparison e
   assert.equal(batches.filter(batch => batch.phase === 'section').flatMap(batch => batch.evidence).length, records.length);
   assert.ok(records.some(record => record.input.kind === 'fn'));
   for (const batch of batches) core.validateBatch(batch);
-  const matching = batches.filter(batch => batch.command === 'AT+MHTTPCFG');
+  const parameters = batches.filter(batch => batch.phase === 'parameter' && batch.command === 'AT+MHTTPCFG');
+  const group = option => parameters.find(batch => batch.evidence.some(item => item.text.startsWith('AT+MHTTPCFG="' + option + '"'))).evidence;
+  const timeout = group('timeout'), header = group('header');
+  for (const name of ['conn_timeout', 'rsp_timeout', 'input_timeout']) {
+    assert.ok(timeout.some(item => item.text.startsWith('<' + name + '>') && item.text.includes('默认值')));
+  }
+  assert.ok(timeout.some(item => item.kind === 'fn' && item.text.includes('不支持<input_timeout>')));
+  assert.ok(header.some(item => item.text.startsWith('<header_len>通用报头长度')));
+  assert.ok(header.some(item => item.text.includes('Connection: close')));
+  assert.ok(header.every(item => !/conn_timeout|chunked_mode|cache_length/.test(item.text)));
+  const matching = batches.filter(batch => batch.phase === 'cross' && batch.command === 'AT+MHTTPCFG');
   const expected = records.filter(record => record.commands.includes('AT+MHTTPCFG')).map(record => record.input.id);
   assert.ok(expected.length > core.limits.items);
   const about = records.filter(record => record.input.path.endsWith('/g_about_the_document.dita') && record.commands.includes('AT+MHTTPCFG'));
@@ -409,4 +419,22 @@ test('cross-chapter comparisons preserve AT prefix identity from headings throug
     assert.equal(core.validateFindings({ findings: [finding] }, { ...batch, command: other }).omitted, 1);
     assert.throws(() => core.validateBatch({ ...batch, command: command + '=30' }), { status: 400 });
   }
+});
+
+test('a single long topic joins AT parameter evidence without allowing unrelated or unsupported reports', () => {
+  const entry = (text, index) => ({ commands: ['AT+SET'], input: { id: 'e' + index, path: 'single.dita', kind: 'p', conditions: [], text } });
+  const syntax = entry('AT+SET="wait",<ms>', 1), value = entry('<ms>范围 0~500', 2), example = entry('AT+SET="wait",900', 3);
+  const parameters = records => core.plan(records, false).batches.filter(item => item.phase === 'parameter');
+  assert.equal(parameters([syntax, value, example]).length, 0);
+  const [batch] = parameters([syntax, ...Array.from({ length: 60 }, (_, i) => entry('说明', i + 10)), value, example]);
+  assert.deepEqual(core.validateBatch(batch).evidence, [syntax.input, value.input, example.input]);
+  assert.throws(() => core.validateBatch({ ...batch, command: 'AT+OTHER' }));
+  assert.throws(() => core.validateBatch({ ...batch, evidence: [syntax.input, { ...value.input, path: 'other.dita' }] }));
+  const finding = { category: 'technical', summary: '示例值超出范围', suggestion: '核实上限',
+    evidence: [value, example].map(({ input }) => ({ id: input.id, quote: input.text })) };
+  assert.equal(core.validateFindings({ findings: [finding] }, batch).findings.length, 1);
+  assert.equal(core.validateFindings({ findings: [{ ...finding, category: 'wording' }] }, batch).findings.length, 0);
+  value.input.conditions = ['product=ML307G']; example.input.conditions = ['product=ML307N'];
+  assert.equal(core.validateFindings({ findings: [finding] }, batch).findings.length, 0);
+  assert.ok(mergeResult(batch, { findings: [], covered: ['e1'] }).failures.length);
 });
