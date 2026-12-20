@@ -1,13 +1,27 @@
+// @ts-check
 'use strict';
 (() => {
-  const A = window.DitaApp = window.DitaApp || {};
+  /** @typedef {Parameters<typeof DitaAppActions.createController>[0]} ActionPorts
+   * @typedef {ReturnType<typeof DitaDocumentNavigation.createController>} Navigation
+   * @typedef {Pick<ActionPorts,'save'|'documents'|'maps'|'drafts'|'knowledgeBase'|'appearance'|'aiAuthoring'|'inspector'|
+   * 'previewMapHtml'|'exportMapToHtmlFile'|'previewMapMd'|'exportMapToMarkdownFile'|'openModelExport'> & {
+   * project:ReturnType<typeof DitaProject.createProjectController>,authorNotes:ReturnType<typeof DitaAuthorNotes.createController>,
+   * tracking:ReturnType<typeof DitaTracking.createController>,authorContext:ReturnType<typeof DitaAuthorContext.createController>,
+   * authorSelection:ReturnType<typeof DitaAuthorSelection.createController>,shell:ReturnType<typeof DitaWorkspaceShell.createController>,
+   * footnotes:ReturnType<typeof DitaFootnotes.createPanel>,editorTools:ActionPorts['editorTools'] & {syncMode():void},
+   * releaseExportPreview():void}} Features
+   * @typedef {Partial<Features> & Record<string,unknown> & {saving:boolean}} Host */
+  /** @type {Host} */
+  const A = window.DitaApp = Object.assign(window.DitaApp || {}, { saving: false });
   const ditaCore = window.DitaVisualCore, workspaceClient = window.DitaWorkspaceClient;
   const documentStore = window.DitaDocumentStore, events = window.DitaManualCore.createEvents();
+  /** @type {Parameters<typeof DitaEditorController.createEditorController>[0]['state'] & {activeView:string}} */
   const state = {
     root: '',
     files: [],
     maps: [],
     selectedMap: '',
+    selectedMapSourcePath: '',
     repositories: [],
     branches: [],
     currentBranch: '',
@@ -46,13 +60,17 @@
   const { updateDocumentChrome, setStatus, toast, renderTabs, renderOutline,
     renderWorkspaceSwitches, setActiveView } = view;
 
+  /** @param {string} text */
   function validateXml(text) {
     ditaCore.parseXml(text);
     return { valid: true, message: 'XML 语法有效' };
   }
+  /** @param {Element|null} element */
   function renderInspector(element) { A.inspector?.render(element); }
-  function updateTree(filter) { return A.maps.updateTree(filter); }
-  function renderMapPicker() { return A.maps.renderPicker(); }
+  /** @param {string} [filter] */
+  function updateTree(filter) { return A.maps?.updateTree(filter); }
+  function renderMapPicker() { return A.maps?.renderPicker(); }
+  /** @param {Parameters<Navigation['openFile']>} args */
   function openFile(...args) { return navigation.openFile(...args); }
 
   // Preserve feature/proposal interfaces while keeping construction here.
@@ -64,12 +82,12 @@
     downloadXML: window.DitaBrowserFiles.downloadXML,
     refreshChrome: updateDocumentChrome,
     refreshFiles: () => { renderTabs(); updateHistoryButtons(); updateDocumentChrome(); },
-    navigateToSource: (...args) => navigation.navigateToSource(...args),
-    prepareProposal: (content, instruction = '') => documentStore.createProposal({
+    navigateToSource: (/** @type {Parameters<Navigation['navigateToSource']>} */ ...args) => navigation.navigateToSource(...args),
+    prepareProposal: (/** @type {string} */ content, instruction = '') => documentStore.createProposal({
       file: state.filesMap.get(state.activePath), workspaceToken: workspaceClient.token,
       content, instruction
     }, validateXml),
-    applyProposal: proposal => documentStore.applyProposal(proposal, {
+    applyProposal: (/** @type {import('./data-contracts').PendingProposal} */ proposal) => documentStore.applyProposal(proposal, {
       file: state.filesMap.get(state.activePath), workspaceToken: workspaceClient.token
     }, validateXml, setFileContent),
     showLoading: view.showLoading,
@@ -100,7 +118,7 @@
   }, { renderTabs, updateActivePanes, updateHistoryButtons, updateTree });
   const workspace = window.DitaWorkspaceController.createController({
     state, session, dom, events, api: workspaceClient, setStatus, toast,
-    get project() { return A.project; },
+    get project() { if (!A.project) throw Error('项目尚未初始化'); return A.project; },
     get footnotes() { return A.footnotes; },
     get saving() { return A.saving; },
     releaseExportPreview: () => A.releaseExportPreview?.()
@@ -117,11 +135,22 @@
     remoteLibraries: {
       reloadWorkspace: workspace.reloadWorkspace,
       loadRepositories: workspace.loadRepositories,
-      openManual: async path => {
+      openManual: async (/** @type {string} */ path) => {
         session.selectMap(path); renderMapPicker(); updateTree(''); await openFile(path);
       }
     }
   });
+  // The dynamic registry is complete only after all feature factories have run.
+  /** @param {Host} host @returns {asserts host is Host & Features} */
+  function checkFeatures(host) {
+    for (const key of ['save', 'documents', 'maps', 'drafts', 'knowledgeBase', 'appearance', 'aiAuthoring',
+      'inspector', 'project', 'authorNotes', 'tracking', 'authorContext', 'authorSelection', 'shell', 'footnotes',
+      'editorTools', 'previewMapHtml', 'exportMapToHtmlFile', 'previewMapMd', 'exportMapToMarkdownFile',
+      'openModelExport', 'releaseExportPreview']) {
+      if (!host[key]) throw Error('功能尚未初始化：' + key);
+    }
+  }
+  checkFeatures(A);
   window.DitaAppActions.createController({
     state, dom, setStatus, validateXml, setFileContent, setMode, openFile,
     undoFile: editor.undoFile,
@@ -131,6 +160,7 @@
     renderDiff: editor.renderDiff,
     renderMapReview: editor.renderMapReview,
     reviewAll: editor.reviewAll,
+    knowledgeBase: A.knowledgeBase,
     save: A.save, documents: A.documents, maps: A.maps, workspace,
     editorTools: A.editorTools, project: A.project, drafts: A.drafts,
     appearance: A.appearance, aiAuthoring: A.aiAuthoring, shell: A.shell, inspector: A.inspector, footnotes: A.footnotes,

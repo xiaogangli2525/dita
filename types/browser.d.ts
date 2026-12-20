@@ -162,6 +162,7 @@ declare global {
   interface Text { ditaSourceTextPath?: string; }
   interface ProcessingInstruction { oxyReviewIndex?: number; }
   interface Window {
+    DitaApp?: Record<string, unknown>;
     DitaOfficeExport: {printable(html:string):string; word(html:string,signal?:AbortSignal,publication?:ReturnType<typeof DitaTemplateCore.capture>|null):Promise<Blob>};
     DitaTemplateWord: { render(options: {doc: Document, signal?: AbortSignal, convertContent: (html:string, styles?:Record<string,string>, width?:number) =>
       {children:ReturnType<typeof import('docx/html').htmlToContent>, warnings:import('docx/html').HtmlWarning[]}}, publication: ReturnType<typeof DitaTemplateCore.capture>): Promise<Blob> };

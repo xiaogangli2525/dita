@@ -31,7 +31,7 @@
    * session: {registerDocument(file: DocumentState): DocumentState},
    * api: Pick<WorkspaceApi, 'token' | 'request'> & Partial<Pick<WorkspaceApi, 'error'>>,
    * events: {on(name: 'workspace:willChange', callback: () => void): unknown,
-   * on(name: 'file:closed', callback: (path: string) => void): unknown}}} ports */
+   * on(name: 'file:closed', callback: (path: unknown) => void): unknown}}} ports */
   function createDocumentLoader({ state, session, api, events }) {
     /** @type {Map<string, Promise<DocumentState>>} */
     const pending = new Map();
@@ -63,7 +63,7 @@
       pending.set(path, task); return task;
     }
     events.on('workspace:willChange', () => { generation++; pending.clear(); revisions.clear(); });
-    events.on('file:closed', path => { revisions.set(path, (revisions.get(path) || 0) + 1); pending.delete(path); });
+    events.on('file:closed', path => { if (typeof path !== 'string') return; revisions.set(path, (revisions.get(path) || 0) + 1); pending.delete(path); });
     return { load };
   }
   const api = { createDocumentLoader, readGit };

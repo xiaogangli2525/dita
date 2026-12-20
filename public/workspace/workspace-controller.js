@@ -95,7 +95,7 @@
       finally { busy = false; setSwitching(false); }
     }
     return { reloadWorkspace, loadRepositories, refreshWorkspaceTree, initialize,
-      selectRepository: (/** @type {string|undefined} */ target) => switchWorkspace('repository', target), selectBranch: () => switchWorkspace('branch'),
+      selectRepository: (/** @type {string|undefined} */ target = undefined) => switchWorkspace('repository', target), selectBranch: () => switchWorkspace('branch'),
       get busy() { return busy; } };
   }
   const api = { createController };
