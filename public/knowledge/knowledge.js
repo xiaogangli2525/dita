@@ -37,6 +37,8 @@
       knowledgeSourcePrefixes: control('knowledgeSourcePrefixes', HTMLInputElement),
       knowledgeSourceAdd: control('knowledgeSourceAdd', HTMLButtonElement),
       knowledgeBulkDialog: control('knowledgeBulkDialog', HTMLDialogElement),
+      knowledgeBulkSearch: control('knowledgeBulkSearch', HTMLInputElement),
+      knowledgeBulkLocate: control('knowledgeBulkLocate', HTMLButtonElement),
       knowledgeBulkRows: control('knowledgeBulkRows', HTMLElement),
       knowledgeBulkStatus: control('knowledgeBulkStatus', HTMLElement),
       knowledgeBulkAll: control('knowledgeBulkAll', HTMLInputElement),

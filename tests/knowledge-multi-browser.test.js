@@ -537,4 +537,54 @@ test('one publication plan captures real HTTP and a separate Git manual without 
     assert.equal(await fs.readFile(path.join(tcp, sidecar), 'utf8'), saved);
     assert.deepEqual(errors, []);
   });
+
+  await stage('filter, restore and publish 24 independent repositories with identical entry paths', async () => {
+    const names = Array.from({ length: 24 }, (_, i) => 'OpenCPU-' + String(i + 1).padStart(2, '0'));
+    for (const name of names) {
+      const root = path.join(temporary, name);
+      await fs.mkdir(root);
+      await fs.writeFile(path.join(root, 'main.ditamap'), '<map><title>' + name + '</title><topicref href="api.dita"/></map>');
+      await fs.writeFile(path.join(root, 'api.dita'), '<topic id="api"><title>接口</title><body><p>说明 ' + name + '</p></body></topic>');
+      if (name === names.at(-1)) await fs.copyFile(path.join(root, 'main.ditamap'), path.join(root, 'other.ditamap'));
+      git(root, 'init', '-b', 'main'); git(root, 'add', '.');
+      git(root, '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'OpenCPU sample');
+    }
+    await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton');
+    await page.click('#knowledgeClear'); await page.uncheck('#knowledgeSemantic');
+    await page.fill('#knowledgeTitle', 'OpenCPU 批量发布'); await page.fill('#knowledgeModel', 'ML307G'); await page.fill('#knowledgeSdk', 'V1');
+    await page.click('#knowledgeBulkOpen'); await page.selectOption('#knowledgeBulkMode', 'OC');
+    const search = page.locator('#knowledgeBulkSearch'), visible = page.locator('.knowledge-bulk-row:visible');
+    await search.fill(' opencpu-0 '); assert.equal(await visible.count(), 9); await page.check('#knowledgeBulkAll');
+    await search.fill('OpenCPU-1'); assert.equal(await page.isChecked('#knowledgeBulkAll'), false); await page.check('#knowledgeBulkAll');
+    await search.fill('OpenCPU-2'); await page.check('#knowledgeBulkAll');
+    await search.fill('missing'); assert.equal(await page.isDisabled('#knowledgeBulkAll'), true);
+    assert.match(await page.innerText('#knowledgeBulkStatus'), /已选 24/);
+    const reads = [];
+    await page.route('**/api/knowledge/catalog', route => {
+      const name = path.basename(route.request().postDataJSON().repositoryRoot);
+      reads.push(name);
+      if (name === 'OpenCPU-03' && reads.filter(n => n === name).length === 1) return route.fulfill({ status: 503, json: { error: '暂时不可用' } });
+      return route.continue();
+    });
+    await search.fill('OpenCPU-01'); await page.click('#knowledgeBulkRead');
+    await page.locator('#knowledgeBulkStatus').filter({ hasText: '1 个读取失败' }).waitFor();
+    await page.click('#knowledgeBulkRead');
+    await page.locator('#knowledgeBulkStatus').filter({ hasText: '1 个待核对', hasNotText: '读取失败' }).waitFor();
+    assert.deepEqual(reads.slice(24), ['OpenCPU-03']);
+    assert.equal(await page.isDisabled('#knowledgeBulkAdd'), true);
+    await page.click('#knowledgeBulkLocate');
+    const entry = page.locator('.knowledge-bulk-row').filter({ hasText: 'OpenCPU-24' }).getByLabel('手册入口');
+    assert.equal(await entry.evaluate(el => el === document.activeElement), true);
+    await entry.selectOption('main.ditamap'); await page.click('#knowledgeBulkAdd');
+    assert.equal(await page.locator('.knowledge-part').count(), 24);
+    await page.click('#knowledgePlanSave'); await page.waitForFunction(() => document.getElementById('knowledgeStatus').textContent.includes('方案已保存'));
+    await page.reload(); await page.waitForFunction(() => window.DitaApp?.state.root); await page.click('#knowledgeButton');
+    await page.locator('.knowledge-part').nth(23).waitFor(); await check();
+    const files = await archive(), { manuals } = JSON.parse(strFromU8(files['docs/manifest.json']));
+    assert.deepEqual(manuals.map(item => item.source.repository).sort(), names);
+    assert.equal(new Set(manuals.map(item => item.id)).size, 24);
+    const html = strFromU8(files['docs/index.html']);
+    for (const name of names) assert.ok(html.includes('说明 ' + name), name);
+    assert.deepEqual(errors, []);
+  });
 });

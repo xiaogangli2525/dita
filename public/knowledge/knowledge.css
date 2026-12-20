@@ -55,7 +55,12 @@
 .knowledge-bulk-row{border-bottom:1px solid var(--border);padding:10px 0;overflow-wrap:anywhere}
 .knowledge-bulk-row>label{display:flex;align-items:center;gap:8px}
 .knowledge-bulk-row .knowledge-source-meta{margin:8px 0 0}
-.knowledge-bulk-row small{color:var(--muted)}
+#knowledgeBulkDialog .knowledge-bulk-tools {align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+#knowledgeBulkSearch {flex:1;min-width:145px;width:100%;font-size:13px}
+.knowledge-bulk-tools label {display:flex;align-items:center;gap:5px;font-size:12px}
+.knowledge-bulk-row select[aria-invalid=true] {border-color:var(--accent)}
+#knowledgeBulkStatus {font-size:12px}
+#knowledgeBulkRows:has(.knowledge-bulk-row):not(:has(.knowledge-bulk-row:not([hidden])))::after {content:"没有匹配的文档库";display:block;padding:18px 0;color:var(--muted)}
 
 .knowledge-note-issues{font-size:12px;margin-top:10px}
 .knowledge-note-issues summary{color:var(--danger);cursor:pointer}
