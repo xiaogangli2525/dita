@@ -7,7 +7,7 @@
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  /** @typedef {{type: string, path?: string, title?: string, lockedTitle?: string, processingRole?: string, children?: ChapterNode[]}} ChapterNode */
+  /** @typedef {{type?: string, path?: string, title?: string, lockedTitle?: string, processingRole?: string, children?: readonly ChapterNode[]}} ChapterNode */
   /** @typedef {{path?: string, title: string, body: string}} Section */
   /** @param {readonly Section[]} sections @param {readonly ChapterNode[]} nodes */
   function chapterItems(sections, nodes) {

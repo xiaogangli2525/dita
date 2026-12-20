@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 (function (root) {
   const markdown = typeof module !== 'undefined' ? require('./markdown-structures') : root.DitaMarkdownStructures;
@@ -10,14 +11,26 @@
   const { renderHtmlDocument, renderFootnotes } = typeof module !== 'undefined' ? require('./delivery-document') : root.DitaDeliveryDocument;
   const { highlightMarkdown, renderMarkdownToHtml } = typeof module !== 'undefined' ? require('./markdown-preview') : root.DitaMarkdownPreview;
   const { collectPreviewPaths } = typeof module !== 'undefined' ? require('../manual-core') : root.DitaManualCore;
+  /** @typedef {import('../data-contracts').ExportInput} Input
+   * @typedef {ReturnType<typeof structure.table>['groups'][number]} Group
+   * @typedef {{node:Element,path:string,number:number,refs:number}} Note
+   * @typedef {Partial<Awaited<ReturnType<typeof resources.prepare>>> & {
+   * topicPath:string,model?:string,imageDataCache:Map<string,string>,noteNumbers?:Map<Element,Note>,
+   * linkedAnchors?:Map<string,string>,htmlFootnotes?:string[],mdFootnotes:string[]}} Context
+   * @param {Pick<Parameters<typeof resources.prepare>[1],'parseXml'|'resolveAssetPath'> & {normalizeOxyPIs(doc:Document):void}} ports */
   function createDeliveryCore({ parseXml, normalizeOxyPIs, resolveAssetPath }) {
     const { mdTable, mdDl } = markdown.createRenderers({ publicationAnchor, escapeHtmlAttr, mdInline, mdBlocks,
       ditaToMarkdown, htmlTable, mdHtmlBlock, blockStart });
-    const createContext = () => ({ topicPath: '', imageDataCache: new Map(), fnCounter: 0, mdFnCounter: 0, mdFootnotes: [] });
+    /** @returns {Context} */
+    const createContext = () => ({ topicPath: '', imageDataCache: new Map(), mdFootnotes: [] });
+    /** @param {Node} node @returns {node is Element} */
+    const isElement = node => node.nodeType === 1;
+/** @param {string} text @returns {string} */
 function escapeHtmlAttr(text) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** @type {Record<string,string>} */
 const DITA_HTML_MAP = {
   'topic': 'div', 'concept': 'div', 'reference': 'div', 'task': 'div',
   'body': 'div', 'conbody': 'div', 'refbody': 'div', 'taskbody': 'div',
@@ -49,12 +62,13 @@ const DITA_INLINE_TAGS = new Set([
   'menucascade', 'uicontrol', 'wintitle', 'fn', 'abbreviated-form', 'cmdname', 'userinput', 'systemoutput', 'tt', 'option', 'apiname', 'tm'
 ]);
 
-const topicIdOf = structure.topicId;
+/** @param {Node} node @param {Context} ctx @returns {string} */
 function publicationAnchor(node, ctx) {
-  if (node.nodeType !== 1 || !node.getAttribute('id')) return '';
+  if (!isElement(node) || !node.getAttribute('id')) return '';
   const fragment = structure.fragment(node);
   return ctx.anchors?.get(ctx.topicPath + '#' + fragment) || '';
 }
+/** @param {Element} node @param {Context} ctx @returns {string} */
 function publicationLink(node, ctx) {
   const href = node.getAttribute('href') || '';
   if (/^(https?:|mailto:|tel:|ftp:)/i.test(href)) return href;
@@ -68,17 +82,19 @@ function publicationLink(node, ctx) {
   ctx.linkedAnchors.set(anchor, ctx.topicPath + '：' + href);
   return '#' + anchor;
 }
+/** @param {string} output @param {Context} ctx @returns {void} */
 function validatePublicationLinks(output, ctx) {
   for (const [anchor, source] of ctx.linkedAnchors || []) if (!output.includes('id="' + escapeHtmlAttr(anchor) + '"')) throw new Error('链接目标无法在所选格式中定位（可尝试 HTML）：' + source);
 }
+/** @param {Element} node @param {Context} ctx @returns {Note|null} */
 function footnoteReference(node, ctx) {
   let target = node, origin = ctx.topicPath;
   if (node.localName === 'fn' && node.getAttribute('id')) return null;
   if (node.localName === 'xref') {
-    const key = publication.referenceKey(node.getAttribute('href') || '', ctx.topicPath, topicIdOf(node));
+    const key = publication.referenceKey(node.getAttribute('href') || '', ctx.topicPath);
     const definition = ctx.noteDefinitions?.get(key);
-    target = definition?.node; origin = definition?.path;
-    if (!target) throw new Error('找不到注脚引用：' + key);
+    if (!definition) throw new Error('找不到注脚引用：' + key);
+    target = definition.node; origin = definition.path;
   }
   ctx.noteNumbers = ctx.noteNumbers || new Map();
   let entry = ctx.noteNumbers.get(target);
@@ -87,14 +103,17 @@ function footnoteReference(node, ctx) {
   return entry;
 }
 
+/** @param {Element|null|undefined} node @param {Context} ctx @returns {string} */
 function htmlAttributes(node, ctx) {
   if (!node) return '';
   const id = publicationAnchor(node, ctx), name = node.getAttribute('outputclass');
   return (id ? ' id="' + escapeHtmlAttr(id) + '"' : '') + (name ? ' data-dita-outputclass="' + escapeHtmlAttr(name) + '"' : '');
 }
+/** @param {Element} node @param {Context} ctx @returns {string} */
 function htmlChildren(node, ctx) {
   return Array.from(node.childNodes).map(child => ditaToHtml(child, ctx)).join('');
 }
+/** @param {Group['specs']} specs @returns {string} */
 function htmlColumns(specs) {
   const widths = specs.map(spec => spec?.getAttribute('colwidth') || '');
   const relative = /^\d+(?:\.\d+)?\*$/;
@@ -104,9 +123,11 @@ function htmlColumns(specs) {
     return '<col' + (size ? ' style="width:' + size + '"' : '') + '/>';
   }).join('') + '</colgroup>' : '';
 }
+/** @param {Element} node @param {Context} ctx @returns {string} */
 function htmlTable(node, ctx, { title, groups } = structure.table(node)) {
   const caption = title ? '<caption' + htmlAttributes(title, ctx) + '>' + htmlChildren(title, ctx) + '</caption>' : '';
-  const description = Array.from(node.childNodes).filter(child => child.localName === 'desc').map(child => ditaToHtml(child, ctx)).join('');
+  const description = structure.children(node, 'desc').map(child => ditaToHtml(child, ctx)).join('');
+  /** @param {Group['rows']} items @param {string} tag @returns {string} */
   function rows(items, tag) {
     return items.map(row => {
       const cells = row.cells.map(cell => {
@@ -124,11 +145,12 @@ function htmlTable(node, ctx, { title, groups } = structure.table(node)) {
   }).join('');
 }
 
+/** @param {Node} node @param {Context} ctx @returns {string} */
 function ditaToHtml(node, ctx) {
-  if (node.nodeType === 3 || node.nodeType === 4) return node.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (node.nodeType === 3 || node.nodeType === 4) return (node.nodeValue ?? node.textContent ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   if (node.nodeType === 7) return '';
-  if (node.nodeType === 8) return '<!--' + node.data + '-->';
-  if (node.nodeType !== 1) return '';
+  if (node.nodeType === 8) return '<!--' + (node.nodeValue ?? node.textContent ?? '') + '-->';
+  if (!isElement(node)) return '';
   const tag = node.localName;
   if (tag === 'oxy_options') return '';
   if (tag === 'ins' && (node.getAttribute('class') || '').includes('oxy-insert')) {
@@ -163,9 +185,9 @@ function ditaToHtml(node, ctx) {
     const href = node.getAttribute('href') || '';
     const presentation = assets.imagePresentation(node), alt = presentation.alt;
     const resolved = resolveAssetPath(href, ctx);
-    const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : /^(https?:|data:)/i.test(resolved) ? resolved : '/api/asset?path=' + encodeURIComponent(resolved);
+    const src = ctx.imageDataCache.get(resolved) ?? (/^(https?:|data:)/i.test(resolved) ? resolved : '/api/asset?path=' + encodeURIComponent(resolved));
     const anchor = publicationAnchor(node, ctx);
-    const dimensions = ['width', 'height'].filter(name => presentation[name]).map(name => name + ':' + presentation[name] + ';').join('');
+    const dimensions = (/** @type {const} */ (['width', 'height'])).filter(name => presentation[name]).map(name => name + ':' + presentation[name] + ';').join('');
     return '<img' + (anchor ? ' id="' + escapeHtmlAttr(anchor) + '"' : '') + ' src="' + escapeHtmlAttr(src) + '" alt="' + escapeHtmlAttr(alt) + '" style="max-width:100%;' + dimensions + '"/>';
   }
   if (tag === 'xref') {
@@ -182,6 +204,7 @@ function ditaToHtml(node, ctx) {
   if (tag === 'dl' || tag === 'parml') {
     const entries = new Map(structure.definitions(node).map(item => [item.entry, item.parts]));
     const body = Array.from(node.childNodes).map(child => {
+      if (!isElement(child)) return ditaToHtml(child, ctx);
       const parts = entries.get(child);
       if (!parts) return ditaToHtml(child, ctx);
       const fields = parts.map(part => {
@@ -206,8 +229,10 @@ function ditaToHtml(node, ctx) {
   return '<' + htmlTag + attrStr + '>' + children + '</' + htmlTag + '>';
 }
 
+/** @param {Input} options @param {(node:Node,ctx:Context)=>string} render */
 async function renderSections({ map, files, model = '', publicationData, loadImageBytes }, render) {
   const prepared = publicationData || publication.preparePublication({ map, files, model }, collectPreviewPaths);
+  /** @type {Context} */
   const ctx = { ...createContext(), model, ...await resources.prepare(prepared, { parseXml, resolveAssetPath, loadImageBytes }) };
   const sections = [];
   for (const entry of prepared.entries) {
@@ -218,7 +243,7 @@ async function renderSections({ map, files, model = '', publicationData, loadIma
       const doc = parseXml(cached.current);
       normalizeOxyPIs(doc);
       const topic = doc.documentElement;
-      const topicTitle = Array.from(topic?.childNodes || []).find(n => n.localName === 'title');
+      const topicTitle = structure.children(topic,'title')[0];
       let body = '';
       for (const child of topic?.childNodes || []) {
         if (child === topicTitle) continue;
@@ -226,7 +251,7 @@ async function renderSections({ map, files, model = '', publicationData, loadIma
       }
       sections.push({ path: entry.path, title: topicTitle?.textContent?.trim() || entry.title || entry.path, body });
     } catch (error) {
-      throw new Error(entry.path + '：' + error.message, { cause: error });
+      throw new Error(entry.path + '：' + (error instanceof Error ? error.message : String(error)), { cause: error });
     }
   }
   return { ctx, sections, prepared };
@@ -243,10 +268,12 @@ async function exportMapToHtml(options) {
 
 // A blank physical line terminates a CommonMark HTML block, including
 // inside <pre>. Keep those line breaks as text in the rendered HTML.
+/** @param {string} html @returns {string} */
 function mdHtmlBlock(html) {
   return '\n\n' + html.replace(/\r\n?|\n/g, '&#10;') + '\n\n';
 }
 
+/** @param {Element} node @param {Context} ctx @returns {string} */
 function markdownFootnote(node, ctx) {
   if (ctx.hasTableSpans) return ditaToHtml(node, ctx);
   const entry = footnoteReference(node, ctx);
@@ -266,14 +293,16 @@ function markdownFootnote(node, ctx) {
 
 const cellBlocks = new Set(['p', 'div', 'li', 'sli', ...presentation.preformatted]);
 
+/** @param {Node} node @param {Context} ctx @param {boolean} [inCell] @returns {string} */
 function mdInline(node, ctx, inCell = false) {
   const anchor = publicationAnchor(node, ctx);
   const content = (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>' : '') + renderMdInline(node, ctx, inCell);
-  return inCell && cellBlocks.has(node.localName) ? '\n' + content + '\n' : content;
+  return inCell && isElement(node) && cellBlocks.has(node.localName) ? '\n' + content + '\n' : content;
 }
+/** @param {Node} node @param {Context} ctx @param {boolean} inCell @returns {string} */
 function renderMdInline(node, ctx, inCell) {
-  if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data, inCell);
-  if (node.nodeType !== 1) return '';
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText((node.nodeValue ?? node.textContent ?? ''), inCell);
+  if (!isElement(node)) return '';
   const tag = node.localName;
   const inner = () => Array.from(node.childNodes).map(child => mdInline(child, ctx, inCell)).join('');
   if (inCell && presentation.preformatted.has(tag)) return mdTableCode(node.textContent);
@@ -287,7 +316,7 @@ function renderMdInline(node, ctx, inCell) {
   }
   if (tag === 'xref' && node.getAttribute('type') === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'xref') { const h = publicationLink(node, ctx); return '[' + inner() + '](' + h + ')'; }
-  if (tag === 'image') { const resolved = resolveAssetPath(node.getAttribute('href') || '', ctx); const a = assets.imagePresentation(node).alt; const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved; return '![' + mdText(a, inCell) + '](' + src + ')'; }
+  if (tag === 'image') { const resolved = resolveAssetPath(node.getAttribute('href') || '', ctx); const a = assets.imagePresentation(node).alt; const src = ctx.imageDataCache.get(resolved) ?? resolved; return '![' + mdText(a, inCell) + '](' + src + ')'; }
   if (tag === 'fn') return markdownFootnote(node, ctx);
   if (tag === 'ins' && (node.getAttribute('class') || '').includes('oxy-insert')) return '**' + inner() + '**';
   if (tag === 'del' && (node.getAttribute('class') || '').includes('oxy-delete')) return '~~' + mdText(node.textContent, inCell) + '~~';
@@ -298,15 +327,17 @@ function renderMdInline(node, ctx, inCell) {
 
 
 
+/** @param {Node} node @param {Context} [ctx] @returns {string} */
 function ditaToMarkdown(node, ctx = createContext()) {
-  if (node.localName === 'table' || node.localName === 'simpletable') return mdTable(node, ctx);
+  if (isElement(node) && (node.localName === 'table' || node.localName === 'simpletable')) return mdTable(node, ctx);
   const anchor = publicationAnchor(node, ctx);
   return (anchor ? '<a id="' + escapeHtmlAttr(anchor) + '"></a>\n' : '') + renderDitaMarkdown(node, ctx);
 }
+/** @param {Node} node @param {Context} ctx @returns {string} */
 function renderDitaMarkdown(node, ctx) {
-  if (node.nodeType === 3 || node.nodeType === 4) return mdText(node.data.replace(/\s+/g, ' '));
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText((node.nodeValue ?? node.textContent ?? '').replace(/\s+/g, ' '));
   if (node.nodeType === 7 || node.nodeType === 8) return '';
-  if (node.nodeType !== 1) return '';
+  if (!isElement(node)) return '';
   const tag = node.localName;
   if (tag === 'oxy_options') return '';
   const children = () => Array.from(node.childNodes).map(function(n) { return ditaToMarkdown(n, ctx); }).join('');
@@ -327,7 +358,7 @@ function renderDitaMarkdown(node, ctx) {
 
   if (tag === 'note') {
     const type = node.getAttribute('type') || 'note';
-    const label = type === 'other' && node.getAttribute('othertype') ? node.getAttribute('othertype') : type.charAt(0).toUpperCase() + type.slice(1);
+    const label = (type === 'other' && node.getAttribute('othertype')) || type.charAt(0).toUpperCase() + type.slice(1);
     const blocks = mdBlocks(node, ctx);
     const heading = '**' + mdText(label) + ':**';
     if (blocks.length && !blockStart(blocks[0])) blocks[0] = heading + ' ' + blocks[0];
@@ -341,7 +372,7 @@ function renderDitaMarkdown(node, ctx) {
     const href = node.getAttribute('href') || '';
     const a = assets.imagePresentation(node).alt;
     const resolved = resolveAssetPath(href, ctx);
-    const src = ctx.imageDataCache.has(resolved) ? ctx.imageDataCache.get(resolved) : resolved;
+    const src = ctx.imageDataCache.get(resolved) ?? resolved;
     return '![' + mdText(a) + '](' + src + ')\n\n';
   }
 
@@ -351,8 +382,8 @@ function renderDitaMarkdown(node, ctx) {
   if (tag === 'fig') {
     let r = '\n';
     for (const c of node.childNodes) {
-      if (c.nodeType !== 1) continue;
-      if (c.localName === 'title' || c.localName === 'figtitle') r += '*' + mdText(c.textContent.trim()) + '*\n\n';
+      if (!isElement(c)) continue;
+      if (c.localName === 'title' || c.localName === 'figtitle') r += '*' + mdInline(c, ctx).trim() + '*\n\n';
       else r += ditaToMarkdown(c, ctx);
     }
     return r;
@@ -363,8 +394,8 @@ function renderDitaMarkdown(node, ctx) {
   if (tag === 'fn') return markdownFootnote(node, ctx);
 
   if (tag === 'section' || tag === 'example') {
-    const tEl = Array.from(node.childNodes).find(n => n.localName === 'title');
-    return (tEl ? '\n### ' + mdText(tEl.textContent.trim()) + '\n\n' : '\n') + Array.from(node.childNodes).filter(child => child !== tEl).map(child => ditaToMarkdown(child, ctx)).join('');
+    const tEl = structure.children(node, 'title')[0];
+    return (tEl ? '\n### ' + mdInline(tEl, ctx).trim() + '\n\n' : '\n') + Array.from(node.childNodes).filter(child => child !== tEl).map(child => ditaToMarkdown(child, ctx)).join('');
   }
 
   if (['body', 'conbody', 'refbody', 'taskbody', 'topic', 'concept', 'reference', 'task'].includes(tag)) return children();
@@ -379,12 +410,14 @@ function renderDitaMarkdown(node, ctx) {
 const markdownBlockTags = new Set(['p', 'div', 'ul', 'ol', 'sl', 'note', 'table', 'simpletable',
   'dl', 'parml', 'fig', 'section', 'example', ...presentation.preformatted]);
 
+/** @param {Element} node @param {Context} ctx @returns {string[]} */
 function mdBlocks(node, ctx) {
+  /** @type {string[]} */
   const blocks = [];
   let inline = '';
   const flush = () => { if (inline.trim()) blocks.push(inline.trim()); inline = ''; };
   for (const child of node.childNodes) {
-    if (markdownBlockTags.has(child.localName)) {
+    if (isElement(child) && markdownBlockTags.has(child.localName)) {
       flush();
       const block = ditaToMarkdown(child, ctx).replace(/^\n+|\n+$/g, '');
       if (block) blocks.push(block);
@@ -394,12 +427,14 @@ function mdBlocks(node, ctx) {
   return blocks;
 }
 
+/** @param {string} text @returns {boolean} */
 function blockStart(text) {
   return /^(?:`{3,}|#{1,6} |[-*] |\d+\. |>|\||<a id=|<(?:table|div)\b)/.test(text);
 }
 
+/** @param {Element} node @param {boolean} ordered @param {Context} ctx @returns {string} */
 function mdList(node, ordered, ctx) {
-  const items = Array.from(node.childNodes).filter(n => n.localName === 'li' || n.localName === 'sli');
+  const items = structure.children(node, 'li','sli');
   if (!items.length) return '';
   return items.map((li, i) => {
     const prefix = ordered ? (i + 1) + '. ' : '- ';

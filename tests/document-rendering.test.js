@@ -402,3 +402,24 @@ test('merged Markdown tables retain shared notes, unique anchors and blank lines
   for (const name of ['table', 'row', 'cell']) assert.equal(md.split('id="sec-0-node-t%2F' + name + '"').length, 2);
   assert.doesNotMatch(md, /\[\^\d+\]/);
 });
+
+test('section headings and figure captions preserve IDs, links and inline commands in both delivery formats', async () => {
+  buildMockDom();
+  const source = '<topic id="t"><title>HTTP</title><body>' +
+    '<p>See <xref href="#t/heading">heading</xref> and <xref href="#t/caption">caption</xref></p>' +
+    '<section><title id="heading">Use <codeph>AT+TEST</codeph> <xref href="#t/dest">details</xref></title>' +
+    '<fig><title id="caption">Diagram <xref href="#t/dest">legend</xref></title><p>Figure</p></fig>' +
+    '<p id="dest">Destination</p></section></body></topic>';
+  const input = { map: { title: 'Example', children: [{ type: 'file', path: 'a.dita' }] },
+    files: new Map([['a.dita', { current: source }]]) };
+  const md = await core.exportMapToMarkdown(input);
+  assert.ok(md.includes('`AT+TEST`'));
+  for (const html of [core.renderMarkdownToHtml(md), await core.exportMapToHtml(input)]) {
+    for (const name of ['heading', 'caption', 'dest']) {
+      const anchor = 'sec-0-node-t%2F' + name;
+      assert.equal(html.split('id="' + anchor + '"').length, 2, name);
+      assert.ok(html.includes('href="#' + anchor + '"'), name);
+    }
+    assert.equal(html.split('href="#sec-0-node-t%2Fdest"').length, 3);
+  }
+});
