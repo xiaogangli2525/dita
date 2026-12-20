@@ -156,6 +156,30 @@ test('Author selection formatting, body search and block insertion', async t => 
     await open('a.dita'); await page.click('#sourceButton'); await page.keyboard.press('Control+f'); await page.fill('#editFindInput', 'ATTRIBUTE_ONLY'); await page.click('#editFindNextButton');
     assert.equal(await page.evaluate(() => window.DitaApp.state.mode), 'editor'); assert.equal(await page.locator('#editSearchKind').innerText(), 'XML 源码'); assert.match(await page.locator('#editFindMeta').innerText(), /1\/1/); await closeFind(); await page.click('#visualButton');
   });
+  await t.test('source insertion uses original mixed newline offsets and preserves literal replacement tokens', async () => {
+    await open('unicode.dita');
+    const before = await content('unicode.dita');
+    const literal = '$&amp; $$ AT+ONE';
+    const source = before.replace('AT+ONE', () => literal);
+    try {
+      await page.click('#sourceButton');
+      const result = await page.evaluate(({ source, literal }) => {
+        const a = window.DitaApp, file = a.state.filesMap.get('unicode.dita'), editor = a.dom.editor;
+        a.setFileContent(file, source);
+        const start = editor.value.indexOf(literal);
+        editor.setSelectionRange(start, start + literal.length);
+        a.editorTools.insert('b');
+        return [file.current, editor.value.slice(editor.selectionStart, editor.selectionStart + 2)];
+      }, { source, literal });
+      assert.deepEqual(result, [source.replace(literal, () => '<b>' + literal + '</b>'), ' 与']);
+    } finally {
+      await page.evaluate(before => {
+        const a = window.DitaApp;
+        a.setFileContent(a.state.filesMap.get('unicode.dita'), before);
+      }, before);
+      await page.click('#visualButton');
+    }
+  });
   await t.test('XML search preserves mixed newlines and uses original offsets after Unicode case expansion', async () => {
     await open('unicode.dita'); const before = await content('unicode.dita');
     try {

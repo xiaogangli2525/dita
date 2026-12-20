@@ -9,7 +9,7 @@
   /** @typedef {{node:Text,start:number,end:number}} Part
    * @typedef {{block:Element,nodes:Part[],text:string}} Group
    * @param {HTMLElement} surface @param {string} query @param {boolean} sensitive
-   * @param {{blockOf(node:Text):Element|null,PROTECTED:string}} selection */
+   * @param {{blockOf(node:Text):Element|null|undefined,PROTECTED:string}} selection */
   function collectMatches(surface, query, sensitive, selection) {
     const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT);
     /** @type {{range:Range,parts:Part[],block:Element,text:string}[]} */
@@ -53,6 +53,22 @@
     return { matches, truncated: !!group && !append(group) };
   }
 
+  // Textarea offsets count CRLF as one character. Keep the original line endings on disk.
+  /** @param {HTMLTextAreaElement} editor @param {string} source */
+  function sourceRange(editor, source) {
+    if (source.replace(/\r\n?/g, '\n') !== editor.value) throw Error('源码已变化，请重新打开后再编辑');
+    let offset = 0, position = 0;
+    /** @param {number} end */
+    function advance(end) {
+      while (position < end) {
+        if (source[offset] === '\r' && source[offset + 1] === '\n') offset++;
+        offset++; position++;
+      }
+      return offset;
+    }
+    return { start: advance(editor.selectionStart), end: advance(editor.selectionEnd) };
+  }
+
   /** @param {{state:Pick<import('../data-contracts').WorkspaceState,'filesMap'|'activePath'>,
    * dom:{editor:HTMLTextAreaElement,editFindInput:HTMLInputElement,editFindCase:HTMLInputElement,editReplaceInput:HTMLInputElement,
    * editFindMeta:HTMLElement,editSearchPanel:HTMLElement},setStatus(message:string):void,
@@ -93,7 +109,7 @@
       if (!file || !query) { meta.textContent = '请输入查找内容'; return; }
       const replacement = dom.editReplaceInput.value, expression = literal(query, dom.editFindCase.checked);
       const source = file.current;
-      if (source.replace(/\r\n?/g, '\n') !== editor.value) throw Error('源码已变化，请重新打开后再替换');
+      const range = sourceRange(editor, source);
       if (all) {
         let count = 0;
         const next = source.replace(expression, () => { count++; return replacement; });
@@ -104,15 +120,12 @@
       }
       const start = editor.selectionStart, end = editor.selectionEnd;
       if (end - start !== query.length || !expression.test(editor.value.slice(start, end))) return move();
-      // Textareas collapse CRLF to LF. Preserve every original line ending outside the edit.
-      let offset = start;
-      for (let i = 0; i < offset; i++) if (source[i] === '\r' && source[i + 1] === '\n') { i++; offset++; }
-      setFileContent(file, source.slice(0, offset) + replacement + source.slice(offset + query.length));
+      setFileContent(file, source.slice(0, range.start) + replacement + source.slice(range.end));
       editor.focus(); editor.setSelectionRange(start, start + replacement.length);
       move();
     }
     return { open, move, replace };
   }
-  const api = { collectMatches, createSourceFind };
+  const api = { sourceRange, collectMatches, createSourceFind };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaEditorFind = api;
 })(typeof window === 'undefined' ? globalThis : window);

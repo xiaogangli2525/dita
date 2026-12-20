@@ -63,8 +63,8 @@
     function check(target) {
       if (!connected(target) || target.current !== target.file.current || target.surface.ditaSourceContent !== target.current) throw new Error('正文或编写位置已变化，请重新选择');
     }
-    /** @param {Target} target */
-    function clone(target) {
+    /** @param {Target} target @param {Map<Node,Node>} [copies] */
+    function clone(target, copies) {
       check(target);
       /** @param {Node} node */
       function address(node) {
@@ -80,6 +80,7 @@
       const copy = /** @type {HTMLElement} */ (target.surface.cloneNode(true));
       /** @param {Node} from @param {Node} to */
       function metadata(from, to) {
+        copies?.set(from, to);
         if (from.ditaSourcePath !== undefined) to.ditaSourcePath = from.ditaSourcePath;
         Array.from(from.childNodes).forEach((child, i) => metadata(child, to.childNodes[i]));
       }
