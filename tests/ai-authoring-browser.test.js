@@ -95,6 +95,71 @@ test('AI authoring runs through the local provider, review and shared document h
     if (await candidate.count()) await candidate.first().click();
     await page.locator('#aiApply:enabled').waitFor();
   }
+  await t.test('choosing a chapter only sends the submitted turn and preserves a later draft', async st => {
+    const page = await fresh(st);
+    await page.evaluate(() => window.DitaApp.openFile('main.ditamap'));
+    await page.locator('.map-topic-surface').first().waitFor();
+    await page.click('#aiButton');
+    await page.fill('#aiReply', '润色发送请求');
+    const before = received.length;
+    await page.click('#aiSend');
+    const candidate = page.locator('.ai-candidate').filter({ hasText: 'b.dita' }).first();
+    await candidate.waitFor();
+    assert.equal(received.length, before);
+    await page.fill('#aiReply', '下一轮草稿，不发送');
+    await candidate.click();
+    await page.waitForSelector('.ai-change', { state: 'attached' });
+    assert.equal(received.length, before + 1);
+    assert.equal(received.at(-1).instruction, '润色发送请求');
+    assert.ok(received.at(-1).document.parts.some(part => part.text === '配置证书后发送请求。'));
+    assert.equal(await page.inputValue('#aiReply'), '下一轮草稿，不发送');
+  });
+  await t.test('manual chat keeps chapters beyond the first eight reachable without contacting the model', async st => {
+    const files = Array.from({ length: 10 }, (_, i) => 'candidate-' + i + '.dita');
+    const map = 'candidates.ditamap';
+    st.after(() => Promise.all([...files, map].map(name => fs.rm(path.join(temporary, name), { force: true }))));
+    for (const file of files) {
+      await fs.writeFile(path.join(temporary, file), '<topic><title>' + file + '</title><body><p>发送请求。</p></body></topic>');
+    }
+    await fs.writeFile(path.join(temporary, map), '<map><title>手册</title>' + files.map(file => '<topicref href="' + file + '"/>').join('') + '</map>');
+    const page = await fresh(st);
+    await page.evaluate(map => window.DitaApp.openFile(map), map);
+    await page.locator('.map-topic-surface').first().waitFor();
+    const before = received.length;
+    await page.click('#aiButton');
+    await page.fill('#aiReply', '润色发送请求');
+    await page.click('#aiSend');
+    const more = page.getByRole('button', { name: /显示更多章节/ });
+    await more.waitFor();
+    assert.equal(await page.locator('.ai-candidate').count(), 8);
+    await more.click();
+    assert.equal(await page.locator('.ai-candidate').count(), 10);
+    assert.equal(received.length, before);
+    await page.locator('.ai-candidate').filter({ hasText: files[9] }).click();
+    await page.waitForSelector('.ai-change', { state: 'attached' });
+    assert.match(await page.locator('#aiContextLabel').innerText(), /candidate-9/);
+    assert.equal(received.length, before + 1);
+  });
+  await t.test('choosing a passage after editing the draft waits for explicit submission', async st => {
+    const page = await fresh(st);
+    await page.click('#aiButton');
+    await page.fill('#aiReply', '润色');
+    await page.locator('#aiTask > summary').click();
+    await page.fill('#aiSearch', '发送请求');
+    await page.click('#aiLocate');
+    const candidate = page.locator('.ai-candidate').first();
+    await candidate.waitFor();
+    const before = received.length;
+    await page.fill('#aiReply', '草稿仍在编辑');
+    await candidate.click();
+    assert.equal(await page.locator('#aiDialog').getAttribute('aria-busy'), 'false');
+    assert.equal(await page.locator('.ai-candidate').count(), 0);
+    assert.equal(await page.inputValue('#aiReply'), '草稿仍在编辑');
+    assert.equal(received.length, before);
+    await page.click('#aiSend');
+    await page.waitForSelector('.ai-change', { state: 'attached' });
+    assert.equal(received.at(-1).instruction, '草稿仍在编辑');
+  });
   await t.test('selection proposal preserves XML, applies without saving, and uses undo/redo', async st => {
     const page = await fresh(st); await select(page); await page.fill('#aiReply', '润色'); await page.click('#aiSend');
     await page.waitForSelector('.ai-change', {state:'attached'}); assert.equal(await page.locator('.ai-after pre').textContent(), '发起请求');

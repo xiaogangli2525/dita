@@ -61,7 +61,19 @@
       const chapters = sorted.filter(hit => !seen.has(hit.path) && seen.add(hit.path));
       return { chapters, hits: sorted.slice(0, 30), truncated: sorted.length > 30, warnings, snapshot };
     }
-    return { captureSelection, currentPath, locate };
+    // locate already returns the best hit for each chapter in relevance order.
+    /** @param {Awaited<ReturnType<typeof locate>>} result */
+    function chapterChoices({ chapters, snapshot }) {
+      if (chapters.length || !snapshot) return chapters;
+      const choices = [];
+      for (const file of snapshot.files.values()) {
+        try { core.inspect(file.current); }
+        catch { continue; } // Skip dependencies that cannot be edited as Topics.
+        choices.push({ path: file.path, source: file.current, score: 0, text: file.path });
+      }
+      return choices;
+    }
+    return { captureSelection, currentPath, locate, chapterChoices };
   }
   const api = { createContext };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAiContext = api;

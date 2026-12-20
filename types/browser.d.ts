@@ -119,6 +119,7 @@ declare global {
   var DitaTracking: typeof import('../public/editor/tracking');
   var DitaAiEditCore: typeof import('../public/ai/ai-edit-core');
   var DitaAiConversation: typeof import('../public/ai/ai-conversation');
+  var DitaAiCandidates: typeof import('../public/ai/ai-candidates');
   var DitaAiContext: typeof import('../public/ai/ai-context');
   var DitaAiTaskRecovery: typeof import('../public/ai/ai-task-recovery');
   var DitaKnowledgeCollection: typeof import('../public/knowledge/knowledge-collection');
