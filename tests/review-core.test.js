@@ -354,3 +354,17 @@ test('review preserves each working newline when the Git baseline or nearby line
     assert.equal(applyDiffGroups(baseline, current, new Map([[index, 'reject']])), 'first\nprevious\nlast\n');
   }
 });
+
+test('review search returns original offsets after folding case, width, whitespace and ligatures', () => {
+  const { matchOffsets } = require('../public/review/review-navigation');
+  for (const [text, query, expected] of [
+    ['说明：ＡＴ＋ＭＨＴＴＰＣＦＧ', 'at+mhttpcfg', 'ＡＴ＋ＭＨＴＴＰＣＦＧ'],
+    ['  参数   Header\n\tLength', 'header length', 'Header\n\tLength'],
+    ['📌 ﬁle 路径', 'file', 'ﬁle'],
+    ['CAFE\u0301 返回值', 'café', 'CAFE\u0301']
+  ]) {
+    const { start, end } = matchOffsets(text, query);
+    assert.equal(text.slice(start, end), expected);
+  }
+  assert.equal(matchOffsets('正文', '不存在'), null);
+});

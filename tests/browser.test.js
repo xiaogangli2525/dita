@@ -372,6 +372,13 @@ test('real browser editing, reading and review workflow', async t => {
       assert.match(await active.innerText(), /New parameter/);
       assert.equal(await page.locator('#visualEditor td.review-target-focus').count(), 1);
       assert.ok(await query.evaluate(el => el === document.activeElement));
+      const hits = () => page.evaluate(() => [...(CSS.highlights.get('dita-review-hit') || [])].map(range => range.toString()));
+      assert.deepEqual(await hits(), ['parameter', 'parameter']);
+      await query.fill('new   parameter');
+      assert.deepEqual(await hits(), ['New parameter']);
+      await query.fill('parameter new');
+      assert.equal(await page.locator('#reviewPosition').innerText(), '匹配 0 处');
+      assert.deepEqual(await hits(), []);
       await query.fill('接受此块');
       assert.equal(await page.locator('#reviewPosition').innerText(), '匹配 0 处');
       assert.equal(await page.locator('#reviewNext').isDisabled(), true);
@@ -380,6 +387,7 @@ test('real browser editing, reading and review workflow', async t => {
       await query.press('Shift+Enter');
       assert.match(await active.innerText(), /Remove this block/);
       await query.press('Escape');
+      assert.deepEqual(await hits(), []);
       assert.equal(await query.isVisible(), false);
       assert.ok(await page.locator('#reviewFind').evaluate(el => el === document.activeElement));
       assert.equal(await current(), revised);
