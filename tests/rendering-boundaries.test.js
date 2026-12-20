@@ -81,6 +81,8 @@ test('CDATA text renders as inert text in ordinary Author paragraphs and standal
   const delivery = createDeliveryCore({});
   const md = delivery.ditaToMarkdown(node);
   assert.equal(md, 'A &lt; B & C');
+  assert.equal(delivery.ditaToMarkdown({ nodeType: 3, nodeValue: node.data }), md);
+  assert.equal(delivery.ditaToMarkdown({ nodeType: 4, textContent: node.data }), md);
   assert.equal(preview.renderMarkdownToHtml(md), '<p>A &lt; B &amp; C</p>\n');
   const literal = delivery.ditaToMarkdown({ ...node, data: '&lt;id&gt;' });
   assert.equal(preview.renderMarkdownToHtml(literal), '<p>&amp;lt;id&amp;gt;</p>\n');

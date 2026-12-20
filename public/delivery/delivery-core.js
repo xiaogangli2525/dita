@@ -23,6 +23,11 @@
       ditaToMarkdown, htmlTable, mdHtmlBlock, blockStart });
     /** @returns {Context} */
     const createContext = () => ({ topicPath: '', imageDataCache: new Map(), mdFootnotes: [] });
+    /** @param {Node} node */
+    function characterData(node) {
+      if ('data' in node && typeof node.data === 'string') return node.data;
+      return node.nodeValue ?? node.textContent ?? '';
+    }
     /** @param {Node} node @returns {node is Element} */
     const isElement = node => node.nodeType === 1;
 /** @param {string} text @returns {string} */
@@ -147,9 +152,9 @@ function htmlTable(node, ctx, { title, groups } = structure.table(node)) {
 
 /** @param {Node} node @param {Context} ctx @returns {string} */
 function ditaToHtml(node, ctx) {
-  if (node.nodeType === 3 || node.nodeType === 4) return (node.nodeValue ?? node.textContent ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (node.nodeType === 3 || node.nodeType === 4) return characterData(node).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   if (node.nodeType === 7) return '';
-  if (node.nodeType === 8) return '<!--' + (node.nodeValue ?? node.textContent ?? '') + '-->';
+  if (node.nodeType === 8) return '<!--' + characterData(node) + '-->';
   if (!isElement(node)) return '';
   const tag = node.localName;
   if (tag === 'oxy_options') return '';
@@ -301,7 +306,7 @@ function mdInline(node, ctx, inCell = false) {
 }
 /** @param {Node} node @param {Context} ctx @param {boolean} inCell @returns {string} */
 function renderMdInline(node, ctx, inCell) {
-  if (node.nodeType === 3 || node.nodeType === 4) return mdText((node.nodeValue ?? node.textContent ?? ''), inCell);
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText(characterData(node), inCell);
   if (!isElement(node)) return '';
   const tag = node.localName;
   const inner = () => Array.from(node.childNodes).map(child => mdInline(child, ctx, inCell)).join('');
@@ -335,7 +340,7 @@ function ditaToMarkdown(node, ctx = createContext()) {
 }
 /** @param {Node} node @param {Context} ctx @returns {string} */
 function renderDitaMarkdown(node, ctx) {
-  if (node.nodeType === 3 || node.nodeType === 4) return mdText((node.nodeValue ?? node.textContent ?? '').replace(/\s+/g, ' '));
+  if (node.nodeType === 3 || node.nodeType === 4) return mdText(characterData(node).replace(/\s+/g, ' '));
   if (node.nodeType === 7 || node.nodeType === 8) return '';
   if (!isElement(node)) return '';
   const tag = node.localName;
