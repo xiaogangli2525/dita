@@ -26,7 +26,7 @@
    * ditaCore:typeof import('../app-core'), events:MapPorts['events'] & LoaderPorts['events'] & {emit(name:'document:changed',file:FileState):void},
    * setStatus:MapPorts['setStatus'],validateXml:MapPorts['validateXml'],api:MapPorts['api'],
    * tracking?:Pick<ReturnType<typeof import('./tracking').createController>,'prepare'|'active'>,
-   * authorSelection?:Pick<ReturnType<typeof import('./author-selection').createController>,'bookmark'|'restore'>}} A
+   * authorSelection?:Pick<ReturnType<typeof import('./author-selection').createController>,'bookmark'|'restore'|'prepareComposition'>}} A
    * @param {{documentLabel?(file:FileState,parsed?:Document):string,renderTabs():void,renderOutline():void,
    * renderInspector(target:null):void,updateTree():void,refreshChrome():void,beforeModeChange?():void,modeChanged?():void}} views
    */
@@ -405,6 +405,15 @@
     }
 
     inputHistory = root.DitaInputHistory?.createController({ state, dom, events }, { capture: captureSelection, syncVisual: syncVisualToModel, syncSource: markDirty,
+      prepareVisual(file) {
+        const surface = surfaceFor(file);
+        if (!surface || surface.matches('[data-map-title]')) return null;
+        const report = (/** @type {unknown} */ error) => setStatus('未替换所选内容，' + messageOf(error), true);
+        try {
+          const replace = A.authorSelection?.prepareComposition(file, surface);
+          return replace ? text => { try { replace(text); } catch (error) { report(error); } } : null;
+        } catch (error) { return () => report(error); }
+      },
       restoreCancelled: restoreCancelledComposition, undo: undoFile, redo: redoFile,
       resolve(target) {
         if (target === dom.editor && state.mode === 'editor') return state.filesMap.get(state.activePath);

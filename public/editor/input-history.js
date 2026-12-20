@@ -3,7 +3,7 @@
 (function (root) {
   /** @typedef {import('../data-contracts').DocumentState} DocumentState */
   /** @typedef {import('../data-contracts').EditorSelection} Selection */
-  /** @typedef {{file: DocumentState, id: number, before: string, selection: Selection | null}} Composition */
+  /** @typedef {{file: DocumentState, id: number, before: string, selection: Selection | null, replace?: ((value:string)=>void)|null}} Composition */
   /**
    * @param {{state: Pick<import('../data-contracts').WorkspaceState, 'mode' | 'filesMap'>,
    * dom: {editor: HTMLTextAreaElement, visualEditor: HTMLElement},
@@ -11,10 +11,11 @@
    * @param {{resolve(target: EventTarget | null): DocumentState | null | undefined,
    * capture(file: DocumentState): Selection | null,
    * syncVisual(event: CompositionEvent): void, syncSource(event: CompositionEvent): void,
+   * prepareVisual(file: DocumentState): ((value:string)=>void)|null,
    * restoreCancelled(file: DocumentState, selection: Selection | null, event: CompositionEvent): void,
    * undo(): void, redo(): void}} callbacks
    */
-  function createController(A, { resolve, capture, syncVisual, syncSource, restoreCancelled, undo, redo }) {
+  function createController(A, { resolve, capture, syncVisual, syncSource, prepareVisual, restoreCancelled, undo, redo }) {
     const store = root.DitaDocumentStore;
     /** @type {{file: DocumentState, before: string, selection: Selection | null, type: string, composition?: number} | null} */
     let pending = null;
@@ -55,17 +56,21 @@
     function start(event) {
       breakAll(); clearTimeout(timer); ending = null;
       const file = resolve(event.target); if (!file) return;
-      composition = { id: ++serial, file, before: file.current, selection: capture(file) };
+      composition = { id: ++serial, file, before: file.current, selection: capture(file),
+        replace: event.target === A.dom.editor ? null : prepareVisual(file) };
     }
     /** @param {CompositionEvent} event */
     function end(event) {
       ending = composition; composition = null;
       if (!ending) return;
-      if (!event.data) {
-        const { file, before, selection } = ending;
+      if (!event.data || ending.replace) {
+        const { file, before, selection, replace } = ending;
         ending = pending = null;
         // Chromium can remove the original selection when a candidate is cancelled.
-        if (resolve(event.target) === file && file.current === before) restoreCancelled(file, selection, event);
+        if (resolve(event.target) === file && file.current === before) {
+          restoreCancelled(file, selection, event);
+          if (event.data) replace?.(event.data);
+        }
         return;
       }
       // Some IMEs deliver the final input immediately after compositionend.
