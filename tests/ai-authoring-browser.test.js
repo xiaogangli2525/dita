@@ -55,6 +55,7 @@ test('AI authoring runs through the local provider, review and shared document h
       input.instruction.includes('简短') ? { summary: '继续精简，保留先前润色', questions: [], edits: [{ id: first.id, before: first.text, after: previous.replace('然后', '') }] } :
       input.instruction.includes('先润色') ? { summary: '已润色可确定的部分', questions: ['尚未提供超时值。'], edits: [{ id: first.id, before: first.text, after: first.text.replace('发送', '发起') }] } :
       { summary: input.instruction.includes('恶意') ? '<img src=x onerror=alert(1)>' : '使描述更清晰', questions: [], edits: [{ id: input.instruction.includes('非法') ? 'outside' : first.id, before: first.text, after: first.text.replace('发送', '发起') }] };
+    if (input.instruction === '替换型号尾字母') result.edits = [{ id: first.id, before: first.text, after: 'G' }];
     if (input.instruction === '混合提案') {
       const part = input.document.parts.find(item => item.text.includes('120'));
       result.edits.push({ id: part.id, before: part.text, after: part.text.replace('120','60') });
@@ -780,6 +781,20 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.ok(received.at(-1).document.parts.length>1);assert.deepEqual(received.at(-1).conversation.instructions,[]);
     await page.fill('#aiReply','按这个改');await page.click('#aiSend');await page.waitForFunction(()=>window.DitaApp.state.filesMap.get('a.dita').current.includes('发起请求'));
     assert.deepEqual(received.at(-1).conversation.instructions,['先给我修改方案']);
+  });
+  await t.test('a one-letter model change shows the complete model and requires explicit review', async st => {
+    const page = await fresh(st); await select(page, 'R');
+    await page.fill('#aiReply', '替换型号尾字母'); await page.click('#aiSend');
+    await page.locator('.ai-change').waitFor({ state: 'attached' });
+    assert.equal(received.at(-1).document.parts[0].text, 'R');
+    assert.equal(await page.locator('.ai-change input').isChecked(), false);
+    assert.equal(await page.isDisabled('#aiApply'), true);
+    assert.match(await page.innerText('#aiTechnicalReview'), /型号名称变化/);
+    assert.match(await page.innerText('.ai-before pre'), /ML307R/);
+    assert.match(await page.innerText('.ai-after pre'), /ML307G/);
+    assert.equal(await page.innerText('.ai-after mark'), 'G');
+    await page.locator('.ai-change input').check(); await page.click('#aiApply');
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original.replace('ML307R', 'ML307G'));
   });
   await t.test('numeric changes are highlighted with exact source locations for review', async st => {
     const page = await fresh(st);await select(page);await page.fill('#aiReply','已核实，60 秒');await page.click('#aiSend');await page.waitForSelector('#aiTechnicalReview');

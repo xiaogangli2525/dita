@@ -30,5 +30,5 @@ export interface AiAppliedResult {
   summary: string;
   questions: string[];
   blockedReason: string;
-  changes: (AiTextPart & { after: string; reviewFlags: string[] })[];
+  changes: (AiTextPart & { after: string; reviewFlags: string[]; reviewContext?: { left: string; right: string } })[];
 }

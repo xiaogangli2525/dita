@@ -54,6 +54,10 @@
           const mark = document.createElement('mark'); mark.textContent = part.text; text.append(mark);
         }
       }
+      if (change.reviewContext) {
+        text.prepend(change.reviewContext.left);
+        text.append(change.reviewContext.right);
+      }
       if (!text.hasChildNodes()) text.textContent = side === 'old' ? '（新增文字）' : '（删除文字）';
       cell.append(heading, text); row.append(cell);
     }

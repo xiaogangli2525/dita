@@ -5,6 +5,7 @@
   // demand, then evaluate in dependency order, stopping at the first error.
   const manifest = Object.freeze({
     ai: Object.freeze([
+      '/ai/ai-technical-review.js',
       '/ai/ai-edit-core.js',
       '/ai/ai-scan-evidence.js',
       '/ai/ai-scan-plan.js',
