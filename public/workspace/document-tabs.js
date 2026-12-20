@@ -2,6 +2,24 @@
 'use strict';
 (function (root) {
   /** @typedef {import('../data-contracts').DocumentState} DocumentState */
+  /** @typedef {{path:string, name:string, modified:boolean}} Entry */
+  /** @param {readonly Entry[]} entries @param {string} query @param {boolean} onlyDirty */
+  function matchDocuments(entries, query, onlyDirty) {
+    const term = query.trim().toLowerCase();
+    const words = term.split(/\s+/);
+    const matches = [];
+    for (const entry of entries) {
+      if (onlyDirty && !entry.modified) continue;
+      const path = entry.path.toLowerCase(), title = entry.name.toLowerCase();
+      if (!words.every(word => title.includes(word) || path.includes(word))) continue;
+      const filename = path.slice(path.lastIndexOf('/') + 1);
+      // Stable sorting keeps open order within each rank, including an empty query.
+      const exact = path === term || title === term || filename === term;
+      const prefix = title.startsWith(term) || filename.startsWith(term);
+      matches.push({ entry, rank: exact ? 0 : prefix ? 1 : 2 });
+    }
+    return matches.sort((a, b) => a.rank - b.rank).map(match => match.entry);
+  }
   /**
    * @param {{state: Pick<import('../data-contracts').WorkspaceState, 'filesMap'|'activePath'|'mapAuthorPaths'>,
    *   tabs: HTMLElement, label(file: DocumentState): string, openFile(path: string): Promise<DocumentState | null>,
@@ -12,6 +30,8 @@
     const trigger = document.getElementById('switchDocument'), count = document.getElementById('tabCount');
     const dialog = document.getElementById('switchDialog'), query = document.getElementById('switchQuery');
     const results = document.getElementById('switchResults');
+    const all = root.DitaAppDom.required('switchAll'), dirty = root.DitaAppDom.required('switchDirty');
+    const status = root.DitaAppDom.required('switchMatches');
     if (!strip || !trigger || !count || !(dialog instanceof HTMLDialogElement) || !(query instanceof HTMLInputElement) || !results) {
       throw Error('文档切换控件未加载');
     }
@@ -37,7 +57,7 @@
         if (focus && file && state.activePath === path) focusActive();
       } catch (error) { report(error instanceof Error ? error.message : String(error)); }
     }
-    /** @param {{path: string, name: string, modified: boolean}} info */
+    /** @param {Entry} info */
     function makeTab({ path, name, modified }) {
       const tab = document.createElement('div'), selected = path === state.activePath;
       tab.className = selected ? 'tab active' : 'tab';
@@ -78,30 +98,64 @@
       return tab;
     }
 
+    /** @type {Entry[]} */
+    let visibleTabs = [];
+    let onlyDirty = false;
     const filter = () => {
-      const term = query.value.trim().toLowerCase();
-      results.replaceChildren();
-      for (const tab of tabs.children) {
-        const path = tab.getAttribute('data-path'), title = tab.firstElementChild?.textContent || '';
-        if (!path || !(title + '\n' + path).toLowerCase().includes(term)) continue;
-        const button = document.createElement('button'), name = document.createElement('strong'), location = document.createElement('small');
+      const modifiedCount = visibleTabs.filter(entry => entry.modified).length;
+      all.textContent = '全部 ' + visibleTabs.length;
+      dirty.textContent = '未保存 ' + modifiedCount;
+      all.setAttribute('aria-pressed', String(!onlyDirty));
+      dirty.setAttribute('aria-pressed', String(onlyDirty));
+      const matches = matchDocuments(visibleTabs, query.value, onlyDirty);
+      status.textContent = query.value.trim() ? matches.length + ' 项匹配' : '';
+      const focused = document.activeElement;
+      const previousPath = focused instanceof HTMLElement && results.contains(focused) ? focused.dataset.path : null;
+      const fragment = document.createDocumentFragment();
+      let nextFocus;
+      for (const { path, name, modified } of matches) {
+        const button = document.createElement('button'), title = document.createElement('strong'), location = document.createElement('small');
         button.type = 'button';
-        if (path === state.activePath) button.setAttribute('aria-current', 'page');
-        name.textContent = title + (tab.querySelector('.dirty:not([hidden])') ? ' · 未保存' : '');
+        button.dataset.path = path;
+        if (previousPath === path) nextFocus = button;
+        const current = path === state.activePath;
+        if (current) button.setAttribute('aria-current', 'page');
+        title.textContent = name;
         location.textContent = path;
-        button.append(name, location);
+        button.append(title);
+        if (current || modified) {
+          const badge = document.createElement('span');
+          badge.className = modified ? 'switch-unsaved' : 'switch-current';
+          badge.textContent = current && modified ? '当前 · 未保存' : modified ? '未保存' : '当前';
+          button.append(badge);
+        }
+        button.append(location);
         button.addEventListener('click', () => { dialog.close(); void select(path, true); });
-        results.append(button);
+        fragment.append(button);
       }
-      if (!results.childElementCount) {
+      if (!matches.length) {
         const empty = document.createElement('p');
-        empty.setAttribute('role', 'status');
-        empty.textContent = '已打开的文档中没有匹配项';
-        results.append(empty);
+        empty.textContent = onlyDirty && !modifiedCount ? '已打开的文档均已保存' : '没有匹配的文档，试试更短的关键词';
+        fragment.append(empty);
       }
-      results.scrollTop = 0;
+      results.replaceChildren(fragment);
+      if (previousPath) (nextFocus || query).focus();
+      else results.scrollTop = 0;
     };
-    trigger.addEventListener('click', () => { query.value = ''; filter(); dialog.showModal(); query.focus(); });
+    const switchFilter = (/** @type {boolean} */ modified) => {
+      onlyDirty = modified;
+      filter();
+      query.focus();
+    };
+    all.addEventListener('click', () => switchFilter(false));
+    dirty.addEventListener('click', () => switchFilter(true));
+    trigger.addEventListener('click', () => {
+      query.value = '';
+      onlyDirty = false;
+      filter();
+      dialog.showModal();
+      query.focus();
+    });
     document.getElementById('switchClose')?.addEventListener('click', () => dialog.close());
     query.addEventListener('input', filter);
     dialog.addEventListener('keydown', event => {
@@ -121,16 +175,17 @@
     let previous = '';
     const render = () => {
       const activeMap = /\.ditamap$/i.test(state.activePath);
-      const childDirty = Array.from(state.mapAuthorPaths).some(path => state.filesMap.get(path)?.dirty);
+      const childDirty = activeMap && Array.from(state.mapAuthorPaths).some(path => state.filesMap.get(path)?.dirty);
       const entries = [];
       for (const file of state.filesMap.values()) {
         if (activeMap && state.mapAuthorPaths.has(file.path)) continue;
-        const modified = file.dirty || (childDirty && /\.ditamap$/i.test(file.path));
+        const modified = file.dirty || (childDirty && file.path === state.activePath);
         entries.push({ path: file.path, name: label(file), modified });
       }
       const signature = JSON.stringify([state.activePath, entries]);
       if (signature === previous) return;
       previous = signature;
+      visibleTabs = entries;
       const fragment = document.createDocumentFragment();
       for (const entry of entries) fragment.append(makeTab(entry));
       const total = fragment.childElementCount;
@@ -147,6 +202,6 @@
     };
     return { render };
   }
-  const api = { create };
+  const api = { create, matchDocuments };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaDocumentTabs = api;
 })(typeof window === 'undefined' ? globalThis : window);

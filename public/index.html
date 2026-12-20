@@ -154,7 +154,12 @@
       </div>
       <dialog id="switchDialog" class="switch-dialog" aria-labelledby="switchHeading">
         <div><h2 id="switchHeading">切换文档</h2><button id="switchClose" type="button" aria-label="关闭文档列表">×</button></div>
-        <input id="switchQuery" type="search" placeholder="查找标题或文件路径" autocomplete="off" aria-label="查找已打开的文档" autofocus>
+        <input id="switchQuery" type="search" placeholder="搜索标题或路径，空格分隔关键词" autocomplete="off" aria-label="查找已打开的文档" autofocus>
+        <div class="switch-filters" role="group" aria-label="按保存状态筛选">
+          <button type="button" id="switchAll" aria-pressed="true" aria-controls="switchResults">全部</button>
+          <button type="button" id="switchDirty" aria-pressed="false" aria-controls="switchResults">未保存</button>
+          <span id="switchMatches" role="status"></span>
+        </div>
         <div id="switchResults"></div>
       </dialog>
       <div id="editSearchPanel" class="edit-search-panel" hidden>
