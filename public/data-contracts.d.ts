@@ -139,7 +139,8 @@ export interface SaveElements {
 }
 
 export interface CapturePublication {
-  readonly entries: readonly { readonly path: string }[];
+  readonly entries: readonly { readonly path: string; readonly title?: string }[];
+  readonly mapChildren?: readonly MapEntry[];
   readonly files: ManualSnapshot['files'];
   readonly noteDefinitions: ReadonlyMap<string, { path: string; xml: string }>;
   readonly report: DeliveryReport; readonly oxygenRevisions?: number;
