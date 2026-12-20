@@ -29,6 +29,7 @@ declare global {
   var DitaEditorTools: typeof import('../public/editor/editor-tools');
   var DitaAiScan: typeof import('../public/ai/ai-scan');
   var DitaAiAuthoring: typeof import('../public/ai/ai-authoring');
+  var DitaKnowledge: typeof import('../public/knowledge/knowledge');
   var DitaAuthorSelection: typeof import('../public/editor/author-selection');
   var DitaAuthorInput: typeof import('../public/editor/author-input');
   var DitaAuthorCommands: typeof import('../public/editor/author-commands');
