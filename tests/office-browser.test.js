@@ -157,6 +157,33 @@ test('PDF and editable Word delivery', async t => {
     if (process.env.DITA_OFFICE_QA_DIR && name) await fs.writeFile(path.join(process.env.DITA_OFFICE_QA_DIR, name + '.docx'), bytes);
     return inspectWord(page, bytes);
   };
+  await t.test('front matter and body reuse a single rasterization within one Word export', async () => {
+    const pack = baseTemplate();
+    pack.cover.enabled = false;
+    pack.assets['assets/watermark.png'] = artwork.logo;
+    pack.watermark = { ...pack.watermark, enabled: true, source: 'image', asset: 'assets/watermark.png' };
+    pack.regions.frontMatter.watermark = pack.regions.body.watermark = true;
+    await page.evaluate(() => {
+      window.originalDecode = HTMLImageElement.prototype.decode;
+      window.decodedImages = [];
+      HTMLImageElement.prototype.decode = function () {
+        window.decodedImages.push(this.src);
+        return window.originalDecode.call(this);
+      };
+    });
+    try {
+      const result = await renderWord(pack, '<p>跨分区水印</p>');
+      assert.equal(result.sections.length, 2);
+      for (const section of result.sections) assert.equal(section.header.anchors.length, 1);
+      assert.equal(await page.evaluate(url => window.decodedImages.filter(src => src === url).length, artwork.logo), 1);
+    } finally {
+      await page.evaluate(() => {
+        HTMLImageElement.prototype.decode = window.originalDecode;
+        delete window.originalDecode;
+        delete window.decodedImages;
+      });
+    }
+  });
   await t.test('Word watermarks remain sheet-centred for A4/Letter and whole-page artwork ignores logo rotation', async () => {
     for (const size of ['A4', 'Letter']) for (const fit of ['page', 'logo']) {
       const pack = baseTemplate(); pack.page.size = size; pack.cover.enabled = false;
