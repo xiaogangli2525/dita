@@ -121,7 +121,7 @@
     return sourceRange(record.runs, record.offset + index, quote.length);
   }
 
-  /** @param {readonly FileContent[]} files @param {MapEntry|null} [map] @param {Rules|null} [config] */
+  /** @param {Iterable<FileContent>} files @param {MapEntry|null} [map] @param {Rules|null} [config] */
   function collect(files, map, config) {
     /** @type {ScanRecord[]} */
     const records = [];

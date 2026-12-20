@@ -1,14 +1,44 @@
+// @ts-check
 'use strict';
 (function (root) {
+  /** @param {unknown} error */
+  const messageOf = error => error instanceof Error ? error.message : String(error);
+  /** @typedef {Parameters<typeof DitaAiScanStore.findingKey>[0] & {command?:string}} Finding
+   * @typedef {Finding['evidence'][number]} Evidence
+   * @typedef {ReturnType<typeof DitaAiScanCore.collect>['records'][number]} Fragment
+   * @typedef {ReturnType<typeof DitaAiScanCore.indexRevision> & {source:string}} Revision
+   * @typedef {Parameters<ReturnType<typeof DitaAiScanStore.createScanStore>['save']>[0] & {
+   * discarded:number, records:Map<string, Fragment>, byPath:Map<string, Fragment[]>, warnings:string[],errors:string[],
+   * outcomes:ReturnType<ReturnType<typeof DitaAiScanStore.createScanStore>['load']>['outcomes'],
+   * findings:Map<string,Finding>, applied:Map<string,{ref:Evidence,path:string,xmlPath:string,block:string[]}>,
+   * live:Map<string,Revision>, disk:Map<string,string>}} Report
+   * @typedef {import('../data-contracts').DocumentState} DocumentFile
+   * @param {{state:Pick<import('../data-contracts').WorkspaceState,'filesMap'>,
+   * api:{token:string, request(path:string,options:RequestInit):Promise<Response>,error(response:Response):Promise<string>},
+   * manual:Pick<ReturnType<typeof DitaManualService.createManualService>,'capture'|'contextCurrent'|'scopePath'>,
+   * bodyNavigation:Pick<ReturnType<typeof DitaBodyNavigation.createController>,'node'>,shell:{openPanel(name:string):void},
+   * navigateToSource(path:string,start:number,end:number,quote:string,source:string):Promise<unknown>,
+   * openFile(path:string,options:{preserveFootnotesScope:boolean}):Promise<unknown>,
+   * events:{on(name:'document:changed'|'file:opened',listener:(file:DocumentFile)=>void):void,on(name:string,listener:()=>void):void}}} A
+   * @param {{path():string,available():boolean,configuration():object,activity():void,
+   * prepare(hit:{path:string,source:string,start:number,end:number},finding:Finding,task:{check():void,partial():void,applied():void}):void}} options */
   function createController(A, { path, available, configuration, prepare, activity }) {
-    const core = root.DitaAiScanCore, get = id => document.getElementById(id);
-    const panel = get('aiScanPanel'), scope = get('aiScanScope'), start = get('aiScanStart');
+    const core = root.DitaAiScanCore, {required:get,control} = root.DitaAppDom;
+    const panel = get('aiScanPanel'), scope = control('aiScanScope', HTMLSelectElement), start = control('aiScanStart', HTMLButtonElement);
     const status = get('aiScanStatus'), results = get('aiScanResults');
-    let controller = null, report = null, targets = null, shown = 30, documentTimer, loading = false, opening = 0;
+    /** @type {AbortController|null} */
+    let controller = null;
+    /** @type {Report|null} */
+    let report = null;
+    /** @type {Record<string,string>|null} */
+    let targets = null;
+    /** @type {ReturnType<typeof setTimeout>|undefined} */
+    let documentTimer;
+    let shown = 30, loading = false, opening = 0;
     const progress = root.DitaAiScanStore;
     const filters = get('aiScanFilters'), view = root.DitaAiScanView;
     const locator = view.createLocator();
-    const filter = root.DitaAiScanFilters.bind(get('aiScanQuery'), get('aiScanCategory'), get('aiScanState'), () => {
+    const filter = root.DitaAiScanFilters.bind(control('aiScanQuery', HTMLInputElement), control('aiScanCategory', HTMLSelectElement), control('aiScanState', HTMLSelectElement), () => {
       shown = 30;
       results.scrollTop = 0;
       render();
@@ -18,28 +48,40 @@
     try { storage = root.localStorage; } catch (error) { console.warn('无法读取扫描进度存储', error); }
     const scanStore = progress.createScanStore(storage);
     const profile = () => JSON.stringify(configuration());
+    /** @param {Report} run @param {string} path */
     const sourceFor = (run, path) => A.state.filesMap.get(path)?.current ?? run.disk.get(path) ?? run.snapshot.files.get(path)?.current ?? run.snapshot.content;
+    /** @param {Report} run */
     const contextCurrent = run => A.manual.contextCurrent(run.snapshot) &&
       (!/\.ditamap$/i.test(run.snapshot.path) || sourceFor(run, run.snapshot.path) === run.snapshot.content);
+    /** @param {Report} run */
     const outdated = run => !contextCurrent(run) || run.profile !== profile() ||
       [...run.snapshot.files].some(([path, file]) => sourceFor(run, path) !== file.current);
+    /** @template T @param {ReadonlyMap<string,T>} map @param {string} id */
+    function required(map, id) {
+      const value = map.get(id);
+      if (value === undefined) throw Error('扫描快照不完整，请重新扫描。');
+      return value;
+    }
+    /** @param {Report} run @param {string} path */
     function revision(run, path) {
       const source = sourceFor(run, path);
       let indexed = run.live.get(path);
-      if (indexed?.source !== source) {
-        const file = run.snapshot.files.get(path);
-        indexed = { source, ...core.indexRevision(file, source, run.byPath.get(path), run.snapshot.map, run.snapshot.noteRules?.config) };
+      if (!indexed || indexed.source !== source) {
+        const file = required(run.snapshot.files, path);
+        indexed = { source, ...core.indexRevision(file, source, required(run.byPath, path), run.snapshot.map, run.snapshot.noteRules?.config) };
         run.live.set(path, indexed);
       }
       return indexed;
     }
+    /** @param {Report} run @param {Evidence} ref */
     function resolve(run, ref) {
-      const record = run.records.get(ref.id), path = record.input.path;
+      const record = required(run.records, ref.id), path = record.input.path;
       const source = sourceFor(run, path);
-      if (source === run.snapshot.files.get(path).current) return { ...record, source };
+      if (source === required(run.snapshot.files, path).current) return { ...record, source };
       const match = revision(run, path).matches.get(ref.id);
       return match ? { ...match, source } : null;
     }
+    /** @param {Report} run @param {string} key @param {Finding} finding @returns {'stale'|'pending'|'applied'} */
     function findingState(run, key, finding) {
       if (!contextCurrent(run)) return 'stale';
       const receipt = run.applied.get(key);
@@ -56,15 +98,16 @@
       const busy = Boolean(controller) || loading;
       scope.disabled = busy; start.disabled = busy || !available() || !targets?.[scope.value];
       start.textContent = report ? '重新扫描' : '开始扫描';
-      const sameScope = report && report.snapshot.path === targets?.[scope.value];
-      get('aiScanUpdate').hidden = !sameScope || !outdated(report);
-      get('aiScanUpdate').disabled = busy || !available();
-      get('aiScanResume').hidden = !sameScope || report.outcomes.size === report.batches.length;
-      get('aiScanRetry').hidden = !sameScope || ![...report.outcomes.values()].some(item => item.status === 'failed');
-      get('aiScanResume').disabled = busy || !available(); get('aiScanRetry').disabled = busy || !available();
-      get('aiScanCancel').hidden = !controller;
+      const sameScope = report?.snapshot.path === targets?.[scope.value];
+      control('aiScanUpdate', HTMLButtonElement).hidden = !report || !sameScope || !outdated(report);
+      control('aiScanUpdate', HTMLButtonElement).disabled = busy || !available();
+      control('aiScanResume', HTMLButtonElement).hidden = !report || !sameScope || report.outcomes.size === report.batches.length;
+      control('aiScanRetry', HTMLButtonElement).hidden = !report || !sameScope || ![...report.outcomes.values()].some(item => item.status === 'failed');
+      control('aiScanResume', HTMLButtonElement).disabled = busy || !available(); control('aiScanRetry', HTMLButtonElement).disabled = busy || !available();
+      control('aiScanCancel', HTMLButtonElement).hidden = !controller;
       results.setAttribute('aria-busy', String(busy));
     }
+    /** @param {string} [after] */
     function render(after) {
       clearTimeout(documentTimer);
       const scroll = results.scrollTop;
@@ -73,9 +116,11 @@
       controls();
       if (!report) { filters.hidden = true; return; }
       const run = report;
+      /** @type {Map<string, ReturnType<typeof DitaAiEditCore.inspect>>} */
       const editableBlocks = new Map();
       const findings = [...run.findings.entries()].sort(([, a], [, b]) => Number(a.category === 'wording') - Number(b.category === 'wording'))
         .map(([key, finding]) => ({ key, finding, state: findingState(run, key, finding) }));
+      /** @param {string} state */
       const count = state => findings.filter(entry => entry.state === state).length;
       filters.hidden = !findings.length;
       const matching = findings.filter(({ finding }) => filter.category === 'all' || filter.category === finding.category);
@@ -83,7 +128,7 @@
         query: filter.query, state: filter.state, shown, after,
         text: ({ finding }) => [core.categories[finding.category], finding.command, finding.summary, finding.suggestion,
           ...finding.evidence.flatMap(ref => {
-            const { input, commands } = run.records.get(ref.id);
+            const { input, commands } = required(run.records, ref.id);
             return [ref.quote, input.path, ...input.conditions, ...commands];
           })].join(' ')
       });
@@ -124,13 +169,19 @@
       for (const { key, finding, state } of queue.items) {
         const { node: card, comparison } = view.card(results.ownerDocument, { key, state, label: core.categories[finding.category],
           command: finding.command, summary: finding.summary, suggestion: finding.suggestion });
+        /** @param {Evidence} ref */
+        const current = ref => {
+          const item = resolve(run, ref);
+          if (!item) throw Error('这条建议的证据已变化，请重新扫描。');
+          return item;
+        };
         const check = () => {
           if (report !== run || findingState(run, key, finding) !== 'pending') throw Error('这条建议的证据已变化，请重新扫描。');
         };
         for (const ref of finding.evidence) {
-          const original = run.records.get(ref.id), path = original.input.path;
+          const original = required(run.records, ref.id), path = original.input.path;
           const live = resolve(run, ref), record = live || original;
-          const source = live?.source ?? run.snapshot.files.get(path).current;
+          const source = live?.source ?? required(run.snapshot.files, path).current;
           const line = core.line(source, core.quoteRange(record, ref.quote).start);
           const { row, actions } = view.evidence(results.ownerDocument, record.input, line, ref.quote, finding.category === 'technical');
           const locate = document.createElement('button'); locate.type = 'button'; locate.textContent = '定位原文';
@@ -139,7 +190,7 @@
           locate.addEventListener('click', async () => {
             try {
               check();
-              const item = resolve(run, ref);
+              const item = current(ref);
               const located = locator.begin(ref);
               try {
                 if (item.split || /[\r\n]/.test(item.input.text)) {
@@ -151,13 +202,13 @@
                 await A.bodyNavigation.node(path, item.xmlPath, item.source, ref.quote);
               } catch {
                 check();
-                const latest = resolve(run, ref);
+                const latest = current(ref);
                 const { start, end } = core.quoteRange(latest, ref.quote);
                 await A.navigateToSource(path, start, end, latest.source.slice(start, end), latest.source);
               }
               located();
             } catch (error) {
-              status.textContent = error.message; render();
+              status.textContent = messageOf(error); render();
             }
           });
           actions.append(locate);
@@ -179,7 +230,7 @@
                 check();
                 if (!A.state.filesMap.has(path)) await A.openFile(path, { preserveFootnotesScope: true });
                 check();
-                const item = resolve(run, ref);
+                const item = current(ref);
                 prepare({ path, source: item.source, start: item.start, end: item.end }, finding, {
                   check,
                   partial() {
@@ -195,7 +246,7 @@
                     render(key);
                   }
                 });
-              } catch (error) { status.textContent = error.message; }
+              } catch (error) { status.textContent = messageOf(error); }
             });
             actions.append(edit);
           }
@@ -212,19 +263,22 @@
       if (after !== undefined) {
         const target = results.querySelectorAll('.ai-scan-card')[queue.next];
         if (target) {
-          target.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+          const button = target.querySelector('button:not(:disabled)');
+          if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
           target.scrollIntoView({ block: 'nearest' });
         } else filter.focusState();
       }
     }
+    /** @param {Report} run */
     function updateReport(run) {
       run.errors = []; run.findings = new Map();
       for (const [index, outcome] of run.outcomes) {
         if (outcome.status === 'failed') run.errors.push('第 ' + (index + 1) + ' 批' +
-          (outcome.result ? '部分完成 · ' : ' · ') + (outcome.error || outcome.result.failures.join('。')));
+          (outcome.result ? '部分完成 · ' : ' · ') + (outcome.error || outcome.result?.failures.join('。')));
         for (const finding of outcome.result?.findings || []) run.findings.set(progress.findingKey(finding), { ...finding, command: run.batches[index].command });
       }
     }
+    /** @param {Report} run */
     function summary(run) {
       const covered = new Set(); let completed = 0, failed = 0;
       for (const [index, outcome] of run.outcomes) {
@@ -236,6 +290,7 @@
         (run.outcomes.size < run.batches.length ? ' 还有 ' + (run.batches.length - run.outcomes.size) + ' 批可继续。' : '') +
         (outdated(run) ? ' 正文或配置已变化，当前进度对应原快照。' : '');
     }
+    /** @param {Report} run */
     function checkpoint(run) {
       scanStore.save(run);
       get('aiScanStorageWarning').textContent = scanStore.warning;
@@ -246,6 +301,7 @@
       if (report) checkpoint(report);
       controls(); activity();
     }
+    /** @param {string} topic @param {string} [previous] */
     function updateTargets(topic, previous) {
       const map = A.manual.scopePath();
       targets = { topic: topic && !/\.ditamap$/i.test(topic) ? topic : '', manual: /\.ditamap$/i.test(map) ? map : '' };
@@ -255,7 +311,7 @@
         const label = option.value === 'topic' ? '当前章节' : '当前功能手册';
         option.textContent = path ? label + ' · ' + path.split('/').at(-1) : label;
       }
-      scope.value = targets[previous] ? previous : targets.manual && (!targets.topic || report?.snapshot.path === targets.manual) ? 'manual' : 'topic';
+      scope.value = previous && targets[previous] ? previous : targets.manual && (!targets.topic || report?.snapshot.path === targets.manual) ? 'manual' : 'topic';
     }
     async function open() {
       if (!controller && !loading) updateTargets(path());
@@ -264,8 +320,9 @@
       if (!controller && !loading && available() && (!report || report.snapshot.path !== targets?.[scope.value] || report.profile !== profile())) {
         await prepareReport(false);
       }
-      controls(); render(); (controller ? get('aiScanCancel') : scope).focus({ preventScroll: true });
+      controls(); render(); (controller ? control('aiScanCancel', HTMLButtonElement) : scope).focus({ preventScroll: true });
     }
+    /** @param {boolean} reset */
     async function prepareReport(reset) {
       const target = targets?.[scope.value];
       if (!target) return null;
@@ -279,11 +336,13 @@
         const { batches, warnings: planWarnings } = core.plan(records, scope.value === 'manual', { all: true });
         warnings.push(...planWarnings);
         const model = profile();
-        const cached = reset ? { outcomes: new Map(), restored: false } : scanStore.load(snapshot, batches, model);
+        const cached = reset ? { outcomes: new Map(), restored: false, discarded: 0 } : scanStore.load(snapshot, batches, model);
+        /** @type {Report['byPath']} */
         const byPath = new Map();
         for (const record of records) {
-          if (!byPath.has(record.input.path)) byPath.set(record.input.path, []);
-          byPath.get(record.input.path).push(record);
+          const group = byPath.get(record.input.path) || [];
+          group.push(record);
+          byPath.set(record.input.path, group);
         }
         if (cached.discarded) warnings.push(cached.discarded + ' 个旧批次的原文或配置已变化，已重新列为待扫描。');
         shown = 30;
@@ -296,12 +355,13 @@
         get('aiScanStorageWarning').textContent = scanStore.warning;
         get('aiScanStorageWarning').hidden = !scanStore.warning;
         render(); return report;
-      } catch (error) { if (ticket === opening) { report = null; status.textContent = error.message; } return null; }
+      } catch (error) { if (ticket === opening) { report = null; status.textContent = messageOf(error); } return null; }
       finally { if (ticket === opening) { loading = false; controls(); activity(); render(); } }
     }
+    /** @param {'new'|'resume'|'retry'} mode */
     async function scan(mode) {
       if (controller || loading || !targets?.[scope.value] || !available()) return;
-      if (mode !== 'new' && report && outdated(report)) { get('aiScanUpdate').click(); return; }
+      if (mode !== 'new' && report && outdated(report)) { control('aiScanUpdate', HTMLButtonElement).click(); return; }
       const request = new AbortController(); controller = request; controls(); activity();
       const active = () => controller === request;
       try {
@@ -336,18 +396,18 @@
           } catch (error) {
             if (!active()) return;
             if (!contextCurrent(run)) throw error;
-            run.outcomes.set(index, { result: previous || null, status: 'failed', error: error.message });
+            run.outcomes.set(index, { result: previous || null, status: 'failed', error: messageOf(error) });
             consecutiveFailures++;
           }
           updateReport(run); checkpoint(run); render(); controls();
           if (consecutiveFailures >= 2) break;
         }
         status.textContent = summary(run) + (run.findings.size ? ' 请逐条核对。' : ' 已扫描范围没有可展示的建议。');
-      } catch (error) { if (active()) status.textContent = error.message; }
+      } catch (error) { if (active()) status.textContent = messageOf(error); }
       finally { if (active()) { controller = null; controls(); activity(); render(); } }
     }
     start.addEventListener('click', () => scan('new'));
-    get('aiScanUpdate').addEventListener('click', async () => {
+    control('aiScanUpdate', HTMLButtonElement).addEventListener('click', async () => {
       if (controller || loading) return;
       const run = await prepareReport(false);
       if (!run || report !== run) return;
@@ -356,10 +416,10 @@
       status.textContent = '已复用 ' + done + ' 批，待扫描 ' + todo + ' 批，失败待重试 ' +
         (run.outcomes.size - done) + ' 批。' + (todo ? '点击“继续剩余批次”开始请求模型。' : '');
     });
-    get('aiScanResume').addEventListener('click', () => scan('resume'));
-    get('aiScanRetry').addEventListener('click', () => scan('retry'));
+    control('aiScanResume', HTMLButtonElement).addEventListener('click', () => scan('resume'));
+    control('aiScanRetry', HTMLButtonElement).addEventListener('click', () => scan('retry'));
     scope.addEventListener('change', () => prepareReport(false));
-    get('aiScanCancel').addEventListener('click', () => { stop(); status.textContent = '扫描已取消，保留已完成批次的结果。' + (report ? summary(report) : ''); render(); });
+    control('aiScanCancel', HTMLButtonElement).addEventListener('click', () => { stop(); status.textContent = '扫描已取消，保留已完成批次的结果。' + (report ? summary(report) : ''); render(); });
     A.events.on('document:changed', file => {
       if (!report || (!report.byPath.has(file.path) && file.path !== report.snapshot.path)) return;
       report.disk.set(file.path, file.disk);
@@ -382,5 +442,7 @@
     A.events.on('workspace:willChange', () => { stop(); clearTimeout(documentTimer); resetFilters(); report = null; status.textContent = ''; results.replaceChildren(); });
     return { open, running: () => Boolean(controller) || loading };
   }
-  root.DitaAiScan = { createController };
-})(window);
+  const api = { createController };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.DitaAiScan = api;
+})(typeof window === 'undefined' ? globalThis : window);
