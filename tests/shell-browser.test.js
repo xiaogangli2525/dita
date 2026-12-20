@@ -301,6 +301,11 @@ test('workspace shell preserves editing state across panels and delivery steps',
     assert.equal(await page.locator('#workspaceSidebar').isVisible(),false);
     assert.ok(body.x+body.width<=side.x+1 && body.height>=initial.height-20);
     assert.match(await page.locator('.diff-conditions').first().textContent(),/product=M100/);
+    await page.click('#reviewFind');
+    await page.fill('#reviewQuery', 'm100');
+    assert.match(await page.locator('#reviewPosition').textContent(), /匹配 [1-9]/);
+    assert.ok(await page.locator('#reviewPane .review-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.click('#reviewFindClose');
     const context=page.locator('.diff-context').first();
     await context.waitFor(); assert.equal(await context.evaluate(node=>node.open),false);
     await context.locator('summary').click(); assert.ok(await context.locator('pre').isVisible());
