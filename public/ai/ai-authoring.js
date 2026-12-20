@@ -11,7 +11,6 @@
    * @typedef {ReturnType<Composer['capture']>} Draft
    * @typedef {NonNullable<ReturnType<ReturnType<typeof DitaAiTaskStore.createTaskStore>['load']>>} Task
    * @typedef {Parameters<typeof DitaAiProposalView.turn>[2]} Turn
-   * @typedef {{path:string,source:string,title?:string,conditions?:readonly string[],xmlPath?:string,score:number,text:string}} Candidate
    * @param {Scanner[0] & Parameters<typeof DitaAiContext.createContext>[0] & {
    * state:Pick<import('../data-contracts').WorkspaceState,'root'|'currentBranch'|'selectedMap'>,
    * api:import('../contracts').WorkspaceApi,manual:Pick<ReturnType<typeof DitaManualService.createManualService>,'current'>,
@@ -22,6 +21,7 @@
     const view = root.DitaAiProposalView;
     const core = root.DitaAiEditCore, store = root.DitaDocumentStore, conversationCore = root.DitaAiConversation;
     const context = root.DitaAiContext.createContext(A), {required:get,control} = root.DitaAppDom, dialog = control('aiDialog', HTMLDialogElement);
+    const candidates = root.DitaAiCandidates.createView(get('aiCandidates'));
     const aiApply = control('aiApply', HTMLButtonElement);
     const aiCancel = control('aiCancel', HTMLButtonElement);
     const aiDiff = control('aiDiff', HTMLDetailsElement);
@@ -194,6 +194,7 @@
     }
     function clearResult() { failedTurn(null); checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
     function resetThread() {
+      candidates.clear();
       scanTask = null; transcript = []; recoveryBlocked = ''; recoveryMessage('');
       thread = selected ? conversationCore.create(selected) : null;
       get('aiConversation').replaceChildren(); get('aiConversation').hidden = true;
@@ -233,7 +234,7 @@
       token = A.api.token; filePath = hit.path; selection = hit; manual = null;
       choose(hit); scanTask = task; fresh();
       aiScope.value = 'selection';
-      get('aiCandidates').replaceChildren(); aiModel.value = '';
+      aiModel.value = '';
       const input = aiReply;
       dialog.showModal();
       if (finding.category === 'wording') {
@@ -249,31 +250,20 @@
     /** @param {{path:string,source:string}|{path:string,current:string}} file @param {string} query */
     function chooseDocument(file, query) {
       selected = { path: file.path, ...core.documentTarget('source' in file ? file.source : file.current, query) };
-      resetThread(); drawSource(); aiSource.open = false; get('aiCandidates').replaceChildren();
+      resetThread(); drawSource(); aiSource.open = false;
     }
-    /** @type {WeakMap<Snapshot,{map:ReturnType<typeof DitaAiScanCore.mapScopes>,notes:Map<string,ReturnType<typeof DitaAiScanCore.noteScopes>>}>} */
-    const scopeCache = new WeakMap();
-    /** @param {Candidate} hit */
-    function candidateLabel(hit) {
-      const conditions = new Set(hit.conditions);
-      if (manual) {
-        const scan = root.DitaAiScanCore;
-        let cache = scopeCache.get(manual);
-        if (!cache) {
-          cache = { map: scan.mapScopes(manual.map), notes: new Map() };
-          scopeCache.set(manual, cache);
-        }
-        const variants = [...(cache.map.get(hit.path) || [])];
-        if (variants.some(Boolean)) conditions.add('目录引用 · ' + variants.map(v => v || '无条件').join(' 或 '));
-        if (!cache.notes.has(hit.path)) cache.notes.set(hit.path, scan.noteScopes({ path: hit.path, current: hit.source }, manual.noteRules?.config));
-        for (const [path, label] of cache.notes.get(hit.path) || []) {
-          if (hit.xmlPath === path || hit.xmlPath?.startsWith(path + '/') || path.startsWith(hit.xmlPath + '/')) conditions.add(label);
-        }
-      }
-      return [hit.title, hit.path, [...conditions].join(' / ') || '片段未声明条件'].filter(Boolean).join(' · ');
+    /** @param {number} id @param {()=>void} select */
+    function selectCandidate(id, select) {
+      if (id !== generation || busy || connection.saving || !dialog.open) return;
+      try {
+        if (targetChanged()) throw Error('当前文档已变化，请返回原文档后再选择。');
+        fresh();
+        select();
+      } catch (error) { say(messageOf(error), true); }
     }
-    /** @param {string} instruction @param {number} id */
-    async function automaticTarget(instruction, id) {
+    /** @param {Draft} draft @param {number} id */
+    async function automaticTarget(draft, id) {
+      const { instruction } = draft;
       if (aiScope.value === 'selection') {
         if (!selection) throw Error('没有可用选区，请选择当前章节，或重新选择文字后打开 AI');
         choose(selection); return true;
@@ -286,27 +276,20 @@
       if (id !== generation || token !== A.api.token) return false;
       manual = result.snapshot || null;
       manualRecovery = remembered;
-      /** @type {Map<string,Candidate>} */
-      const files = new Map();
-      for (const hit of result.chapters) if (!files.has(hit.path)) files.set(hit.path, hit);
-      if (!files.size && manual) for (const file of manual.files.values()) {
-        try { core.inspect(file.current); files.set(file.path, { path: file.path, source: file.current, score: 0, text: file.path }); } catch { /* Non-topic dependencies are not edit targets. */ }
-      }
-      const hits = [...files.values()].sort((a, b) => b.score - a.score);
+      const hits = context.chapterChoices(result);
       if (hits.length === 1 || hits.length > 1 && hits[0].score > hits[1].score * 1.3 + 2) { chooseDocument(hits[0], instruction); return true; }
-      get('aiCandidates').replaceChildren();
-      for (const hit of hits.slice(0, 8)) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate'; button.textContent = candidateLabel(hit) + ' · ' + hit.text.slice(0, 160);
-        button.addEventListener('click', () => { try { chooseDocument(hit, instruction); fresh(); generate(); } catch (error) { say(messageOf(error), true); } });
-        get('aiCandidates').append(button);
-      }
-      say(hits.length ? '当前打开的是整份手册，有多个相关章节。先选一个章节，我会接着这条要求给出方案。' : '没有找到可编辑章节，请打开具体 Topic 后直接聊天。');
+      candidates.show(hits, manual, hit => selectCandidate(id, () => {
+        chooseDocument(hit, instruction);
+        void generate('', draft);
+      }), instruction);
+      say(hits.length ? '请选择章节继续本轮修改。输入框中的新草稿会保留。' : '没有找到可编辑章节，请打开具体 Topic 后直接聊天。');
       return false;
     }
     async function locate() {
       if (targetChanged()) { say('请先切换到当前文档的新任务，或返回原任务文档。', true); return; }
+      const draft = composer.capture();
       stop(); selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); drawSource();
-      const id = generation; busy = true; controls(); say('正在当前范围内定位原文…'); get('aiCandidates').replaceChildren();
+      const id = generation; busy = true; controls(); say('正在当前范围内定位原文…');
       try {
         if (aiScope.value === 'selection') {
           if (!selection) throw Error('没有可用选区，请关闭后选择文字，或切换到章节/手册搜索');
@@ -322,13 +305,13 @@
         if (id !== generation || token !== A.api.token) return;
         manual = result.snapshot || null;
         manualRecovery = remembered;
-        for (const hit of result.hits) {
-          const button = document.createElement('button'); button.type = 'button'; button.className = 'ai-candidate';
-          const title = document.createElement('strong'), excerpt = document.createElement('span');
-          title.textContent = candidateLabel(hit); excerpt.textContent = hit.text.slice(0, 240); button.append(title, excerpt);
-          button.addEventListener('click', () => { try { choose(hit); fresh(); if (aiReply.value.trim()) generate(); } catch (error) { selected = null; controls(); say(messageOf(error), true); } });
-          button.setAttribute('aria-pressed', 'false'); get('aiCandidates').append(button);
-        }
+        candidates.show(result.hits, manual, hit => selectCandidate(id, () => {
+          choose(hit);
+          fresh();
+          // Locate is also used before composing a message. Never submit later input on a click.
+          if (draft.instruction && draft.current()) void generate('', draft);
+          else { aiReply.focus(); scheduleSave(); }
+        }));
         say((result.hits.length ? '找到 ' + result.hits.length + ' 处候选，请选择需要修改的原文。' : '未找到匹配原文，请改用命令、参数或原文关键词。') + (result.truncated ? ' 已显示前 30 处，请缩小关键词范围。' : '') + (result.warnings.length ? ' ' + result.warnings.join('；') : ''));
       } catch (error) { if (id === generation) say(messageOf(error), true); }
       finally { if (id === generation) { busy = false; controls(); } }
@@ -409,7 +392,8 @@
       const id = ++generation, targetModel = aiModel.value.trim();
       try {
         fresh(); busy = true; controls(); say('正在结合当前内容处理这条要求…');
-        if (!selected && !await automaticTarget(instruction, id)) return;
+        candidates.clear();
+        if (!selected && !await automaticTarget(draft, id)) return;
         if (id !== generation) return;
         fresh(); if (!selected || !thread) throw Error('请先打开要修改的章节');
         const captured = selected, workspaceToken = token, conversation = thread.context(instruction);
@@ -509,7 +493,7 @@
       if (!resume) {
         if (token && (token !== A.api.token || filePath !== nextPath)) aiReply.value = '';
         selected = null; manual = null; manualRecovery = null; scanRecovery = false; token = A.api.token; filePath = nextPath; selection = capturedSelection; resetThread();
-        get('aiCandidates').replaceChildren(); aiScope.value = selection ? 'selection' : /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
+        aiScope.value = selection ? 'selection' : /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
         if (selection) choose(selection); else { drawSource(); say(warning || '', Boolean(warning)); }
       }
       drawSource(); dialog.showModal(); aiReply.focus();
@@ -559,7 +543,7 @@
       saveTask(); stop(); taskOwner = identity(A.state.activePath); filePath = A.state.activePath;
       selected = selection = manual = null; manualRecovery = null; scanRecovery = false;
       resetThread(); aiReply.value = ''; aiSearch.value = ''; aiModel.value = '';
-      get('aiCandidates').replaceChildren(); aiScope.value = /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
+      aiScope.value = /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
       const ticket = ++opening; busy = true; controls();
       try { if (!await restoreTask(ticket) && ticket === opening) { drawSource(); say('已切换任务，可直接输入要求。'); } }
       finally { if (ticket === opening) { busy = false; controls(); aiReply.focus(); } }
@@ -585,10 +569,10 @@
       if (selected?.kind === 'document' || recoveryBlocked) { filePath = selected?.path || filePath; selected = selection = manual = null; aiScope.value = /\.ditamap$/i.test(filePath) ? 'manual' : 'topic'; }
       manualRecovery = null; scanRecovery = false; resetThread(); aiReply.value = draft; storageMessage(); drawSource(); controls(); scheduleSave(); aiReply.focus(); say('可以直接输入新的修改要求。');
     });
-    aiSearch.addEventListener('input', scheduleSave);
-    aiModel.addEventListener('input', () => { if (get('aiConversation').children.length) resetThread(); else failedTurn(null); controls(); scheduleSave(); });
+    aiSearch.addEventListener('input', () => { candidates.clear(); scheduleSave(); });
+    aiModel.addEventListener('input', () => { candidates.clear(); if (get('aiConversation').children.length) resetThread(); else failedTurn(null); controls(); scheduleSave(); });
     document.querySelectorAll('[data-ai-start]').forEach(button => button.addEventListener('click', () => { aiReply.value = button.getAttribute('data-ai-start') || ''; controls(); send(); }));
-    aiScope.addEventListener('change', () => { const expanded = aiTask.open; selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); aiTask.open = expanded; drawSource(); get('aiCandidates').replaceChildren(); scheduleSave(); });
+    aiScope.addEventListener('change', () => { const expanded = aiTask.open; selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); aiTask.open = expanded; drawSource(); scheduleSave(); });
     dialog.addEventListener('cancel', event => { event.preventDefault(); if (preview) restoreReview(); else close(); });
     dialog.addEventListener('close', () => { if (!dialog.open && opener) close(); });
     A.events.on('workspace:willChange', () => { saveTask(); clearTimeout(saveTimer); taskOwner = null; stop(); selected = selection = manual = null; manualRecovery = null; scanRecovery = false; resetThread(); aiReply.value = ''; aiModel.value = ''; close(); });

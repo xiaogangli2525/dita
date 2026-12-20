@@ -23,10 +23,11 @@
     // Identical text can be a new draft. Only consume the revision that was sent.
     function capture() {
       const sent = revision, value = input.value;
+      const current = () => !composing && sent === revision && input.value === value;
       return {
-        instruction: value.trim(),
+        instruction: value.trim(), current,
         consume() {
-          if (!composing && sent === revision && input.value === value) input.value = '';
+          if (current()) input.value = '';
         }
       };
     }

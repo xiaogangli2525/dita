@@ -13,6 +13,7 @@
       '/ai/ai-task-store.js',
       '/ai/ai-task-recovery.js',
       '/ai/ai-context.js',
+      '/ai/ai-candidates.js',
       '/ai/ai-connection.js',
       '/ai/ai-scan-store.js',
       '/ai/ai-scan-queue.js',
