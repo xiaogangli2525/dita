@@ -63,7 +63,99 @@
     }
     return { row, input, jump, one };
   }
-  const api = { turn, changeRow };
+  /** @typedef {import('./ai-contracts').AiAppliedResult} Result
+   * @param {HTMLDialogElement} dialog
+   * @param {{changed():void, clearHighlight():void, docked():boolean, report(error:unknown):void,
+   * apply(id:string):void}} actions */
+  function createReview(dialog, actions) {
+    const { required: get, control } = root.DitaAppDom;
+    const aiApply = control('aiApply', HTMLButtonElement);
+    const aiDiff = control('aiDiff', HTMLDetailsElement);
+    const changes = get('aiChanges');
+    /** @type {Set<string>} */
+    const checked = new Set();
+    let generation = 0;
+    const back = dialog.ownerDocument.createElement('button');
+    back.type = 'button'; back.className = 'ai-return'; back.textContent = '返回 AI 提案';
+    dialog.append(back);
+    /** @type {{jump:HTMLElement,scroll:number}|null} */
+    let preview = null;
+
+    function restoreReview() {
+      if (!preview) return;
+      actions.clearHighlight();
+      dialog.classList.remove('ai-peek');
+      dialog.scrollTop = preview.scroll;
+      preview.jump.focus({ preventScroll: true });
+      preview = null;
+    }
+    back.addEventListener('click', restoreReview);
+
+    function clear() {
+      generation++;
+      restoreReview();
+      checked.clear();
+      get('aiReview').hidden = true;
+      changes.replaceChildren();
+    }
+    /** @param {boolean} locked @param {boolean} pending */
+    function update(locked, pending) {
+      changes.querySelectorAll('input,button').forEach(node => {
+        if (!(node instanceof HTMLInputElement || node instanceof HTMLButtonElement)) return;
+        node.disabled = locked || (node.dataset.applyOne !== undefined && !checked.has(node.dataset.applyOne));
+      });
+      aiApply.textContent = '应用已选 ' + checked.size + ' 处';
+      aiApply.disabled = locked || !checked.size || !pending;
+    }
+    /** @param {Result} result @param {string} source @param {readonly string[]|undefined} restored
+     * @param {(change:Result['changes'][number], current:()=>boolean)=>Promise<void>} locate */
+    function render(result, source, restored, locate) {
+      clear();
+      const ticket = generation;
+      const current = () => ticket === generation;
+      aiDiff.open = result.changes.length > 1 || result.changes.some(change => change.reviewFlags.length);
+      get('aiReview').hidden = !result.changes.length;
+      get('aiReviewTitle').textContent = '修改提案 · ' + result.changes.length + ' 处';
+      const flags = [...new Set(result.changes.flatMap(change => change.reviewFlags))];
+      get('aiTechnicalReview').hidden = !flags.length; get('aiTechnicalReview').textContent = '请核对技术信息：' + flags.join('、') + '。请逐项核实后勾选。未选修改会保留。';
+      for (const change of result.changes) {
+        const { row, input, jump, one } = changeRow(dialog.ownerDocument, change, source, result.changes.length > 1);
+        input.checked = !change.reviewFlags.length && (!restored || restored.includes(change.id));
+        if (input.checked) checked.add(change.id);
+        input.addEventListener('change', () => {
+          if (!current() || input.disabled) return;
+          if (input.checked) checked.add(change.id); else checked.delete(change.id);
+          actions.changed();
+        });
+        jump.addEventListener('click', async () => {
+          if (!current() || jump.disabled) return;
+          try {
+            if (!actions.docked()) {
+              preview = { jump, scroll: dialog.scrollTop };
+              dialog.classList.add('ai-peek');
+              back.focus();
+            }
+            await locate(change, current);
+          } catch (error) {
+            if (!current()) return;
+            restoreReview();
+            actions.report(error);
+          }
+        });
+        one?.addEventListener('click', () => {
+          if (current() && !one.disabled && checked.has(change.id)) actions.apply(change.id);
+        });
+        changes.append(row);
+      }
+      get('aiAcceptArea').hidden = !result.changes.length;
+    }
+    function previous() {
+      get('aiReviewTitle').textContent = '上一轮提案 · ' + changes.childElementCount + ' 处';
+    }
+    return { render, update, clear, previous, restoreReview, previewing: () => Boolean(preview),
+      checked: /** @type {ReadonlySet<string>} */ (checked) };
+  }
+  const api = { turn, changeRow, createReview };
   if (typeof module !== 'undefined') module.exports = api;
   else root.DitaAiProposalView = api;
 })(typeof window === 'undefined' ? globalThis : window);

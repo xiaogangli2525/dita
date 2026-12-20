@@ -26,7 +26,9 @@ declare global {
   var DitaNoteRules: typeof import('../public/note-rules');
   var DitaFootnotes: typeof import('../public/footnotes');
   var DitaApplication: typeof import('../public/application');
+  var DitaTemplateEditor: typeof import('../public/delivery/template-editor');
   var DitaDeliveryTemplates: typeof import('../public/delivery/delivery-templates');
+  var DitaEditorFormat: typeof import('../public/editor/editor-format');
   var DitaEditorTools: typeof import('../public/editor/editor-tools');
   var DitaAiScan: typeof import('../public/ai/ai-scan');
   var DitaAiAuthoring: typeof import('../public/ai/ai-authoring');
