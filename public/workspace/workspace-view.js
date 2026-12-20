@@ -6,8 +6,9 @@
    * @typedef {{status:HTMLElement,visualEditor:HTMLElement,tabs:HTMLElement,viewTabs:Iterable<HTMLElement>,branchSelect:HTMLSelectElement,
    * repositorySelect:HTMLSelectElement,outline:HTMLElement,workspaceSearchInput:HTMLInputElement,workspaceSearchResults:HTMLElement,
    * outlineFilter:HTMLInputElement,outlineCount:HTMLElement,outlineNoMatches:HTMLElement,
-   * mapView:HTMLElement,outlineView:HTMLElement,searchView:HTMLElement} & Record<'saveButton'|'saveAsButton'|'downloadButton'|'validateButton'|
-   * 'sourceButton'|'visualButton'|'previewButton'|'reviewButton'|'exportMenuButton',HTMLButtonElement>} ViewElements
+   * mapView:HTMLElement,outlineView:HTMLElement,searchView:HTMLElement} & Record<'saveButton'|'validateButton'|
+   * 'sourceButton'|'visualButton'|'previewButton'|'reviewButton'|'exportMenuButton',HTMLButtonElement>
+   * & Pick<ReturnType<typeof DitaAppDom.createDom>,'saveAsButton'|'downloadButton'>} ViewElements
    * @param {{state:import('../data-contracts').WorkspaceState & {activeView:string},dom:ViewElements,ditaCore:typeof DitaVisualCore,
    * documentLabel(file:FileState):string,saving:boolean,authorNotes?:{syncMode():void},footnotes?:{scheduleRefresh():void}}} A
    * @param {{openFile(path:string):Promise<FileState|null>,closeFile(path:string):void,setMode(mode:'visual'|'preview'):void}} actions */

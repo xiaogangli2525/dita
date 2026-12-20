@@ -29,6 +29,7 @@
     "lib/save-recovery.js",
     "types/backend-boundaries.test.ts",
     "lib/ai-provider.js",
+    "public/app.js",
     "public/document-store.js",
     "public/xml-source.js",
     "public/diff-core.js",

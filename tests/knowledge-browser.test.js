@@ -242,7 +242,8 @@ test('real HTTP knowledge delivery works across repositories and from a moved of
   await page.evaluate(mapPath => window.DitaApp.openFile(mapPath), mapPath);
   await t.test('the workbench defers optional controllers until the first feature is opened', async () => {
     assert.deepEqual(await page.evaluate(() => [window.DitaKnowledge, window.DitaAiAuthoring, window.DitaTemplatePdf, window.DitaTemplateWord].map(Boolean)), [false, false, false, false]);
-    await page.click('#knowledgeButton');
+    await page.click('[data-menu=file]');
+    await page.getByRole('menuitem', { name: '发布知识库' }).click();
     await page.locator('#knowledgeAdd:not([disabled])').waitFor();
     await page.click('#knowledgeClose');
     assert.deepEqual(await page.evaluate(() => [window.DitaKnowledge, window.DitaAiAuthoring, window.DitaTemplatePdf, window.DitaTemplateWord].map(Boolean)), [true, false, false, false]);

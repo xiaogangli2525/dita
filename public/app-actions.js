@@ -12,12 +12,13 @@
    * repositorySelect:HTMLSelectElement,branchSelect:HTMLSelectElement,reviewScope:HTMLSelectElement,
    * htmlPreviewFrame:HTMLIFrameElement,htmlPreviewPane:HTMLElement,mdPreviewContent:HTMLElement,mdPreviewPane:HTMLElement}
    * & Record<'acceptAllButton'|'addTopicheadButton'|'addTopicrefButton'|'authorRedoButton'|'authorUndoButton'|
-   * 'closeHtmlPreviewButton'|'closeMdPreviewButton'|'closeReviewButton'|'demoteMapButton'|'downloadButton'|
-   * 'exportHtmlButton'|'exportMdButton'|'exportMenuButton'|'formatButton'|'insertElementButton'|
-   * 'moveMapDownButton'|'moveMapUpButton'|'newDocumentButton'|'previewButton'|'previewHtmlButton'|
-   * 'previewMdButton'|'promoteMapButton'|'redoButton'|'rejectAllButton'|'removeMapButton'|
-   * 'reviewButton'|'saveAsButton'|'saveButton'|'sourceButton'|'undoButton'|
-   * 'validateButton'|'visualButton',HTMLButtonElement>} Controls
+   * 'closeHtmlPreviewButton'|'closeMdPreviewButton'|'closeReviewButton'|'demoteMapButton'|
+   * 'exportMenuButton'|'formatButton'|'insertElementButton'|
+   * 'moveMapDownButton'|'moveMapUpButton'|'newDocumentButton'|'previewButton'|
+   * 'promoteMapButton'|'redoButton'|'rejectAllButton'|'removeMapButton'|
+   * 'reviewButton'|'saveButton'|'sourceButton'|'undoButton'|
+   * 'validateButton'|'visualButton',HTMLButtonElement>
+   * & Pick<ReturnType<typeof DitaAppDom.createDom>,'saveAsButton'|'downloadButton'|'exportHtmlButton'|'previewHtmlButton'|'exportMdButton'|'previewMdButton'>} Controls
    * @param {{state:Pick<import('./data-contracts').WorkspaceState,'activePath'|'filesMap'|'mode'|'selectedMap'> & {selectedVisualElement:Element|null},
    * dom:Controls, setStatus(text:string,error?:boolean):void,setFileContent(file:FileState,content:string):boolean,
    * setMode(mode:Mode):void,openFile(path:string):Promise<unknown>,undoFile():void,redoFile():void,markDirty(event:Event):void,
