@@ -79,6 +79,26 @@ test('real author compatibility and DITAVAL delivery share captured source and o
   await selectFilter('filters/release.ditaval');const response=page.waitForResponse(r=>new URL(r.url()).searchParams.get('path')==='filters/invalid.ditaval');release();await response;
   await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));assert.equal(await page.locator('#exportFilter').inputValue(),'filters/release.ditaval');assert.equal(await page.locator('#modelExportError').innerText(),'');await page.unroute(matcher,handler);
  });
+ await t.test('a missing remembered DITAVAL requires explicit selection before delivery', async () => {
+  await page.click('#modelExportCancel');
+  const file = path.join(repo, 'filters/release.ditaval');
+  await fs.rename(file, file + '.bak');
+  try {
+   await page.click('#exportMenuButton');
+   await page.locator('#exportFilter:not(:disabled)').waitFor();
+   assert.equal(await page.locator('#exportFilter').inputValue(), 'filters/release.ditaval');
+   assert.equal(await page.evaluate(() => document.activeElement.id), 'exportFilter');
+   assert.match(await page.locator('#modelExportError').innerText(), /release\.ditaval/);
+   assert.equal(await page.locator('#modelExportForm [value=download]').isDisabled(), true);
+   await selectFilter('');
+   assert.equal(await page.locator('#exportFilter').inputValue(), '');
+  } finally {
+   await fs.rename(file + '.bak', file);
+   await page.click('#modelExportCancel');
+  }
+  await delivery();
+  await selectFilter('filters/release.ditaval');
+ });
  for(const format of ['html','pdf','docx'])await t.test('profile applies to '+format+' and delivery records its exact input hash',async()=>{
   if(!await page.locator('#modelExportDialog').isVisible())await delivery();await page.selectOption('#exportFormat',format);
   const waiting=page.waitForEvent('download',{timeout:60000});await page.click('#modelExportForm [value=download]');const download=await waiting,bytes=await fs.readFile(await download.path());
