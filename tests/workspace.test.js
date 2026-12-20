@@ -98,3 +98,20 @@ test('one document mutation boundary preserves disk/baseline through edit, undo 
   editDocument(file, '<new/>', { historyMeta: { reviewDecisionsBefore: new Map(), reviewDecisionsAfter: new Map([[1, 'accept']]) } });
   assert.equal(travelHistory(file, 'undo').reviewDecisionsAfter.get(1), 'accept');
 });
+
+test('document search ranks exact names first and combines title and path without reordering the tabs', () => {
+  const { matchDocuments } = require('../public/workspace/document-tabs');
+  const entries = [
+    { path: 'backup/old_uart.dita', name: '旧 UART 设置', modified: true },
+    { path: 'en/uart.dita', name: 'UART settings', modified: false },
+    { path: 'cn/uart.dita', name: 'UART 设置', modified: true },
+    { path: 'cn/uart_b.dita', name: 'UART 设置', modified: false }
+  ];
+  const search = (query, dirty = false) => matchDocuments(entries, query, dirty).map(item => item.path);
+  assert.deepEqual(search('UART.DITA'), ['en/uart.dita', 'cn/uart.dita', 'backup/old_uart.dita']);
+  assert.deepEqual(search('UART 设置'), ['cn/uart.dita', 'cn/uart_b.dita', 'backup/old_uart.dita']);
+  assert.deepEqual(search('  设置   CN/ ', true), ['cn/uart.dita']);
+  assert.deepEqual(search('en/', true), []);
+  assert.deepEqual(search('', true), ['backup/old_uart.dita', 'cn/uart.dita']);
+  assert.deepEqual(search('  '), ['backup/old_uart.dita', 'en/uart.dita', 'cn/uart.dita', 'cn/uart_b.dita']);
+});
