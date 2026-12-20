@@ -78,13 +78,20 @@
       row.hidden = !draft;
       row.querySelector('details')?.removeAttribute('open');
       get('aiFailedInstruction').textContent = draft?.instruction || '';
-      if (draft && proposal) get('aiReviewTitle').textContent = '上一轮提案 · ' + get('aiChanges').childElementCount + ' 处';
+      if (draft && proposal) review.previous();
     }
-    /** @type {Set<string>} */
-    const checked = new Set();
+
     const composer = root.DitaAiComposer.bind(aiReply, aiSend, () => { controls(); scheduleSave(); }, send);
     const home = dialog.parentNode, anchor = dialog.nextSibling;
     let docked = false;
+    const review = view.createReview(dialog, {
+      changed() { controls(); saveTask(); },
+      clearHighlight: () => A.bodyNavigation.clearHighlight(),
+      docked: () => docked,
+      report: error => say(messageOf(error), true),
+      apply: id => { void apply('', id); }
+    });
+    const { checked, restoreReview } = review;
     function undock() {
       if (!docked) return;
       docked = false; dialog.classList.remove('ai-docked');
@@ -182,19 +189,15 @@
       aiUseCurrent.hidden = !targetChanged();
       aiUseCurrent.disabled = locked;
       aiLocate.disabled = locked; aiCancel.hidden = !busy;
-      get('aiChanges').querySelectorAll('input,button').forEach(node => {
-        if (!(node instanceof HTMLInputElement || node instanceof HTMLButtonElement)) return;
-        node.disabled = locked || Boolean(recoveryBlocked) || (node.dataset.applyOne !== undefined && !checked.has(node.dataset.applyOne));
-      });
-      aiApply.textContent = '应用已选 ' + checked.size + ' 处';
-      aiApply.disabled = locked || !checked.size || !proposal || Boolean(recoveryBlocked); control('aiInputs', HTMLFieldSetElement).disabled = locked; aiSettingsButton.disabled = locked || scanner.running();
+      review.update(locked || Boolean(recoveryBlocked), Boolean(proposal));
+      control('aiInputs', HTMLFieldSetElement).disabled = locked; aiSettingsButton.disabled = locked || scanner.running();
       aiScanButton.disabled = locked || !filePath || !configuration;
       get('aiComposer').hidden = false; aiReply.disabled = connection.saving;
       get('aiStatus').hidden = true; get('aiWelcome').hidden = continued || busy;
       aiSend.disabled = locked || missingSelection() || (targetChanged() && !selected) || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !aiReply.value.trim();
       dialog.setAttribute('aria-busy', String(busy));
     }
-    function clearResult() { failedTurn(null); checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
+    function clearResult() { failedTurn(null); review.clear(); proposal = null; controls(); }
     function resetThread() {
       candidates.clear();
       scanTask = null; transcript = []; recoveryBlocked = ''; recoveryMessage('');
@@ -328,65 +331,22 @@
       if (record) transcript.push({ kind: 'applied', text });
       const note = document.createElement('p'); note.className = 'ai-applied'; note.textContent = text; get('aiConversation').append(note);
     }
-    const back = document.createElement('button');
-    back.type = 'button'; back.className = 'ai-return'; back.textContent = '返回 AI 提案';
-    dialog.append(back);
-    /** @type {{jump:HTMLElement,scroll:number}|null} */
-    let preview = null;
-
-    function restoreReview() {
-      if (!preview) return;
-      A.bodyNavigation.clearHighlight();
-      dialog.classList.remove('ai-peek');
-      dialog.scrollTop = preview.scroll;
-      preview.jump.focus({ preventScroll: true });
-      preview = null;
-    }
-    back.addEventListener('click', restoreReview);
     /** @param {import('./ai-contracts').AiAppliedResult} result @param {readonly string[]} [restored] */
     function renderResult(result, restored) {
       if (!selected) throw Error('请先定位要修改的原文。');
-      const blocks = result.changes.length ? core.inspect(selected.source) : [];
-      aiDiff.open = result.changes.length > 1 || result.changes.some(change => change.reviewFlags.length);
-      get('aiReview').hidden = !result.changes.length;
-      get('aiReviewTitle').textContent = '修改提案 · ' + result.changes.length + ' 处';
-      const flags = [...new Set(result.changes.flatMap(change => change.reviewFlags))];
-      get('aiTechnicalReview').hidden = !flags.length; get('aiTechnicalReview').textContent = '请核对技术信息：' + flags.join('、') + '。请逐项核实后勾选。未选修改会保留。';
-      for (const change of result.changes) {
-        const { row, input, jump, one } = view.changeRow(dialog.ownerDocument, change, selected.source, result.changes.length > 1);
-        input.checked = !change.reviewFlags.length && (!restored || restored.includes(change.id));
-        if (input.checked) checked.add(change.id);
-        input.addEventListener('change', () => {
-          if (input.checked) checked.add(change.id); else checked.delete(change.id);
-          controls(); saveTask();
-        });
-        jump.addEventListener('click', async () => {
-          const captured = selected;
-          if (!captured) return;
-          try {
-            fresh();
-            if (!docked) {
-              preview = { jump, scroll: dialog.scrollTop };
-              dialog.classList.add('ai-peek'); back.focus();
-            }
-            const block = core.target(captured.source, change.start, change.end, blocks);
-            try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source, change.text, change); }
-            catch {
-              if (captured !== selected) return;
-              fresh();
-              await A.navigateToSource(captured.path, change.start, change.end, captured.source.slice(change.start, change.end), captured.source);
-            }
-          } catch (error) { restoreReview(); say(messageOf(error), true); }
-        });
-        if (one) {
-          const original = proposal;
-          one.addEventListener('click', () => {
-            if (original === proposal && input.checked) void apply('', change.id);
-          });
+      const captured = selected;
+      const blocks = result.changes.length ? core.inspect(captured.source) : [];
+      review.render(result, captured.source, restored, async (change, current) => {
+        if (captured !== selected) return;
+        fresh();
+        const block = core.target(captured.source, change.start, change.end, blocks);
+        try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source, change.text, change); }
+        catch {
+          if (!current() || captured !== selected) return;
+          fresh();
+          await A.navigateToSource(captured.path, change.start, change.end, captured.source.slice(change.start, change.end), captured.source);
         }
-        get('aiChanges').append(row);
-      }
-      get('aiAcceptArea').hidden = !result.changes.length;
+      });
     }
     async function generate(applyCommand = '', draft = composer.capture()) {
       if (busy || connection.saving || (targetChanged() && !selected)) return;
@@ -580,7 +540,7 @@
     aiModel.addEventListener('input', () => { candidates.clear(); if (get('aiConversation').children.length) resetThread(); else failedTurn(null); controls(); scheduleSave(); });
     document.querySelectorAll('[data-ai-start]').forEach(button => button.addEventListener('click', () => { aiReply.value = button.getAttribute('data-ai-start') || ''; controls(); send(); }));
     aiScope.addEventListener('change', () => { const expanded = aiTask.open; selected = null; manual = null; manualRecovery = null; scanRecovery = false; resetThread(); aiTask.open = expanded; drawSource(); scheduleSave(); });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); if (preview) restoreReview(); else close(); });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); if (review.previewing()) restoreReview(); else close(); });
     dialog.addEventListener('close', () => { if (!dialog.open && opener) close(); });
     A.events.on('workspace:willChange', () => { saveTask(); clearTimeout(saveTimer); taskOwner = null; stop(); selected = selection = manual = null; manualRecovery = null; scanRecovery = false; resetThread(); aiReply.value = ''; aiModel.value = ''; close(); });
     A.events.on('document:changed', () => {

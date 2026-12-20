@@ -209,7 +209,21 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.equal(await page.locator('#aiApply').isEnabled(), true); assert.match(await page.locator('#aiRecoveryStatus').innerText(), /已恢复/);
     assert.equal(received.length, requests); assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original);
     assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /browser-test-secret/);
+    const previous = await page.locator('#aiChanges .ai-change').first().elementHandle();
     await page.fill('#aiReply', '继续简短'); await page.click('#aiSend'); await page.locator('#aiApply:enabled').waitFor();
+    await previous.evaluate(row => {
+      if (row.isConnected) throw Error('Expected the previous review to be detached');
+      const input = row.querySelector('input');
+      input.disabled = false;
+      input.checked = false;
+      input.dispatchEvent(new Event('change'));
+      const jump = row.querySelector('button');
+      jump.disabled = false;
+      jump.click();
+    });
+    assert.equal(await page.locator('#aiApply').isEnabled(), true);
+    assert.equal(await page.locator('#aiDialog.ai-peek').count(), 0);
+    await previous.dispose();
     assert.deepEqual(received.at(-1).conversation.instructions, ['润色']);
     assert.ok(received.at(-1).conversation.previousResult.edits.some(edit => edit.after.includes('发起')));
   });
