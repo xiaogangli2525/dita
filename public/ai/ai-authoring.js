@@ -113,8 +113,10 @@
     /** @param {string} path */
     const identity = path => ({ root: A.state.root, branch: A.state.currentBranch, path });
     function storageMessage() { get('aiTaskStorageWarning').textContent = taskStore.warning; get('aiTaskStorageWarning').hidden = !taskStore.warning; }
+    const missingSelection = () => aiScope.value === 'selection' && !selected && !selection;
     function saveTask() {
       clearTimeout(saveTimer);
+      if (missingSelection()) return;
       if (!taskOwner || taskOwner.root !== A.state.root || taskOwner.branch !== A.state.currentBranch || !filePath) return;
       taskStore.save(taskOwner, { filePath, scope: aiScope.value, reply: aiReply.value, search: aiSearch.value, model: aiModel.value,
         target: selected && { path: selected.path, source: selected.source, start: selected.start, end: selected.end, kind: selected.kind === 'document' ? 'document' : 'range', query: selected.query || '' },
@@ -189,7 +191,7 @@
       aiScanButton.disabled = locked || !filePath || !configuration;
       get('aiComposer').hidden = false; aiReply.disabled = connection.saving;
       get('aiStatus').hidden = true; get('aiWelcome').hidden = continued || busy;
-      aiSend.disabled = locked || (targetChanged() && !selected) || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !aiReply.value.trim();
+      aiSend.disabled = locked || missingSelection() || (targetChanged() && !selected) || Boolean(recoveryBlocked) || !configuration?.available || !filePath || !aiReply.value.trim();
       dialog.setAttribute('aria-busy', String(busy));
     }
     function clearResult() { failedTurn(null); checked.clear(); proposal = null; get('aiReview').hidden = true; get('aiChanges').replaceChildren(); controls(); }
@@ -368,7 +370,7 @@
               dialog.classList.add('ai-peek'); back.focus();
             }
             const block = core.target(captured.source, change.start, change.end, blocks);
-            try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source, change.text); }
+            try { await A.bodyNavigation.node(captured.path, block.xmlPath, captured.source, change.text, change); }
             catch {
               if (captured !== selected) return;
               fresh();
@@ -485,7 +487,7 @@
       saveTask();
       let capturedSelection = null, warning = ''; const nextPath = context.currentPath() || A.state.selectedMap || '';
       try { capturedSelection = context.captureSelection(); } catch (error) { warning = messageOf(error); }
-      let resume = Boolean(selected && token === A.api.token && (filePath === nextPath || selected.path === nextPath));
+      let resume = Boolean(!warning && selected && token === A.api.token && (filePath === nextPath || selected.path === nextPath));
       if (resume && selected && capturedSelection && (selected.path !== capturedSelection.path || selected.start !== capturedSelection.start || selected.end !== capturedSelection.end)) resume = false;
       if (resume) try { fresh(); } catch { resume = false; }
       stop(); opener = document.activeElement;
@@ -493,14 +495,19 @@
       if (!resume) {
         if (token && (token !== A.api.token || filePath !== nextPath)) aiReply.value = '';
         selected = null; manual = null; manualRecovery = null; scanRecovery = false; token = A.api.token; filePath = nextPath; selection = capturedSelection; resetThread();
-        aiScope.value = selection ? 'selection' : /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
-        if (selection) choose(selection); else { drawSource(); say(warning || '', Boolean(warning)); }
+        aiScope.value = selection || warning ? 'selection' : /\.ditamap$/i.test(filePath) ? 'manual' : 'topic';
+        if (selection) choose(selection);
+        else {
+          drawSource();
+          if (warning) aiTask.open = true;
+          say(warning ? warning + '。请重新选择正文或手动切换定位范围。' : '', Boolean(warning));
+        }
       }
       drawSource(); dialog.showModal(); aiReply.focus();
       const id = ++opening;
       try {
         busy = !resume; controls();
-        if (!resume && !capturedSelection) await restoreTask(id);
+        if (!resume && !capturedSelection && !warning) await restoreTask(id);
         if (id !== opening || !dialog.open) return;
         const response = await A.api.request('/api/ai/config'); if (!response.ok) throw Error(await A.api.error(response));
         const value = await response.json(); if (id !== opening || !dialog.open) return;

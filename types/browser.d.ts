@@ -111,6 +111,7 @@ declare global {
   var DitaReviewSession: typeof import('../public/review/review-session');
   var DitaReviewNavigation: typeof import('../public/review/review-navigation');
   var DitaReviewView: typeof import('../public/review/review-view');
+  var DitaTextProjection: typeof import('../public/editor/text-projection');
   var DitaReviewMarkup: typeof import('../public/review/review-markup');
   var DitaReview: typeof import('../public/review/review');
   var DitaReviewLocations: typeof import('../public/review/review-locations');
