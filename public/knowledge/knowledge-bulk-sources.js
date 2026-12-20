@@ -2,7 +2,7 @@
 'use strict';
 (function (root) {
   /** @typedef {import('./knowledge-contracts').KnowledgeRecipe} Recipe
-   * @typedef {{root:string,branch:string,maps:{path:string,title:string}[],filters:string[]}} Catalog
+   * @typedef {import('./knowledge-contracts').KnowledgeCatalog} Catalog
    * @typedef {{path:string,name:string,element:HTMLElement,check:HTMLInputElement,details:HTMLElement,failed?:boolean,catalog?:Catalog,entry?:HTMLSelectElement,filter?:HTMLSelectElement}} Row
    * @typedef {{knowledgeBulkDialog:HTMLDialogElement, knowledgeBulkRows:HTMLElement, knowledgeBulkStatus:HTMLElement,
    * knowledgeBulkSearch:HTMLInputElement,knowledgeBulkLocate:HTMLButtonElement,knowledgeBulkAll:HTMLInputElement, knowledgeBulkAdd:HTMLButtonElement, knowledgeBulkRead:HTMLButtonElement,
@@ -25,6 +25,7 @@
 
     const visible = () => rows.filter(row => !row.element.hidden);
     function controls() {
+      list.setAttribute('aria-busy', String(!!job));
       const query = search.value.trim().toLowerCase();
       for (const row of rows) {
         row.element.hidden = !row.name.toLowerCase().includes(query);
@@ -91,23 +92,20 @@
       const pending = selected().filter(row => !row.catalog);
       const controller = new AbortController(), workspace = A.api.token;
       job = controller; controls();
-      const current = () => job === controller && workspace === A.api.token && dialog.open;
+      let done = 0;
+      info.textContent = '已处理 0/' + pending.length;
       try {
-        for (const [i, row] of pending.entries()) {
-          info.textContent = '正在读取 ' + (i + 1) + '/' + pending.length + ' · ' + row.name;
+        await root.DitaKnowledgeBatch.readCatalogs(A.api, pending, controller.signal, (row, result) => {
+          if (job !== controller || workspace !== A.api.token || !dialog.open) return;
+          info.textContent = '已处理 ' + (++done) + '/' + pending.length + ' · ' + row.name;
           try {
-            const response = await A.api.request('/api/knowledge/catalog', { method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ repositoryRoot: row.path }), signal: controller.signal });
-            if (!response.ok) throw Error(await A.api.error(response));
-            const data = await response.json();
-            if (!current()) return;
-            choices(row, data);
+            if ('error' in result) throw result.error;
+            choices(row, result.data);
           } catch (cause) {
-            if (!current()) return;
             row.failed = true;
             row.details.textContent = '读取失败，可重新读取或取消勾选：' + (cause instanceof Error ? cause.message : String(cause));
           }
-        }
+        });
       } finally { if (job === controller) { job = null; controls(); } }
     }
     function close() { job?.abort(); job = null; if (dialog.open) dialog.close(); }

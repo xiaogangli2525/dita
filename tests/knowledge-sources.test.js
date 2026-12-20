@@ -317,3 +317,38 @@ test('invalid publication inputs fail before starting the response or index buil
     await assert.rejects(handle(req, res, '/api/knowledge/publish'), { status: 400, message: error });
   }
 });
+
+test('catalog queue uses both slots, binds out-of-order responses to their own rows and retries only 429', async () => {
+  const { readCatalogs } = require('../public/knowledge/knowledge-batch');
+  const rows = ['slow', 'busy', 'unavailable', 'fast'].map(path => ({ path }));
+  const calls = [], completed = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const api = { token: 'catalog', error: response => response.text(), async request(url, { body }) {
+    const name = JSON.parse(body).repositoryRoot;
+    calls.push(name);
+    if (name === 'slow') await gate;
+    if (name === 'busy' && calls.length === 2) return new Response('busy', { status: 429 });
+    if (name === 'unavailable') return new Response('not ready', { status: 503 });
+    return Response.json({ root: name });
+  } };
+  const job = readCatalogs(api, rows, new AbortController().signal, (row, result) => {
+    completed.push([row.path, result.data?.root || result.error.message]);
+    if (row.path === 'fast') release();
+  });
+  assert.deepEqual(calls, ['slow', 'busy']);
+  await job;
+  assert.deepEqual(calls, ['slow', 'busy', 'busy', 'unavailable', 'fast']);
+  assert.deepEqual(completed, [['busy', 'busy'], ['unavailable', 'not ready'], ['fast', 'fast'], ['slow', 'slow']]);
+});
+test('catalog cancellation and workspace changes discard both late responses and stop the queue', async () => {
+  const { readCatalogs } = require('../public/knowledge/knowledge-batch');
+  for (const reason of ['abort', 'switch']) {
+    const controller = new AbortController(), rows = ['a', 'b', 'c'].map(path => ({ path }));
+    let calls = 0;
+    const api = { token: 'original', async request() { calls++; return Response.json({}); } };
+    const job = readCatalogs(api, rows, controller.signal, () => assert.fail('late response'));
+    if (reason === 'abort') controller.abort(); else api.token = 'switched';
+    await job; assert.equal(calls, 2);
+  }
+});

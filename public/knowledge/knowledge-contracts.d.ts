@@ -1,5 +1,9 @@
 export interface FrameSetting { readonly kind:string; readonly value:number }
 import type { DeliveryReport } from '../data-contracts';
+export interface KnowledgeCatalog {
+  root: string; branch: string; revision?: string; commit: string; dirty: boolean;
+  refs?: {label: string; value: string}[]; maps: {path: string; title: string}[]; filters: string[];
+}
 export interface FrontCandidate { scopeSummary?:string; title:string; anchor:string; html:string; signature:string; display:string; ids:string[]; positions:number[] }
 export interface CommonChapter { title:string; body:string; sources:{ manualId:string; ids:string[]; positions:number[] }[] }
 export interface KnowledgeEntry { readonly revisionHistory?: boolean; readonly sharedKey?: string; readonly structure?: import('./knowledge-structure').KnowledgeStructure; readonly anchor: string; readonly title: string; readonly text: string;
