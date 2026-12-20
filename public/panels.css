@@ -152,6 +152,7 @@
 .visual-editor [data-dita-source="b"] { font-weight:700; }
 .visual-editor [data-dita-source="i"] { font-style:italic; }
 .visual-editor [data-dita-source="codeph"] { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; padding:1px 4px; border-radius:4px; background:var(--code-bg); color:var(--paper-ink); font-size:.94em; }
+::highlight(dita-review-hit) { background:var(--search-bg); text-decoration:underline; }
 ::highlight(dita-find-all) { background:var(--search-bg); color:var(--search-ink); }
 ::highlight(dita-evidence), ::highlight(dita-find-current) { background:var(--search-current); color:var(--search-ink); }
 @media(max-width:900px) {

@@ -108,6 +108,7 @@ declare global {
   var DitaDiffCore: typeof import('../public/diff-core');
   var DitaReviewStore: typeof import('../public/review/review-store');
   var DitaReviewSession: typeof import('../public/review/review-session');
+  var DitaReviewNavigation: typeof import('../public/review/review-navigation');
   var DitaReviewView: typeof import('../public/review/review-view');
   var DitaReviewMarkup: typeof import('../public/review/review-markup');
   var DitaReview: typeof import('../public/review/review');
