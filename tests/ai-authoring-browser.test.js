@@ -276,6 +276,59 @@ test('AI authoring runs through the local provider, review and shared document h
     assert.match(await page.locator('#aiRecoveryStatus').innerText(), /关联手册/); assert.equal(await page.locator('#aiApply').isDisabled(), true);
     assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original);
   });
+  await t.test('AI Source selections keep raw CRLF offsets through the request, apply and undo', async st => {
+    const page = await fresh(st);
+    const source = original.replace('<body>', '<body>\r\n\r\n').replace('发送请求', '先确认后发送请求');
+    await page.evaluate(source => { const app = window.DitaApp; app.setFileContent(app.state.filesMap.get('a.dita'), source); }, source);
+    await select(page);
+    assert.equal(await page.locator('#aiOriginal').textContent(), '发送请求');
+    await page.fill('#aiReply', '润色'); await page.click('#aiSend'); await page.click('#aiApply');
+    const current = () => page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current);
+    assert.equal(await current(), source.replace('发送请求', '发起请求'));
+    await page.click('#aiClose'); await page.keyboard.press('Control+z');
+    assert.equal(await current(), source);
+  });
+
+  await t.test('repeated Author text targets the selected occurrence and highlights it in the proposal', async st => {
+    const page = await fresh(st);
+    const source = original.replace('发送请求，然后检查返回值。', '发送请求 &amp; <b>发送请求，发送请求</b>。');
+    await page.evaluate(source => { const app = window.DitaApp; app.setFileContent(app.state.filesMap.get('a.dita'), source); }, source);
+    await page.locator('#visualEditor p [data-dita-source=b]').first().evaluate(node => {
+      const text = node.firstChild;
+      getSelection().setBaseAndExtent(text, 5, text, 9);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.click('#aiButton'); await page.locator('#aiDialog[open]').waitFor();
+    assert.equal(await page.locator('#aiScope').inputValue(), 'selection');
+    assert.equal(await page.locator('#aiOriginal').textContent(), '发送请求');
+    await page.fill('#aiReply', '润色'); await page.click('#aiSend');
+    await page.locator('.ai-change').waitFor({ state: 'attached' });
+    await page.locator('#aiDiff').evaluate(node => { node.open = true; });
+    await page.locator('.ai-change').getByRole('button', { name: '定位原文' }).click();
+    await page.waitForFunction(() => CSS.highlights.has('dita-evidence'));
+    assert.deepEqual(await page.evaluate(() => {
+      const [hit] = CSS.highlights.get('dita-evidence');
+      return [hit.startContainer.data, hit.startOffset, hit.endOffset];
+    }), ['发送请求，发送请求', 5, 9]);
+    await page.click('.ai-return'); await page.click('#aiApply');
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current),
+      source.replace('，发送请求', '，发起请求'));
+  });
+
+  await t.test('an ineligible XML selection cannot silently resume a previous proposal or send the chapter', async st => {
+    const page = await fresh(st);
+    await select(page); await page.fill('#aiReply', '润色'); await page.click('#aiSend');
+    await page.locator('#aiApply:enabled').waitFor(); await page.click('#aiClose');
+    const calls = received.length;
+    await select(page, 'id="request"');
+    assert.equal(await page.locator('.ai-change').count(), 0);
+    assert.equal(await page.locator('#aiTask').evaluate(el => el.open), true);
+    await page.fill('#aiReply', '再次润色'); assert.equal(await page.isDisabled('#aiSend'), true);
+    assert.equal(received.length, calls);
+    await page.selectOption('#aiScope', 'topic');
+    assert.equal(await page.isEnabled('#aiSend'), true);
+  });
+
   await t.test('visual selection maps exactly to source and preserves the rest of its paragraph', async st => {
     const page = await fresh(st);
     await page.locator('#visualEditor p').first().evaluate(node => { const text = node.firstChild, range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4); node.closest('[contenteditable]').focus(); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); });

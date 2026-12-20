@@ -45,8 +45,8 @@
       located = null;
       root.CSS?.highlights?.delete('dita-evidence');
     }
-    /** @param {Element} node @param {string} [quote] */
-    function highlight(node, quote) {
+    /** @param {Element} node @param {string} [quote] @param {Range|null} [exact] */
+    function highlight(node, quote, exact) {
       clearHighlight();
       located = node;
       node.classList.add('footnote-located');
@@ -54,16 +54,23 @@
       // Paint a range without altering the editable DOM or the user's selection.
       // Repeated quotes and protected markup keep only the block indicator.
       if (!quote || !(node instanceof HTMLElement) || !root.CSS?.highlights || !root.Highlight) return;
+      if (exact) {
+        root.CSS.highlights.set('dita-evidence', new root.Highlight(exact));
+        return;
+      }
       const text = node.textContent || '';
       if (!text.includes(quote) || text.indexOf(quote) !== text.lastIndexOf(quote)) return;
       const { matches } = root.DitaEditorFind.collectMatches(node, quote, true, A.authorSelection);
       if (matches.length === 1) root.CSS.highlights.set('dita-evidence', new root.Highlight(matches[0].range));
     }
-    /** @param {string} path @param {string} xmlPath @param {string} [expectedSource] @param {string} [quote] */
-    async function node(path, xmlPath, expectedSource, quote) {
+    /** @param {string} path @param {string} xmlPath @param {string} [expectedSource] @param {string} [quote]
+     * @param {import('./data-contracts').XmlSourceRange} [span] */
+    async function node(path, xmlPath, expectedSource, quote, span) {
       const { target } = await prepare(path, expectedSource), match = Array.from(target.querySelectorAll('*')).find(item => item.ditaSourcePath === xmlPath);
       if (!match) throw new Error('此内容未显示在正文中，可使用源码定位');
-      highlight(match.closest('p,td,th,li') || match, quote);
+      const range = span && expectedSource && match instanceof HTMLElement ? root.DitaTextProjection.domRange(expectedSource, match, span) : null;
+      const protectedText = range?.startContainer.parentElement?.closest(A.authorSelection.PROTECTED);
+      highlight(match.closest('p,td,th,li') || match, quote, protectedText ? null : range);
       A.setStatus('已定位正文 · ' + path);
     }
     /** @param {string} path @param {number} start @param {number} end @param {string} expected */

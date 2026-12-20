@@ -12,18 +12,24 @@
   function createContext(A) {
     const core = typeof module !== 'undefined' ? require('./ai-edit-core') : root.DitaAiEditCore;
     const search = typeof module !== 'undefined' ? require('../search-core') : root.DitaSearchCore;
+    const editorFind = typeof module !== 'undefined' ? require('../editor/editor-find') : root.DitaEditorFind;
+    const projection = typeof module !== 'undefined' ? require('../editor/text-projection') : root.DitaTextProjection;
     function captureSelection() {
       if (A.state.mode === 'editor') {
         const file = A.state.filesMap.get(A.state.activePath), input = A.dom.editor;
         if (!file || input.selectionStart === input.selectionEnd) return null;
-        return { path: file.path, ...core.target(file.current, input.selectionStart, input.selectionEnd) };
+        const { start, end } = editorFind.sourceRange(input, file.current);
+        return { path: file.path, ...core.target(file.current, start, end) };
       }
       if (A.state.mode !== 'visual') return null;
       let target;
       try { target = A.authorSelection.capture(); } catch { return null; /* No Author caret is a valid state when opening the panel. */ }
       if (target.range.collapsed) return null;
       const block = A.authorSelection.validateRange(target.range, target.surface, { selected: true });
-      const item = core.inspect(target.current).find(item => item.xmlPath === block.ditaSourcePath);
+      const blocks = core.inspect(target.current);
+      const exact = projection.sourceRange(target.current, block, target.range);
+      if (exact) return { path: target.path, ...core.target(target.current, exact.start, exact.end, blocks) };
+      const item = blocks.find(item => item.xmlPath === block.ditaSourcePath);
       if (!item) throw Error('此选区不能精确定位，请缩小选区或使用原文搜索');
       const text = target.range.toString();
       const matches = search.findMatches(target.current.slice(item.start, item.end), text, 100);
