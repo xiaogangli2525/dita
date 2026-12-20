@@ -3,6 +3,7 @@
 (function (root) {
   const xml = typeof module !== 'undefined' ? require('../xml-source') : root.DitaXmlSource;
   const { decode } = typeof module !== 'undefined' ? require('../manual-core') : root.DitaManualCore;
+  const technical = typeof module !== 'undefined' ? require('./ai-technical-review') : root.DitaAiTechnicalReview;
   const BLOCKS = new Set('title shortdesc p cmd codeblock pre note fn entry stentry li dd dt'.split(' '));
   const LIMITS = Object.freeze({ source: 400000, text: 16000, instruction: 6000, edits: 80 });
   /** @typedef {import('../data-contracts').XmlSourceElement} ElementToken
@@ -149,38 +150,20 @@
     if (!parts.length) fail('此章节没有可编辑的正文，请打开具体 Topic 或选择其他章节');
     return Object.freeze({ source, start: 0, end: source.length, xmlPath: '', kind: 'document', conditions: Object.freeze([]), text: parts.map(part => part.text).join('\n'), parts, query: String(query).slice(0, 200), truncated });
   }
-  // Keep order, case and repetitions. A word boundary would miss units in 100ms.
-  /** @type {[string, RegExp][]} */
-  const technicalPatterns = [
-    ['AT 命令变化', /\bAT[+^%][A-Za-z0-9_]+/gi],
-    ['型号名称变化', /\b(?:ML|MN|MR|M)\d{2,5}[A-Za-z0-9-]*/g],
-    ['数值或范围变化', /[+−-]?(?:0x[\da-f]+|(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)/gi],
-    ['单位变化', /毫秒|微秒|纳秒|秒|分钟|小时|字节|比特|毫伏|伏特|毫安|摄氏度|[%％℃‰]|(?<![a-zA-Z_])(?:°C|[munµμ]?s|min|[kKMGT]?i?[Bb](?:ps|\/s)?|bytes?|bits?|[kKMG]?Hz|[mµμ]?[AVW]|dBm|dB|baud)(?![a-zA-Z_])/g],
-    ['能力或约束措辞变化', /不支持|支持|不允许|允许|禁止|必须|默认|最大|最小|仅|不可|不能|无需|不得|未|不|无|除外|适用|可选|全部|所有|\b(?:not|never|must)\b/gi],
-    ['接口或标识符变化', /\b(?:[a-zA-Z_]\w*_\w+|[a-zA-Z_]\w*(?=\())\b/g],
-    ['返回结果变化', /成功|失败|错误|有效|无效|\b(?:OK|ERROR|NULL|true|false|success|failure)\b/gi],
-    ['比较条件变化', /!=|[<>≤≥≠=]+|大于|小于|等于|超过|至少|至多/g],
-  ];
-  /** @param {string} before @param {string} after */
-  function technicalChanges(before, after) {
-    return technicalPatterns.filter(([, pattern]) =>
-      JSON.stringify(before.match(pattern) || []) !== JSON.stringify(after.match(pattern) || [])
-    ).map(([label]) => label);
-  }
-
   /** @param {Target} scope @param {Result} result @returns {import('./ai-contracts').AiAppliedResult} */
   function applyResult(scope, result) {
     if (!result || typeof result !== 'object' || Array.isArray(result) || typeof result.summary !== 'string' || result.summary.length > 4000 || !Array.isArray(result.questions) || result.questions.length > 12 || result.questions.some(q => typeof q !== 'string' || q.length > 1500) || !Array.isArray(result.edits) || result.edits.length > LIMITS.edits) fail('模型返回格式不符合修订约定，请重试');
     if (result.blockedReason !== undefined && (typeof result.blockedReason !== 'string' || result.blockedReason.length > 2000)) fail('模型返回的范围说明无效，请重试');
-    const seen = new Set(), changes = [];
+    /** @type {import('./ai-contracts').AiAppliedResult['changes']} */
+    const changes = [];
+    const seen = new Set();
     for (const edit of result.edits) {
       const part = scope.parts.find(item => item.id === edit?.id);
       if (!part || seen.has(edit.id) || edit.before !== part.text || typeof edit.after !== 'string' || edit.after.length > LIMITS.text) fail('模型返回了越界、重复或原文不匹配的修改，已拒绝');
       seen.add(edit.id);
       if (part.kind === 'cdata' && edit.after.includes(']]>')) fail('模型修改包含非法 CDATA 结束标记');
       if (edit.after !== edit.before) {
-        const reviewFlags = technicalChanges(edit.before, edit.after);
-        changes.push({ ...part, conditions: part.conditions || scope.conditions, after: edit.after, reviewFlags });
+        changes.push({ ...part, conditions: part.conditions || scope.conditions, after: edit.after, reviewFlags: [] });
       }
     }
     let content = scope.source;
@@ -189,6 +172,7 @@
     }
     if (content.length > LIMITS.source) fail('模型修改超出文档大小限制');
     xml.validateXml(content);
+    technical.review(scope.source, changes);
     return { content, summary: result.summary, questions: [...result.questions], blockedReason: result.blockedReason || '', changes };
   }
   // Rebind deferred edits by exact source offsets after XML escaping, never by

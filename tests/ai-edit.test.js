@@ -126,3 +126,45 @@ test('technical review catches compact units, decimal scales, AT prefixes and he
   assert.deepEqual(flags('设置为100ms', '设为 100 ms'), []);
   assert.deepEqual(flags('status items', 'items status'), []);
 });
+
+test('technical review sees model suffixes, AT commands, APIs and units outside the editable fragment', () => {
+  for (const [body, before, after, flag] of [
+    ['仅 ML307G 支持', 'G', 'N', '型号名称变化'],
+    ['AT+MHTTP<b>REQUEST</b> 查询', 'REQUEST', 'READ', 'AT 命令变化'],
+    ['AT+MHTTP<ph><![CDATA[CFG]]></ph>', 'CFG', 'ACT', 'AT 命令变化'],
+    ['调用 cm_uart_<i>open</i>', 'open', 'close', '接口或标识符变化'],
+    ['超时 100&#x6d;s', '&#x6d;', 'µ', '单位变化'],
+    ['AT+MHTTPACT?', '?', '', 'AT 命令变化'],
+    ['使用 HTTPS 协议', 'HTTPS', 'HTTP', '协议或接口类型变化'],
+    ['UART 接口', 'UART', 'SPI', '协议或接口类型变化'],
+  ]) {
+    const source = '<topic><title>' + body + '</title></topic>', start = source.indexOf(before);
+    const scope = core.target(source, start, start + before.length);
+    const result = core.applyResult(scope, { summary: '', questions: [], edits: [{ id: 't0', before: scope.text, after }] });
+    assert.ok(result.changes[0].reviewFlags.includes(flag), body);
+    assert.equal(result.content, source.slice(0, start) + after + source.slice(start + before.length));
+  }
+});
+
+test('context checks stay local to each edit, including after partial acceptance', () => {
+  const source = '<topic><title>ML307</title><body><p>G</p><p>ML307<b>R</b> 操作说明</p></body></topic>';
+  const scope = core.documentTarget(source);
+  const raw = { summary: '', questions: [], edits: [
+    { id: 't1', before: 'G', after: 'N' }, { id: 't3', before: 'R', after: 'G' }, { id: 't4', before: ' 操作说明', after: ' 操作指南' },
+  ] };
+  const result = core.applyResult(scope, raw);
+  assert.deepEqual(result.changes.map(change => change.reviewFlags), [[], ['型号名称变化'], []]);
+  const split = core.partition(scope, raw, new Set(['t4']));
+  assert.deepEqual(split.result.changes.map(change => change.reviewFlags), [[], ['型号名称变化']]);
+});
+
+test('new commands assembled by separate edits still need review without presenting a neighbour as original', () => {
+  const scope = core.documentTarget('<topic><title>发出<b>请求</b></title></topic>');
+  const result = core.applyResult(scope, { summary: '', questions: [], edits: [
+    { id: 't1', before: '请求', after: 'HTTP' }, { id: 't0', before: '发出', after: 'AT+' },
+  ] });
+  for (const change of result.changes) {
+    assert.ok(change.reviewFlags.includes('AT 命令变化'));
+    assert.equal(change.reviewContext, undefined);
+  }
+});

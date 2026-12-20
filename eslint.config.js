@@ -33,6 +33,7 @@ const renderingBoundaries = [
   { names: ['ai/ai-scan-evidence', 'ai/ai-composer', 'ai/ai-scan-filters', 'ai/ai-scan-view', 'knowledge/knowledge-highlights'], imports: [] },
   { names: ['ai/ai-scan-plan'], imports: ['ai-scan-evidence'] },
   { names: ['ai/ai-proposal-view'], imports: ['../diff-core'] },
+  { names: ['ai/ai-technical-review'], imports: ['../manual-core', '../xml-source'] },
   { names: ['ai/ai-conversation'], imports: ['ai-edit-core'] },
   { names: ['ai/ai-task-store'], imports: ['ai-edit-core', 'ai-conversation'] },
   { names: ['review/review-navigation'], imports: [] },
