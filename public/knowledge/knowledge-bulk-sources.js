@@ -3,9 +3,9 @@
 (function (root) {
   /** @typedef {import('./knowledge-contracts').KnowledgeRecipe} Recipe
    * @typedef {{root:string,branch:string,maps:{path:string,title:string}[],filters:string[]}} Catalog
-   * @typedef {{path:string,name:string,check:HTMLInputElement,details:HTMLElement,catalog?:Catalog,entry?:HTMLSelectElement,filter?:HTMLSelectElement}} Row
+   * @typedef {{path:string,name:string,element:HTMLElement,check:HTMLInputElement,details:HTMLElement,failed?:boolean,catalog?:Catalog,entry?:HTMLSelectElement,filter?:HTMLSelectElement}} Row
    * @typedef {{knowledgeBulkDialog:HTMLDialogElement, knowledgeBulkRows:HTMLElement, knowledgeBulkStatus:HTMLElement,
-   * knowledgeBulkAll:HTMLInputElement, knowledgeBulkAdd:HTMLButtonElement, knowledgeBulkRead:HTMLButtonElement,
+   * knowledgeBulkSearch:HTMLInputElement,knowledgeBulkLocate:HTMLButtonElement,knowledgeBulkAll:HTMLInputElement, knowledgeBulkAdd:HTMLButtonElement, knowledgeBulkRead:HTMLButtonElement,
    * knowledgeBulkClose:HTMLButtonElement,knowledgeBulkPrefixes:HTMLInputElement,knowledgePrefixes:HTMLInputElement,
    * knowledgeBulkMode:HTMLSelectElement,knowledgeMode:HTMLSelectElement,knowledgeVersion:HTMLInputElement,knowledgeBulkVersion:HTMLInputElement}} Controls
    * @param {{A:{state:Pick<import('../contracts').WorkspaceState,'root'|'repositories'>,api:import('../contracts').WorkspaceApi,
@@ -13,6 +13,7 @@
   function createController({ A, get, status, add }) {
     const dialog = get('knowledgeBulkDialog'), list = get('knowledgeBulkRows'), all = get('knowledgeBulkAll');
     const read = get('knowledgeBulkRead'), submit = get('knowledgeBulkAdd'), info = get('knowledgeBulkStatus');
+    const search = get('knowledgeBulkSearch'), locate = get('knowledgeBulkLocate');
     /** @type {Row[]} */
     let rows = [];
     /** @type {AbortController|null} */
@@ -22,17 +23,43 @@
     /** @param {Row} row @returns {row is Required<Row>} */
     const ready = row => Boolean(row.catalog && row.entry?.value && row.filter && row.filter.selectedIndex > 0);
 
+    const visible = () => rows.filter(row => !row.element.hidden);
     function controls() {
-      const chosen = selected();
-      all.checked = !!rows.length && chosen.length === rows.length;
-      all.indeterminate = chosen.length > 0 && chosen.length < rows.length;
-      all.disabled = !!job;
-      read.disabled = !!job || !chosen.some(row => !row.catalog);
-      submit.disabled = !!job || !chosen.length || !chosen.every(ready);
+      const query = search.value.trim().toLowerCase();
       for (const row of rows) {
+        row.element.hidden = !row.name.toLowerCase().includes(query);
         row.check.disabled = !!job;
         row.details.hidden = !row.check.checked;
+        for (const field of [row.entry, row.filter]) {
+          if (field) field.setAttribute('aria-invalid', String(field.selectedIndex <= 0));
+        }
       }
+      const shown = visible(), chosen = selected(), pending = chosen.filter(row => !ready(row));
+      const count = shown.filter(row => row.check.checked).length;
+      all.checked = !!shown.length && count === shown.length;
+      all.indeterminate = count > 0 && count < shown.length;
+      all.disabled = !!job || !shown.length;
+      read.disabled = !!job || !pending.some(row => !row.catalog);
+      submit.disabled = !!job || !chosen.length || !!pending.length;
+      locate.hidden = !!job || !pending.some(row => row.catalog || row.failed);
+      if (!job) {
+        const summary = '已选 ' + chosen.length + ' 个库' + (query ? '（当前结果中 ' + count + ' 个）' : '');
+        const failed = pending.filter(row => row.failed).length;
+        const unread = pending.filter(row => !row.catalog && !row.failed).length;
+        const incomplete = pending.length - unread - failed;
+        info.textContent = summary + (unread ? ' · ' + unread + ' 个待读取' : '') +
+          (failed ? ' · ' + failed + ' 个读取失败' : '') +
+          (incomplete ? ' · ' + incomplete + ' 个待核对' : '') +
+          (chosen.length && !pending.length ? ' · 已就绪' : '');
+      }
+    }
+    function locatePending() {
+      const row = selected().find(item => !ready(item) && (item.catalog || item.failed));
+      if (!row) return;
+      if (row.element.hidden) { search.value = ''; controls(); }
+      const target = !row.entry?.value ? row.entry : row.filter;
+      row.element.scrollIntoView({ block: 'center' });
+      (target || row.check).focus();
     }
     /** @param {HTMLElement} container @param {string} label @param {string} prompt */
     function selectField(container, label, prompt) {
@@ -57,7 +84,7 @@
       if (matching.length === 1) row.filter.value = matching[0];
       else row.filter.selectedIndex = data.filters.length ? 0 : 1;
       if (!data.maps.length) row.details.append('没有可发布的 Map 或主题，可取消勾选此库。');
-      row.catalog = data;
+      row.failed = false; row.catalog = data;
     }
     async function load() {
       if (job) return;
@@ -77,10 +104,10 @@
             choices(row, data);
           } catch (cause) {
             if (!current()) return;
+            row.failed = true;
             row.details.textContent = '读取失败，可重新读取或取消勾选：' + (cause instanceof Error ? cause.message : String(cause));
           }
         }
-        if (current()) info.textContent = selected().every(ready) ? '所选来源已就绪。' : '请核对标出的入口、条件文件或读取失败的仓库。';
       } finally { if (job === controller) { job = null; controls(); } }
     }
     function close() { job?.abort(); job = null; if (dialog.open) dialog.close(); }
@@ -92,16 +119,18 @@
       get('knowledgeBulkPrefixes').checked = get('knowledgePrefixes').checked;
       const repositories = new Map(A.state.repositories.map(item => [item.path, item.name]));
       if (!repositories.has(A.state.root)) repositories.set(A.state.root, A.state.root.split(/[\\/]/).pop() || A.state.root);
-      list.replaceChildren(); info.textContent = '';
+      list.replaceChildren(); search.value = '';
       rows = [...repositories].map(([path, name]) => {
         const row = document.createElement('section'), label = document.createElement('label'), check = document.createElement('input'), details = document.createElement('div');
         row.className = 'knowledge-bulk-row'; check.type = 'checkbox'; check.addEventListener('change', controls);
         label.append(check, name); row.append(label, details); list.append(row);
-        return { path, name, check, details };
+        return { path, name, check, details, element: row };
       });
       controls(); dialog.showModal();
     }
-    all.addEventListener('change', () => { for (const row of rows) row.check.checked = all.checked; controls(); });
+    search.addEventListener('input', controls);
+    locate.addEventListener('click', locatePending);
+    all.addEventListener('change', () => { for (const row of visible()) row.check.checked = all.checked; controls(); });
     read.addEventListener('click', load);
     submit.addEventListener('click', () => {
       const chosen = selected();
