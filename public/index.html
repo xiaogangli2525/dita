@@ -262,8 +262,14 @@
           <span class="review-title">审阅变更</span>
           <div id="reviewNavigation" class="review-navigation" role="group" aria-label="定位待审变更" hidden>
             <span id="reviewPosition" role="status"></span>
+            <button id="reviewFind" type="button" aria-controls="reviewFindRow" aria-expanded="false" aria-label="查找待审变更" title="查找待审变更"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6"/><path d="m10.3 10.3 3.8 3.8"/></svg></button>
             <button id="reviewPrevious" type="button" aria-controls="diff" title="上一处待审变更（卡片内按 ↑）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>上一处</button>
             <button id="reviewNext" type="button" aria-controls="diff" title="下一处待审变更（卡片内按 ↓）">下一处<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          </div>
+          <div id="reviewFindRow" role="search" aria-label="查找待审变更" hidden>
+            <input id="reviewQuery" type="search" placeholder="查找变更、型号或文件名" aria-label="待审变更关键词" aria-controls="diff" aria-describedby="reviewFindHelp" autocomplete="off">
+            <button id="reviewFindClose" type="button" aria-label="退出查找" title="退出查找（Esc）">退出查找</button>
+            <span id="reviewFindHelp">回车跳转，Shift + 回车反向查找。批量范围不变。</span>
           </div>
           <button id="reviewMore" type="button" aria-controls="reviewTools" aria-expanded="false">批量与详情</button>
           <div id="reviewTools">

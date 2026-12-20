@@ -212,7 +212,7 @@
       empty.className = 'review-empty';
       empty.textContent = message;
       dom.diff.replaceChildren(empty);
-      reviewView.refreshNavigation();
+      reviewView.refreshNavigation(state.filesMap.get(state.activePath));
     }
 
     /** @param {DocumentState} file */
@@ -342,7 +342,7 @@
     });
     /** @param {boolean} git @param {boolean} oxygen */
     function updateBulkButtons(git, oxygen) {
-      reviewView.refreshNavigation();
+      reviewView.refreshNavigation(state.filesMap.get(state.activePath));
       const scope = dom.reviewScope?.value || 'git';
       const available = scope === 'oxygen' ? oxygen : git;
       dom.acceptAllButton.disabled = !available;

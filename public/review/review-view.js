@@ -26,6 +26,31 @@
     let pending = [];
     /** @type {HTMLElement | null} */
     let current = null;
+    const find = doc.getElementById('reviewFind'), row = doc.getElementById('reviewFindRow');
+    const input = doc.getElementById('reviewQuery');
+    const query = input instanceof HTMLInputElement ? input : null;
+    const close = doc.getElementById('reviewFindClose');
+    /** @type {WeakMap<HTMLElement,string>} */
+    const text = new WeakMap();
+    /** @type {Set<HTMLElement>} */
+    let matches = new Set();
+    let searching = false;
+    /** @type {import('../data-contracts').DocumentState|undefined} */
+    let documentFile;
+    /** @param {string} value */
+    const normalize = value => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    // Index only review content. Button labels and unchanged context are not changes.
+    /** @param {HTMLElement} card */
+    function searchable(card) {
+      let value = text.get(card);
+      if (value === undefined) {
+        const file = card.closest('.map-review-topic')?.querySelector('.map-review-topic-header')?.textContent;
+        const fields = card.querySelectorAll('.diff-line .text, .diff-conditions, .oxy-content, .oxy-author, .oxy-context');
+        value = normalize([file || documentFile?.path, ...Array.from(fields, node => node.textContent)].join(' '));
+        text.set(card, value);
+      }
+      return value;
+    }
     // A decision can replace the list synchronously. Keep the boundary where
     // the reviewer left off even if the corresponding Oxygen card disappears.
     let gap = -1;
@@ -35,7 +60,8 @@
       current = card; gap = -1;
       current?.setAttribute('aria-current', 'true');
       const index = card ? pending.indexOf(card) : -1;
-      position.textContent = index < 0 ? '待审 ' + pending.length + ' 处' : '待审 ' + (index + 1) + ' / ' + pending.length;
+      const label = searching ? '匹配 ' : '待审 ';
+      position.textContent = index < 0 ? label + pending.length + ' 处' : label + (index + 1) + ' / ' + pending.length;
     };
     /** @param {number} step @param {boolean} [keyboard] */
     function move(step, keyboard = false) {
@@ -45,7 +71,7 @@
       const from = current ? cards.indexOf(current) : gap;
       const index = from < 0 ? (step > 0 ? 0 : cards.length - 1) : from + (step > 0 && !current ? 0 : step);
       let i = (index + cards.length) % cards.length;
-      for (let skipped = 0; cards[i].matches('.decision-accept, .decision-reject'); skipped++) {
+      for (let skipped = 0; !matches.has(cards[i]); skipped++) {
         if (skipped >= cards.length) return;
         i = (i + step + cards.length) % cards.length;
       }
@@ -68,15 +94,53 @@
           !(event.target instanceof HTMLElement) || !event.target.matches(selector)) return;
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
+      if (!pending.length) return;
       current?.removeAttribute('aria-current');
       current = event.target;
       move(event.key === 'ArrowDown' ? 1 : -1, true);
     });
-    const refresh = () => {
+    function updateMatches() {
+      const needle = normalize(query?.value || '');
+      searching = Boolean(needle);
+      pending = cards.filter(card => !card.matches('.decision-accept, .decision-reject') &&
+        (!needle || searchable(card).includes(needle)));
+      matches = new Set(pending);
+      previous?.toggleAttribute('disabled', !pending.length);
+      next?.toggleAttribute('disabled', !pending.length);
+      mark(current);
+    }
+    /** @param {boolean} open */
+    function toggleFind(open) {
+      if (!find || !row || !query) return;
+      row.hidden = !open;
+      find.setAttribute('aria-expanded', String(open));
+      if (open) query.focus();
+      else { query.value = ''; updateMatches(); find.focus(); }
+    }
+    find?.addEventListener('click', () => toggleFind(Boolean(row?.hidden)));
+    close?.addEventListener('click', () => toggleFind(false));
+    query?.addEventListener('input', updateMatches);
+    query?.addEventListener('keydown', event => {
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== 'Escape' && event.key !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') toggleFind(false);
+      else move(event.shiftKey ? -1 : 1);
+    });
+    /** @param {import('../data-contracts').DocumentState} [file] */
+    const refresh = file => {
       cards = Array.from(diff.querySelectorAll(selector));
-      pending = cards.filter(card => !card.matches('.decision-accept, .decision-reject'));
-      bar.hidden = !pending.length;
-      mark(null);
+      bar.hidden = !cards.some(card => !card.matches('.decision-accept, .decision-reject'));
+      if (query && row && (bar.hidden || documentFile !== file)) {
+        row.hidden = true;
+        query.value = '';
+        find?.setAttribute('aria-expanded', 'false');
+      }
+      documentFile = file;
+      current?.removeAttribute('aria-current');
+      current = null;
+      updateMatches();
     };
     /** @param {HTMLElement} card @param {()=>void} action */
     function decideAt(card, action) {
@@ -285,7 +349,9 @@
       block.append(actions);
       return block;
     }
-    return { context, block, oxygen, refreshNavigation: () => navigation?.refresh() };
+    /** @param {import('../data-contracts').DocumentState} [file] */
+    const refreshNavigation = file => navigation?.refresh(file);
+    return { context, block, oxygen, refreshNavigation };
   }
   const api = { createReviewView };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaReviewView = api;
