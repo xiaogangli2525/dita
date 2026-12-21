@@ -40,8 +40,8 @@
       try { if (!store) throw new Error('浏览器存储不可用'); action(store); return true; }
       catch { if (!failed) A.toast('草稿备份不可用或空间不足，请及时保存或下载文档', 'error'); failed = true; return false; }
     }
-    const unprotectedFiles = () => [...pending.values()].filter(({ identity }) =>
-      identity.root === A.state.root && identity.branch === A.state.currentBranch);
+    const unprotectedFiles = () => [...pending.values()].filter(({ identity, file }) =>
+      file.dirty && identity.root === A.state.root && identity.branch === A.state.currentBranch);
     function update() {
       guarded(store => {
         const drafts = store.list(scope()), count = drafts.length, versions = new Map();
@@ -68,23 +68,31 @@
         indicator.dataset.conflict = String(Boolean(missing || conflicts.length));
       });
     }
+    /** @param {string} key */
+    function flushOne(key) {
+      const job = pending.get(key);
+      if (!job) return;
+      const { file, identity, owner } = job;
+      if (!guarded(store => store.put(identity, file, owned.get(owner)))) return;
+      if (file.dirty) owned.set(owner, file); else owned.delete(owner);
+      pending.delete(key);
+    }
     function flush() {
       clearTimeout(timer);
       // A quota error on a large Topic must not prevent other drafts or
       // cleanup of a saved file. Only retry backups that actually failed.
-      for (const [key, { file, identity, owner }] of pending) {
-        if (guarded(store => store.put(identity, file, owned.get(owner)))) {
-          if (file.dirty) owned.set(owner, file); else owned.delete(owner);
-          pending.delete(key);
-        }
-      }
+      for (const key of pending.keys()) flushOne(key);
       if (!pending.size) failed = false;
       update();
     }
     /** @param {FileState} file */
     function changed(file) {
       if (A.state.filesMap.get(file.path) !== file) return;
-      pending.set(JSON.stringify([A.state.root, A.state.currentBranch, file.path]), { file: { path: file.path, current: file.current, disk: file.disk, dirty: file.dirty }, identity: scope(), owner: file });
+      const key = JSON.stringify([A.state.root, A.state.currentBranch, file.path]);
+      pending.set(key, { file: { path: file.path, current: file.current, disk: file.disk, dirty: file.dirty }, identity: scope(), owner: file });
+      // A close or new keystroke can supersede a clean snapshot before the
+      // debounce fires. Retire only this file's backup at the save/undo boundary.
+      if (!file.dirty) flushOne(key);
       clearTimeout(timer); timer = setTimeout(flush, 350);
     }
     /** @param {Draft} draft */
@@ -183,9 +191,12 @@
     A.events.on('workspace:changed', update);
     A.events.on('file:opened', () => { update(); });
     // A clean disk version may coexist with a recoverable draft from an older
-    // page. Only an explicit unsaved-change discard removes that backup.
-    A.events.on('file:discarded', file => { guarded(store => store.remove(scope(), file.path)); });
-    A.events.on('file:closed', path => { pending.delete(JSON.stringify([A.state.root, A.state.currentBranch, path])); update(); });
+    // page. Closing a tab must not cancel retries or discard older backups.
+    A.events.on('file:discarded', file => {
+      pending.delete(JSON.stringify([A.state.root, A.state.currentBranch, file.path]));
+      guarded(store => store.remove(scope(), file.path));
+    });
+    A.events.on('file:closed', update);
     root.addEventListener('pagehide', flush); root.addEventListener('beforeunload', flush);
     root.addEventListener('storage', event => {
       if (event.key && !/^dita\.draft\.v[12]:/.test(event.key)) return;
