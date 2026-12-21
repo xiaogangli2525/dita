@@ -136,6 +136,25 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
     }, names);
     assert.equal(result.count, 25); assert.deepEqual(result.failures, []);
   });
+  await t.test('compact chapter DOM retains CALS metadata, nested tables and original XML gaps', async () => {
+    const result = await page.evaluate(() => {
+      const inner = '<table><tgroup cols="1"><tbody><row><entry>内表</entry></row></tbody></tgroup></table>';
+      const table = '<table id="t"><title>表格</title><tgroup cols="2"><colspec colname="a"/><colspec colname="b"/>' +
+        '<tbody outputclass="keep"><row id="first"><entry namest="a" nameend="b">单元格</entry></row>' +
+        '<row><entry>第二行</entry><entry>' + inner + '</entry></row></tbody></tgroup></table>';
+      const input = '<topic><title>标题</title><body>\r\n  <p>保留 <b>行内</b> 空格</p>\r\n  ' + table +
+        '\r\n  <section xml:space="preserve">\n<p>甲</p>\n<p>乙</p>\n</section>\r\n</body></topic>';
+      const view = window.DitaAuthorRenderer.createAuthorTopic(input, document);
+      const body = view.querySelector('[data-dita-body]');
+      const metadata = view.querySelector('[data-dita-source=table]').dataset.ditaOriginal;
+      const baseline = window.DitaAuthorSource.updateSource(input, view);
+      view.querySelector('td').textContent = '更新';
+      return { exact: baseline === input, edited: window.DitaAuthorSource.updateSource(input, view) === input.replace('单元格', '更新'),
+        count: body.childNodes.length, preserved: body.lastElementChild.childNodes.length, rows: view.querySelectorAll('tr').length,
+        metadata: metadata.includes('colspec') && metadata.includes('outputclass="keep"') && !metadata.includes('<row') };
+    });
+    assert.deepEqual(result, { exact: true, edited: true, count: 3, preserved: 5, rows: 3, metadata: true });
+  });
   await t.test('canonical ranges preserve CRLF, CDATA, PI, entities and quoted angle brackets during Author edits', async () => {
     const result = await page.evaluate(async () => {
       const input = '<?xml version="1.0" encoding="GBK"?>\r\n<!DOCTYPE topic [<!ELEMENT topic ANY>]>\r\n<!--keep--><topic id="t"><title>🔧 &amp; HTTP</title><body><p a="a > b"><![CDATA[A < B]]></p><?revision keep?></body></topic>\r\n<?tail keep?>';

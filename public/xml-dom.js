@@ -31,8 +31,9 @@
     return node;
   }
 
-  /** @param {Node} node @returns {string} */
-  function serializeXmlNode(node) {
+  /** @param {Node} node @param {(node:Node)=>boolean} [omit] @returns {string} */
+  function serializeXmlNode(node, omit) {
+    if (omit?.(node)) return '';
     if (node.nodeType === 3) return /** @type {Text} */ (node).data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     if (node.nodeType === 4) return '<![CDATA[' + /** @type {CDATASection} */ (node).data + ']]>';
     if (node.nodeType === 8) return '<!--' + /** @type {Comment} */ (node).data + '-->';
@@ -43,7 +44,7 @@
     if (!isElement(node)) throw Error('无法序列化此 XML 节点');
     const attributes = Array.from(node.attributes || []).map(attribute => ` ${attribute.name}="${String(attribute.value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join('');
     if (!node.childNodes.length) return `<${node.localName}${attributes}/>`;
-    return `<${node.localName}${attributes}>${Array.from(node.childNodes).map(serializeXmlNode).join('')}</${node.localName}>`;
+    return `<${node.localName}${attributes}>${Array.from(node.childNodes, child => serializeXmlNode(child, omit)).join('')}</${node.localName}>`;
   }
 
   /** @overload @param {Element} node @param {Document} documentRef @returns {Element} */
