@@ -30,7 +30,7 @@
     let navHidden = false, placement = 'auto', overlay = false;
     try { navHidden = root.localStorage.getItem('dita-lite:nav-hidden') === 'true'; placement = root.localStorage.getItem('dita-lite:panel-placement') || 'auto'; } catch { /* Browser preferences are optional. */ }
     const workflow = () => panel !== null && ['review', 'ai-scan', 'ai-write'].includes(panel);
-    const right = () => workflow() && wide.matches && placement !== 'bottom';
+    const right = () => Boolean(panel) && wide.matches && (!workflow() || placement !== 'bottom');
     const collapsed = () => mobileNavigation.matches || navHidden || (right() && laptop.matches);
     function geometry() {
       if (!collapsed()) overlay = false;
@@ -79,6 +79,7 @@
       dom.inspectorElement.hidden = panel !== 'properties';
       if (panel !== 'properties') dom.contextToolbar.hidden = true;
       tabs.hidden = workflow();
+      dom.inspectorTitle.hidden = !tabs.hidden;
       for (const [id, name] of [['propertiesTab', 'properties'], ['footnotesTab', 'notes']]) {
         get(id).classList.toggle('active', panel === name);
         get(id).setAttribute('aria-selected', String(panel === name));

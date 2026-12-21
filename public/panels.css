@@ -1,7 +1,7 @@
 /* Feature panels and dialogs. Shell geometry is owned by workspace.css. */
 /* Model differences remain first-class footnotes in each function manual. */
-.inspector-tabs { display: flex; flex: none; gap: 5px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-.inspector-tabs button { flex: 1; padding: 8px 4px; border: 0; background: transparent; color: var(--muted); border-radius: 6px; font-size: 12px; }
+.inspector-tabs { display: flex; flex: none; gap: 3px; }
+.inspector-tabs button { white-space:nowrap; padding: 8px; border: 0; background: transparent; color: var(--muted); border-radius: 6px; font-size: 12px; }
 .inspector-tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .footnotes-panel { flex:1; display:flex; flex-direction:column; min-height:0; overflow-y:auto; padding:12px 14px 0; background:var(--sidebar-bg); }
 .footnotes-panel > :not(.footnote-list) { flex-shrink:0; }

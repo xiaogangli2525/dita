@@ -45,10 +45,10 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; back
 .view-tab.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
 .panel-title { color:var(--muted); font-size:12px; padding:0 16px 12px; }
 .map-picker { padding:0 18px 10px; flex:none; }
-.map-label { display:grid; gap:8px; font-size:12px; color:var(--muted); }
-.map-picker-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.map-picker select { width:100%; }
-.map-open-author { padding:3px 0; color:var(--accent); font-size:12px; }
+.map-label { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; }
+.map-picker select { width:100%; min-width:0; text-overflow:ellipsis; }
+.map-open-author { padding:7px 6px; color:var(--accent); font-size:12px; font-weight:600; white-space:nowrap; border-radius:6px; }
+.map-open-author:hover:not(:disabled) { background:var(--accent-soft); }
 .sidebar-search { display:flex; flex:none; align-items:center; gap:8px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:8px 10px; margin:0 18px 4px; color:var(--muted); }
 .sidebar-search input { width:100%; min-width:0; border:0; outline:none; padding:0; background:transparent; font-size:13px; }
 .sidebar-search:hover:not(:focus-within) { border-color:var(--border-hover); }
@@ -141,7 +141,9 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; back
 .edit-search-panel { flex:none; }
 .inspector { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--panel); border-left:1px solid var(--border); }
 .inspector-header { display:flex; flex:none; align-items:center; gap:8px; height:52px; padding:0 16px; border-bottom:1px solid var(--border); font-weight:600; }
-.inspector-element { color:var(--muted); font-size:12px; max-width:110px; overflow:hidden; text-overflow:ellipsis; }
+.inspector-header:has(.inspector-tabs:not([hidden])) { padding-inline:10px; gap:6px; }
+.inspector-tabs button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+.inspector-element { border-left:1px solid var(--border); padding-left:8px; font-weight:400; white-space:nowrap; min-width:0; color:var(--muted); font-size:12px; max-width:110px; overflow:hidden; text-overflow:ellipsis; }
 #inspectorCloseButton { margin-left:auto; padding:0 7px; font-size:22px; color:var(--muted); }
 .panel-resize { position:absolute; inset:0 auto 0 -3px; width:6px; z-index:2; cursor:col-resize; touch-action:none; }
 .resizing-inspector .panel-resize,.panel-resize:hover,.panel-resize:focus-visible { background:var(--accent); opacity:.5; }

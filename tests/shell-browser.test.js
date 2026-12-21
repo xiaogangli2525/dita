@@ -113,9 +113,11 @@ test('workspace shell preserves editing state across panels and delivery steps',
     assert.equal((await page.locator('#inspector').boundingBox()).width, width + 16);
     await page.locator('#inspectorResize').focus(); await page.keyboard.press('End');
     await page.setViewportSize({ width: 1101, height: 768 });
-    assert.equal(await page.locator('#inspector').evaluate(node => getComputedStyle(node).position), 'fixed');
+    await page.waitForFunction(() => document.querySelector('.layout').classList.contains('nav-collapsed'));
+    const panel = await page.locator('#inspector').boundingBox();
     const pane = await page.locator('#visualPane').boundingBox();
     const action = await page.locator('#newFootnoteButton').boundingBox();
+    assert.ok(pane.x + pane.width <= panel.x + 1, 'the panel must not cover the editor after resizing');
     assert.ok(action.x + action.width <= pane.x + pane.width, 'resizing must keep writing actions reachable');
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.click('#inspectorCloseButton');
@@ -332,6 +334,33 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.locator('#workspaceSidebar').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#workspaceSidebar').isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+  await t.test('settings and footnotes share one header without covering save or writing controls on laptops', async () => {
+    for (const width of [1000, 1280, 1366]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.waitForFunction(() => !document.querySelector('.layout').classList.contains('nav-collapsed'));
+      const picker = await page.locator('#mapSelect').boundingBox();
+      const open = await page.locator('.map-open-author').boundingBox();
+      assert.ok(Math.abs(picker.y - open.y) < 6 && picker.x + picker.width <= open.x);
+      await page.click('#inspectorToggleButton');
+      for (const tab of ['propertiesTab', 'footnotesTab']) {
+        await page.click('#' + tab);
+        const panel = await page.locator('#inspector').boundingBox();
+        const body = await page.locator('.content').boundingBox();
+        assert.ok(body.x + body.width <= panel.x + 1 && body.width >= 520);
+        assert.equal(await page.locator('#workspaceSidebar').isVisible(), width > 1280);
+        assert.ok(await page.locator('#inspectorTitle').isHidden());
+        assert.ok(await page.locator('.inspector-header').evaluate(el => el.scrollWidth <= el.clientWidth));
+        await page.locator('#saveButton').click({ trial: true });
+      }
+      if (width <= 1280) {
+        await page.click('#sidebarToggleButton');
+        await page.click('#sidebarCloseButton');
+        assert.ok(await page.locator('#footnotesPanel').isVisible());
+      }
+      await page.click('#inspectorCloseButton');
+      assert.ok(await page.locator('#workspaceSidebar').isVisible());
+    }
   });
   await t.test('laptop workflow restores navigation and switches placement without losing edits', async () => {
     await page.setViewportSize({width:1280,height:768});
