@@ -86,6 +86,83 @@
     return nav;
   }
 
-  const api = { describe, sectionLinks };
+  // References live outside the editable projection and expire with the table.
+  /** @param {HTMLTableCellElement} visual @param {HTMLTableSectionElement} section
+   * @param {(destination:HTMLTableCellElement)=>void} jump
+   * @param {WeakMap<HTMLTableSectionElement,{row:HTMLTableRowElement,offset:number}>} references */
+  function rowTools(visual, section, jump, references) {
+    const row = visual.parentElement;
+    if (!(row instanceof HTMLTableRowElement) || section.tagName !== 'TBODY' || section.rows.length < 12) return null;
+    const doc = section.ownerDocument, panel = doc.createElement('div'), form = doc.createElement('form');
+    panel.className = 'table-row-tools';
+    const label = doc.createElement('label'), input = doc.createElement('input');
+    input.type = 'number'; input.min = '1'; input.max = String(section.rows.length); input.required = true;
+    input.value = String(row.sectionRowIndex + 1);
+    input.setAttribute('aria-label', '表格正文行号');
+    label.append('第', input, '行 / ' + section.rows.length);
+    const go = doc.createElement('button'); go.type = 'submit'; go.textContent = '跳转';
+    form.append(label, go);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const target = section.rows[input.valueAsNumber - 1];
+      if (!target) return;
+      // Prefer the same displayed column even after horizontally merged rows.
+      let column = 0;
+      for (const pos of positions(section)) if (pos.cell === visual) { column = pos.column; break; }
+      for (const pos of positions(section)) {
+        if (pos.index === target.sectionRowIndex && pos.column <= column && pos.end > column) {
+          jump(pos.cell); return;
+        }
+      }
+      if (target.cells[0]) jump(target.cells[0]);
+    });
+    const pin = doc.createElement('button'), preview = doc.createElement('div');
+    pin.type = 'button'; pin.textContent = '固定此行对照';
+    preview.className = 'table-reference';
+    function draw() {
+      preview.replaceChildren();
+      const saved = references.get(section);
+      preview.hidden = !saved || saved.row.parentElement !== section;
+      pin.hidden = saved?.row === row;
+      if (!saved || preview.hidden) return;
+      const reference = saved.row;
+      const back = doc.createElement('button'), clear = doc.createElement('button'), actions = doc.createElement('div');
+      back.type = clear.type = 'button';
+      back.textContent = '回到第 ' + (reference.sectionRowIndex + 1) + ' 行';
+      back.addEventListener('click', () => { if (reference.cells[0]) jump(reference.cells[0]); });
+      clear.textContent = '取消固定';
+      clear.addEventListener('click', () => { references.delete(section); draw(); pin.focus(); });
+      actions.append(back, clear);
+      const cells = doc.createElement('ol');
+      cells.setAttribute('aria-label', '对照行内容');
+      // Copy text and definition structure only, never links, IDs, editing
+      // attributes or event handlers from the document.
+      for (const cell of reference.cells) {
+        const text = doc.createElement('li');
+        if (!cell.querySelector(':scope > dl')) text.textContent = cell.innerText.trim() || '（空）';
+        else for (const part of cell.childNodes) {
+          if (!(part instanceof HTMLDListElement)) { text.append(part.textContent?.trim() ? part.textContent : ''); continue; }
+          const list = doc.createElement('dl');
+          const entries = Array.from(part.children).flatMap(child => child.getAttribute('data-dita-source') === 'plentry' ? Array.from(child.children) : [child]);
+          for (const item of entries) {
+            const line = doc.createElement(item.localName === 'dt' ? 'dt' : 'dd');
+            line.textContent = item.textContent.trim();
+            list.append(line);
+          }
+          text.append(list);
+        }
+        cells.append(text);
+      }
+      preview.append(actions, cells);
+      cells.addEventListener('scroll', () => { if (cells.isConnected) saved.offset = cells.scrollTop; });
+      if (saved.offset) queueMicrotask(() => { if (cells.isConnected) cells.scrollTop = saved.offset; });
+    }
+    pin.addEventListener('click', () => { references.set(section, { row, offset: 0 }); draw(); preview.querySelector('button')?.focus(); });
+    panel.append(form, preview, pin);
+    draw();
+    return panel;
+  }
+
+  const api = { describe, sectionLinks, rowTools };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaTableContext = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -199,6 +199,12 @@ test('workspace shell preserves editing state across panels and delivery steps',
       const handle = nav.locator('#inspectorResize');
       const width = async () => (await nav.locator('#inspector').boundingBox()).width;
       const initial = await width();
+      await nav.click('#propertiesTab');
+      assert.ok(await width() < initial);
+      await handle.press('Home');
+      assert.equal(await width(), 280);
+      await nav.click('#footnotesTab');
+      assert.equal(await width(), initial);
       await nav.locator('#sidebarResize').press('End');
       await handle.press('End');
       assert.equal(await width(), 480);
@@ -214,9 +220,34 @@ test('workspace shell preserves editing state across panels and delivery steps',
       await nav.mouse.move(box.x + box.width / 2, box.y + 60);
       await nav.mouse.down(); await nav.mouse.move(box.x + box.width / 2 + 32, box.y + 60); await nav.mouse.up();
       assert.equal(await width(), 448);
+      await nav.click('#propertiesTab');
+      assert.equal(await width(), 280);
+      await nav.click('#footnotesTab');
+      assert.equal(await width(), 448);
       await handle.dblclick();
       assert.equal(await width(), initial);
       assert.equal(await nav.locator('#sidebarResize').getAttribute('aria-valuenow'), '400');
+    } finally { await nav.close(); }
+  });
+  await t.test('compact directory and title wrapping persist independently without narrowing the document', async () => {
+    const nav = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    try {
+      await nav.goto('http://127.0.0.1:' + port);
+      const item = nav.locator('#tree .map-node').first();
+      await item.waitFor();
+      const normal = await item.boundingBox(), width = (await nav.locator('.content').boundingBox()).width;
+      await nav.check('#mapCompact');
+      assert.ok((await item.boundingBox()).height < normal.height);
+      await nav.check('#mapWrap');
+      await nav.reload(); await item.waitFor();
+      assert.ok(await nav.isChecked('#mapWrap'));
+      assert.ok(await nav.isChecked('#mapCompact'));
+      assert.equal((await nav.locator('.content').boundingBox()).width, width);
+      await nav.locator('#sidebarResize').press('Home');
+      assert.ok(await nav.locator('.map-tree-display').evaluate(el =>
+        el.getBoundingClientRect().left > el.nextElementSibling.querySelector('summary').getBoundingClientRect().left + 100));
+      await nav.uncheck('#mapCompact');
+      assert.ok(await nav.isChecked('#mapWrap'));
     } finally { await nav.close(); }
   });
   await t.test('navigation width supports dragging and keyboard adjustment, persists and adapts to the viewport', async () => {

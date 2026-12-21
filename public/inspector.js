@@ -21,6 +21,8 @@
     let selectedKey = null;
     /** @type {HTMLTableCellElement[]} */
     const activeHeadings = [];
+    /** @type {WeakMap<HTMLTableSectionElement,{row:HTMLTableRowElement,offset:number}>} */
+    const references = new WeakMap();
     /** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} [text] @param {string} [cls] */
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
     /** @param {() => void} action */
@@ -98,7 +100,8 @@
           const info = tableContext.describe(visual, section, Boolean(grid));
           activeHeadings.push(...info.headings);
           location.textContent = info.label;
-          const links = tableContext.sectionLinks(visual, section, destination => {
+          /** @param {HTMLTableCellElement} destination */
+          const jump = destination => {
             if (state.mode !== 'visual' || !dom.visualEditor.contains(destination) || !destination.isContentEditable) return;
             const host = destination.closest('.map-topic-surface') || dom.visualEditor;
             if (!(host instanceof HTMLElement)) return;
@@ -106,7 +109,8 @@
             root.getSelection()?.collapse(destination, 0);
             render(destination);
             destination.scrollIntoView({ block: 'start', inline: 'nearest' });
-          });
+          };
+          const links = tableContext.sectionLinks(visual, section, jump);
           if (links) {
             dom.attributesPanel.prepend(links);
             if (blocked) {
@@ -116,6 +120,8 @@
               dom.contextToolbar.insertBefore(limit, dom.contextToolbar.lastElementChild);
             }
           }
+          const tools = tableContext.rowTools(visual, section, jump, references);
+          if (tools) dom.attributesPanel.prepend(tools);
           for (const heading of activeHeadings) heading.classList.add('active-column');
           const labels = activeHeadings.map(heading => heading.textContent.trim().replace(/\s+/g, ' ')).filter(Boolean);
           if (labels.length) location.append(el('span', ' · ' + labels.join(' / '), 'context-heading'));
