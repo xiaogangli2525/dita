@@ -68,6 +68,26 @@
       "id": "scan-injected-conflict", "title": "识别内存中人工注入的同条件范围冲突", "kind": "scan-conflict",
       "path": "topics/r_at_mhttpcreate.dita", "anchor": "客户端实例id，0~3", "command": "AT+MHTTPCREATE",
       "variant": ["0~3", "0~7"]
+    },
+    {
+      "id": "scan-conn-limit", "title": "连接超时示例等于上限 180s", "kind": "scan-parameter",
+      "path": "topics/r_at_mhttpcfg.dita", "command": "AT+MHTTPCFG", "anchor": "<conn_timeout>连接超时时间，0~180s",
+      "example": "AT+MHTTPCFG=\"timeout\",0,180", "range": "0~180", "conflict": false
+    },
+    {
+      "id": "scan-conn-over", "title": "连接超时示例超出上限 180s", "kind": "scan-parameter",
+      "path": "topics/r_at_mhttpcfg.dita", "command": "AT+MHTTPCFG", "anchor": "<conn_timeout>连接超时时间，0~180s",
+      "example": "AT+MHTTPCFG=\"timeout\",0,181", "range": "0~180", "conflict": true
+    },
+    {
+      "id": "scan-rsp-limit", "title": "服务器响应超时示例等于上限 60s", "kind": "scan-parameter",
+      "path": "topics/r_at_mhttpcfg.dita", "command": "AT+MHTTPCFG", "anchor": "<rsp_timeout>服务器响应超时时间，0~60s",
+      "example": "AT+MHTTPCFG=\"timeout\",0,60,60", "range": "0~60", "conflict": false
+    },
+    {
+      "id": "scan-rsp-over", "title": "服务器响应超时示例超出上限 60s", "kind": "scan-parameter",
+      "path": "topics/r_at_mhttpcfg.dita", "command": "AT+MHTTPCFG", "anchor": "<rsp_timeout>服务器响应超时时间，0~60s",
+      "example": "AT+MHTTPCFG=\"timeout\",0,60,61", "range": "0~60", "conflict": true
     }
   ]
 }
