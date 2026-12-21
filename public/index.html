@@ -252,6 +252,8 @@
           <button id="footnotesTab" type="button" role="tab" aria-selected="false">型号注脚</button>
         </div>
         <span id="inspectorElement" class="inspector-element">未选择内容</span>
+        <button id="inspectorFollow" type="button" aria-pressed="false" aria-label="跟随正文选择" title="跟随正文选择">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.4"/><path d="M10 1v4m0 10v4M1 10h4m10 0h4"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/></svg>跟随</button>
         <button id="panelPlacement" type="button" hidden title="切换辅助面板的位置"></button><button id="inspectorCloseButton" type="button" aria-label="关闭侧栏" title="关闭侧栏">×</button>
       </div>
       <section id="footnotesPanel" class="footnotes-panel" hidden aria-label="型号注脚管理">
@@ -274,6 +276,7 @@
           <button id="footnoteRefresh" type="button">刷新</button>
         </div>
         <p id="footnotesMessage" class="footnote-message" role="status"></p>
+        <p id="footnoteFollowHint" class="footnote-message" role="status"></p>
         <div id="footnoteList" class="footnote-list"></div>
       </section>
       <div id="contextToolbar" class="context-toolbar" role="group" aria-label="当前内容操作" hidden></div>

@@ -506,5 +506,56 @@ test('workspace shell preserves editing state across panels and delivery steps',
     } finally { await nav.close(); }
   });
 
+  await t.test('follow selection is optional, respects filters and never takes over a closed or busy panel', async () => {
+    const nav = await browser.newPage({viewport:{width:1440,height:820}});
+    nav.setDefaultTimeout(7000);
+    nav.on('pageerror', error => errors.push(error.message));
+    try {
+      await nav.goto(page.url()); await nav.click('#welcomeOpen');
+      const topic = nav.locator('section.map-topic[data-map-topic-path="topics/mqtt-connect.dita"]');
+      const marker = topic.locator('.fn-ref').first(), cell = topic.locator('td').first();
+      const toggle = nav.locator('#inspectorFollow'), selected = nav.locator('.footnote-card[aria-current="location"]');
+      await cell.click(); await nav.click('#inspectorToggleButton');
+      assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+      await toggle.click(); await marker.click(); await selected.waitFor();
+      assert.match(await selected.innerText(), /最多支持 2 个 MQTT/);
+      assert.ok(await nav.locator('#footnotePeek').isHidden());
+      assert.ok(await nav.evaluate(()=> !document.getElementById('inspector').contains(document.activeElement)));
+      await nav.fill('#footnoteSearch','错误码');
+      await nav.waitForSelector('#footnoteFollowHint');
+      await cell.click(); await nav.waitForSelector('.table-expand');
+      assert.equal(await nav.locator('#inspectorElement').innerText(),'单元格');
+      await marker.click(); await nav.waitForSelector('#footnoteFollowHint');
+      assert.equal(await nav.inputValue('#footnoteSearch'),'错误码');
+      await nav.click('#footnoteFilterClear'); await selected.waitFor();
+      await topic.locator('.fn-ref').last().click();
+      await selected.filter({hasText:'错误码'}).waitFor();
+      assert.ok(await selected.evaluate(node => {
+        const list = node.parentElement.getBoundingClientRect(), box = node.getBoundingClientRect();
+        return box.bottom > list.top && box.top < list.bottom;
+      }));
+      await nav.click('#focusButton'); await cell.click(); await nav.keyboard.press('Escape');
+      assert.ok(await nav.locator('#footnotesPanel').isVisible());
+      await nav.click('#inspectorCloseButton'); await cell.click();
+      assert.ok(await nav.locator('#inspector').isHidden());
+      await nav.click('#reviewButton'); await nav.waitForSelector('#reviewPane');
+      await cell.click(); assert.ok(await nav.locator('#reviewPane').isVisible());
+      assert.ok(await toggle.isHidden());
+      await nav.click('#inspectorCloseButton');
+      await nav.click('#aiButton'); await nav.click('#aiPin'); await nav.waitForSelector('#aiDock');
+      await cell.click(); assert.ok(await nav.locator('#aiDock').isVisible());
+      assert.ok(await toggle.isHidden());
+      assert.equal(await nav.evaluate(()=>[...window.DitaApp.state.filesMap.values()].some(f=>f.dirty)),false);
+      await nav.reload(); await nav.click('#welcomeOpen'); await cell.click(); await nav.click('#inspectorToggleButton');
+      assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+      await nav.locator('#inspectorResize').focus(); await nav.keyboard.press('Home');
+      assert.ok(await nav.locator('.inspector-header').evaluate(el=>el.scrollWidth<=el.clientWidth));
+      assert.ok(await nav.locator('#inspectorElement').evaluate(el=>el.scrollWidth<=el.clientWidth));
+      await toggle.click(); await marker.click();
+      await nav.waitForSelector('#footnotePeek:not([hidden])');
+      assert.equal(await nav.locator('#propertiesTab').getAttribute('aria-selected'),'true');
+    } finally { await nav.close(); }
+  });
+
   assert.deepEqual(errors, []);
 });
