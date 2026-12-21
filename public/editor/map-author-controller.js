@@ -146,20 +146,26 @@
         dom.visualEditor.classList.add('map-author-editor');
         dom.visualEditor.contentEditable = 'false';
         dom.visualEditor.replaceChildren(document.createTextNode('正在加载 Map 全文…'));
-        const loaded = await Promise.all(entries.map(async entry => {
+        // Review needs a complete set of anchors. For long manuals, keep a
+        // bounded window of reads ahead of the next section in document order.
+        const progressive = entries.length >= 16 && mode !== 'review';
+        const windowSize = progressive ? 8 : entries.length;
+        /** @param {MapEntry} entry */
+        const read = async entry => {
           try {
             return { entry, file: await load(entry.path) };
           } catch (error) {
             return { entry, error };
           }
-        }));
+        };
+        const pending = entries.slice(0, windowSize).map(read);
+        if (!progressive) await Promise.all(pending);
         if (!current()) return;
         const fragment = document.createDocumentFragment();
         /** @type {Map<string,HTMLElement>} */
         const mounted = new Map();
         const heading = document.createElement('h1');
         heading.className = 'map-author-title';
-        heading.dataset.mapTitle = 'true';
         const title = configureTitle(heading, file);
         fragment.append(heading);
         if (title.reason) {
@@ -168,13 +174,27 @@
           hint.textContent = title.reason;
           fragment.append(hint);
         }
-        if (!loaded.length) {
+        if (!entries.length) {
           const empty = document.createElement('p');
           empty.className = 'map-author-empty';
           empty.textContent = '此 Map 没有可编辑的 topic 引用。';
           fragment.append(empty);
         }
-        for (const item of loaded) {
+        const titleMode = heading.contentEditable;
+        const progress = progressive ? document.createElement('div') : null;
+        if (progress) {
+          heading.contentEditable = 'false';
+          progress.className = 'map-load-progress';
+          progress.setAttribute('role', 'status');
+          progress.textContent = '正在加载 Map 全文…';
+          fragment.append(progress);
+          dom.visualEditor.replaceChildren(fragment);
+        }
+        const prepared = [];
+        for (let index = 0; index < entries.length; index++) {
+          const item = await pending[index];
+          if (!current()) return;
+          if (index + windowSize < entries.length) pending.push(read(entries[index + windowSize]));
           const topic = document.createElement('section');
           topic.className = 'map-topic';
           topic.dataset.mapTopicPath = item.entry.path;
@@ -197,12 +217,15 @@
               // Read the original title before review mode normalizes Oxygen markers.
               name.textContent = documentLabel(item.file, parsed);
               const surface = ditaCore.createAuthorTopic(item.file.current, document, state.mode === 'review', item.entry.path, parsed);
-              surface.className = 'map-topic-surface';
               surface.dataset.mapTopicPath = item.entry.path;
-              surface.contentEditable = state.mode === 'visual' ? 'true' : 'false';
+              if (progressive) {
+                surface.className = 'map-topic-preview';
+                surface.inert = true;
+                surface.contentEditable = 'false';
+              }
               topic.append(surface);
               mounted.set(item.entry.path, surface);
-              if (state.mode === 'visual') ditaCore.watchLeaf(surface, item.file.current);
+              prepared.push({ surface, file: item.file, source: item.file.current });
             } catch (error) {
               const message = document.createElement('p');
               message.className = 'preview-error';
@@ -210,9 +233,32 @@
               topic.append(message);
             }
           }
-          fragment.append(topic);
+          if (progress) {
+            dom.visualEditor.append(topic);
+            const count = index + 1;
+            if (count === 1 || count % windowSize === 0) {
+              progress.textContent = `正在加载第 ${count} / ${entries.length} 章` +
+                (mode === 'visual' ? ' · 全部加载后可编辑' : '');
+              // Cached reads also need to yield for paint and tab switches.
+              if (count < entries.length) await new Promise(resolve => setTimeout(resolve, 0));
+            }
+          } else fragment.append(topic);
         }
-        dom.visualEditor.replaceChildren(fragment);
+        // A draft or external refresh may have changed an early section.
+        if (progressive && prepared.some(part => state.filesMap.get(part.file.path) !== part.file || part.file.current !== part.source)) {
+          await updateMapAuthor(file);
+          return;
+        }
+        heading.dataset.mapTitle = 'true';
+        heading.contentEditable = titleMode;
+        for (const { surface, source } of prepared) {
+          surface.className = 'map-topic-surface';
+          surface.contentEditable = mode === 'visual' ? 'true' : 'false';
+          if (progressive) surface.inert = false;
+          if (mode === 'visual') ditaCore.watchLeaf(surface, source);
+        }
+        if (progress) progress.remove();
+        else dom.visualEditor.replaceChildren(fragment);
         surfaces = mounted;
         events.emit('author:rendered');
         renderTabs(); updateTree();

@@ -22,6 +22,9 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
   await fs.writeFile(path.join(repo, 'legacy.ditamap'), legacy);
   const largeMap = '<map><title>Large Map</title><!--' + 'x'.repeat(6 * 1024 * 1024) + '--><topicref href="small.dita"/></map>';
   await fs.writeFile(path.join(repo, 'large.ditamap'), largeMap);
+  const chapters = Array.from({ length: 24 }, (_, i) => 'chapter-' + i + '.dita');
+  await fs.writeFile(path.join(repo, 'progress.ditamap'), '<map><title>渐进加载</title>' + chapters.map(name => `<topicref href="${name}"/>`).join('') + '</map>');
+  for (const name of chapters) await fs.writeFile(path.join(repo, name), `<topic><title>${name}</title><body><p>正文</p></body></topic>`);
   for (const args of [['init'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture']]) execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
   const port = await new Promise(resolve => { const socket = net.createServer(); socket.listen(0, '127.0.0.1', () => { const port = socket.address().port; socket.close(() => resolve(port)); }); });
   const server = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, DOCS_ROOT: repo, REPOSITORIES_ROOT: temporary, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -154,6 +157,39 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
     await page.locator('[data-map-title]').fill('Large Map revised');
     await save('large.ditamap');
     assert.ok(await fs.readFile(path.join(repo, 'large.ditamap'), 'utf8') === largeMap.replace('Large Map', 'Large Map revised'));
+  });
+  await t.test('slow chapters allow early reading without enabling edits or overwriting a different document', async () => {
+    const openProgress = () => page.evaluate(() => { void window.DitaApp.openFile('progress.ditamap'); });
+    for (const index of [5, 21]) {
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      const pattern = '**/api/file?path=' + chapters[index];
+      await page.route(pattern, async route => { await gate; await route.continue(); });
+      try {
+        await openProgress();
+        await page.waitForFunction(n => document.querySelectorAll('.map-topic-preview').length === n, index);
+        assert.equal(await page.locator('.map-author-title').getAttribute('contenteditable'), 'false');
+        assert.equal(await page.locator('.map-topic-surface,[data-map-title]').count(), 0);
+        assert.equal(await page.locator('.map-topic-preview[inert]').count(), index);
+        await page.evaluate(() => { window.firstPreview = document.querySelector('.map-topic-preview'); });
+        if (index === 5) {
+          assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.has('chapter-18.dita')), false);
+          await open('book.ditamap');
+        }
+      } finally {
+        release();
+      }
+      await page.waitForFunction(name => window.DitaApp.state.filesMap.has(name), chapters[index]);
+      await page.unroute(pattern);
+      if (index === 5) {
+        assert.equal(await page.locator('.map-load-progress,.map-topic-preview').count(), 0);
+        assert.equal(await page.locator('.map-topic-surface').count(), 1);
+      } else {
+        await page.waitForSelector('[data-map-title]');
+        assert.equal(await page.evaluate(() => window.firstPreview === document.querySelector('.map-topic-surface') && !window.firstPreview.inert), true);
+        assert.deepEqual(await page.locator('.map-topic-surface[contenteditable=true]').evaluateAll(nodes => nodes.map(n => n.dataset.mapTopicPath)), chapters);
+      }
+    }
   });
   assert.deepEqual(errors, []);
 });
