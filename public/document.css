@@ -5,17 +5,18 @@
 .visual-editor:not(.map-author-editor) > h2 { margin-top:0; margin-bottom:0; padding-top:34px; padding-bottom:16px; border:0; border-radius:6px 6px 0 0; font-size:28px; font-weight:650; line-height:1.4; }
 .visual-editor:not(.map-author-editor) > [data-dita-body] { padding-top:16px; padding-bottom:44px; border:0; border-radius:0 0 6px 6px; }
 .map-topic, .map-author-title { max-width:1100px; }
+.map-load-progress { position:sticky; top:0; z-index:1; margin:0 auto 14px; max-width:1100px; padding:8px 14px; background:var(--code-bg); color:var(--paper-ink); border-left:3px solid var(--accent); font-size:13px; }
 .map-author-title { min-height:1.5em; }
 .map-author-title[contenteditable="plaintext-only"]:empty::before { content:"请输入手册标题"; color:var(--doc-muted); pointer-events:none; }
 .map-topic { border:1px solid var(--paper-grid); border-radius:6px; box-shadow:none; }
 .map-topic-header { padding:8px 18px; background:var(--surface); border-color:var(--paper-grid); }
 .map-topic-header small { font-size:11px; }
-.map-topic-surface { padding:26px clamp(22px,3vw,42px) 38px; line-height:1.8; }
+:is(.map-topic-surface,.map-topic-preview) { padding:26px clamp(22px,3vw,42px) 38px; line-height:1.8; }
 .dita-preview h2 { color:var(--doc-ink); font-size:26px; line-height:1.45; font-weight:650; letter-spacing:-.3px; }
 .dita-preview h3 { margin:26px 0 10px; color:var(--paper-ink); font-size:18px; line-height:1.5; font-weight:650; }
 .dita-preview p { margin:8px 0 12px; }
 #visualEditor > [data-dita-source="shortdesc"] { margin-block:0; padding-block:4px 18px; color:var(--doc-muted); border:0; border-bottom:1px solid var(--paper-grid); border-radius:0; }
-.map-topic-surface > [data-dita-source="shortdesc"] { margin:0 0 22px; padding:10px 14px; border:0; border-left:3px solid var(--paper-grid); background:var(--code-bg); color:var(--doc-muted); border-radius:0 4px 4px 0; }
+:is(.map-topic-surface,.map-topic-preview) > [data-dita-source="shortdesc"] { margin:0 0 22px; padding:10px 14px; border:0; border-left:3px solid var(--paper-grid); background:var(--code-bg); color:var(--doc-muted); border-radius:0 4px 4px 0; }
 /* Mixed CALS column lengths respond to the chapter width, including when a panel opens. */
 .dita-preview [data-dita-source="table"] { container-type:inline-size; }
 .dita-preview table { width:100%; table-layout:fixed; border-collapse:collapse; margin:14px 0 22px; font-size:14px; line-height:1.7; }
@@ -49,7 +50,7 @@
 .dita-preview .fn-ref:hover, .dita-preview .fn-ref:focus-visible { background:var(--code-bg); outline:1px solid var(--paper-grid); }
 @media(max-width:700px) {
   .visual-editor:not(.map-author-editor), .map-author-editor { padding:12px 8px 36px; }
-  .visual-editor:not(.map-author-editor) > h2, .visual-editor:not(.map-author-editor) > [data-dita-body], #visualEditor > [data-dita-source="shortdesc"], .map-topic-surface { padding-inline:18px; }
+  .visual-editor:not(.map-author-editor) > h2, .visual-editor:not(.map-author-editor) > [data-dita-body], #visualEditor > [data-dita-source="shortdesc"], :is(.map-topic-surface,.map-topic-preview) { padding-inline:18px; }
   .dita-preview { font-size:14px; }
   .dita-preview h2 { font-size:23px; }
   .dita-preview td, .dita-preview th { padding:7px 8px; }
@@ -59,11 +60,11 @@
 /* Adapt paper spacing to the column left by navigation and auxiliary panels. */
 @container document (max-width:800px) {
   .visual-editor:not(.map-author-editor), .map-author-editor { padding:18px 14px 44px; }
-  .visual-editor:not(.map-author-editor) > h2, .visual-editor:not(.map-author-editor) > [data-dita-body], #visualEditor > [data-dita-source="shortdesc"], .map-topic-surface { padding-inline:22px; }
+  .visual-editor:not(.map-author-editor) > h2, .visual-editor:not(.map-author-editor) > [data-dita-body], #visualEditor > [data-dita-source="shortdesc"], :is(.map-topic-surface,.map-topic-preview) { padding-inline:22px; }
 }
 @container document (max-width:500px) {
   .visual-editor:not(.map-author-editor), .map-author-editor { padding:12px 8px 36px; }
-  .visual-editor:not(.map-author-editor) > h2, .visual-editor:not(.map-author-editor) > [data-dita-body], #visualEditor > [data-dita-source="shortdesc"], .map-topic-surface { padding-inline:14px; }
+  .visual-editor:not(.map-author-editor) > h2, .visual-editor:not(.map-author-editor) > [data-dita-body], #visualEditor > [data-dita-source="shortdesc"], :is(.map-topic-surface,.map-topic-preview) { padding-inline:14px; }
 }
 
 .dita-preview pre [data-dita-source="b"] { font-weight:700; }
