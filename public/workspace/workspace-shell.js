@@ -4,7 +4,7 @@
   const titles = { properties: '内容设置', notes: '型号注脚', review: '审阅变更', 'ai-scan': '全文扫描', 'ai-write': 'AI 写作' };
   /** @typedef {keyof typeof titles} Panel
    * @typedef {{x:number,width:number,pointer:number,restore?:(()=>void)}} Drag
-   * @param {{state:Pick<import('../data-contracts').WorkspaceState,'mode'> & {selectedVisualElement:Element|null},
+   * @param {{state:Pick<import('../data-contracts').WorkspaceState,'mode'|'activePath'> & {selectedVisualElement:Element|null},
    * dom:Record<'inspector'|'inspectorTitle'|'attributesPanel'|'inspectorElement'|'contextToolbar'|'reviewButton'|'visualEditor',HTMLElement>,
    * events:{on(name:string,fn:()=>void):unknown}, setMode(mode:'visual'|'review'):void,
    * footnotes:{setVisible(visible:boolean):void},inspector:{render():void}}} A */
@@ -39,6 +39,20 @@
         try { root.localStorage.setItem(key, String(checkbox.checked)); } catch { /* Session only. */ }
       });
     }
+    const focusButton = control('focusButton', HTMLButtonElement);
+    let focused = false;
+    function focusMode(enabled = !focused) {
+      if (enabled === focused || (enabled && focusButton.disabled)) return;
+      const restore = visibleAnchor();
+      focused = enabled; overlay = false;
+      layout.classList.toggle('writing-focus', focused);
+      focusButton.setAttribute('aria-pressed', String(focused));
+      const label = focusButton.querySelector('span');
+      if (label) label.textContent = focused ? '退出专注' : '专注';
+      geometry();
+      restore?.();
+    }
+    focusButton.addEventListener('click', () => focusMode());
     const workflow = () => panel !== null && ['review', 'ai-scan', 'ai-write'].includes(panel);
     const right = () => Boolean(panel) && wide.matches && (!workflow() || placement !== 'bottom');
     const collapsed = () => mobileNavigation.matches || navHidden || (right() && laptop.matches);
@@ -49,7 +63,7 @@
       layout.classList.toggle('workflow-bottom', workflow() && !right());
       document.body.classList.toggle('sidebar-open', overlay);
       get('sidebarBackdrop').hidden = !overlay;
-      get('sidebarToggleButton').setAttribute('aria-expanded', String(!collapsed() || overlay));
+      get('sidebarToggleButton').setAttribute('aria-expanded', String(!focused && (!collapsed() || overlay)));
       get('panelPlacement').hidden = !workflow() || !wide.matches;
       get('panelPlacement').textContent = right() ? '移至下方' : '移至右侧';
       renderWidths();
@@ -121,6 +135,7 @@
     }
     /** @param {Panel} name */
     function openPanel(name) {
+      focusMode(false);
       const restore = visibleAnchor();
       leaveAI(name); dismissNavigation(); opener = document.activeElement;
       if (name === 'review') { A.setMode('review'); return; }
@@ -140,6 +155,7 @@
       restore?.();
     }
     function syncMode() {
+      if (state.mode === 'review') focusMode(false);
       if (state.mode === 'review') {
         if (panel !== 'review') opener = document.activeElement;
         leaveAI('review'); panel = 'review';
@@ -150,6 +166,7 @@
     }
     /** @param {boolean} open */
     function sidebar(open, { restoreFocus = false } = {}) {
+      if (open) focusMode(false);
       if (open && collapsed()) {
         if (mobileNavigation.matches && panel && panel !== 'ai-write') closePanel({ restoreFocus: false });
         overlay = true; geometry(); get('sidebarCloseButton').focus(); return;
@@ -158,6 +175,7 @@
       if (restoreFocus) get('sidebarToggleButton').focus();
     }
     get('sidebarToggleButton').addEventListener('click', () => {
+      if (focused) { focusMode(false); if (!collapsed()) return; }
       if (overlay) return sidebar(false, { restoreFocus: true });
       if (collapsed()) {
         if (navHidden && !mobileNavigation.matches && !(right() && laptop.matches)) {
@@ -193,12 +211,14 @@
           event.preventDefault(); (event.shiftKey ? last : first).focus();
         }
       }
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+      if (focused) { focusMode(false); return; }
       if (navigationOpen) { sidebar(false, { restoreFocus: true }); return; }
       if (panel) closePanel();
     });
     A.events.on('file:opened', () => sidebar(false));
-    A.events.on('workspace:willChange', () => closePanel({ restoreFocus: false }));
+    A.events.on('workspace:willChange', () => { focusMode(false); closePanel({ restoreFocus: false }); });
+    A.events.on('file:closed', () => { if (!state.activePath) focusMode(false); });
 
     // A temporary viewport constraint must not overwrite either preference.
     const sidebarResize = get('sidebarResize'), inspectorResize = get('inspectorResize');

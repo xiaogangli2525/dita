@@ -109,6 +109,8 @@
         if (open) open.hidden = !map;
       }
       for(const control of [dom.saveButton,dom.saveAsButton,dom.downloadButton,dom.validateButton,dom.sourceButton,dom.visualButton,dom.previewButton,dom.reviewButton,dom.exportMenuButton])if(control)control.disabled=!file;
+      const focus = document.getElementById('focusButton');
+      if (focus instanceof HTMLButtonElement) focus.disabled = !file;
       A.authorNotes?.syncMode();
       document.title = file ? `${fileNameFromPath(file.path)} · DITA Lite` : 'DITA Lite · 文档工作台';
     }
