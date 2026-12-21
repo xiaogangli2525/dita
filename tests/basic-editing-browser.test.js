@@ -69,9 +69,14 @@ test('basic writing commands preserve content, structure, applicability and undo
   }
   const undoCount = () => page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').history.undo.length);
   await t.test('native composition cannot erase a footnote, cross model boundaries or overwrite adjacent cells', async () => {
+    // The selection includes the marker text. Resolve its initial [?] label
+    // before comparing the exact selection across a native composition.
+    await page.evaluate(async () => { await window.DitaApp.notePresentation.ready(); });
+    assert.equal(await page.locator('#notes .fn-ref').textContent(), '[1]');
     for (const args of [['#notes', 1, 8], ['#conditioned', 1, 2, '#different'], ['#params td:first-child', 0, 1, '#params td:last-child']]) {
       await select(...args);
       const selection = await page.evaluate(() => getSelection().toString());
+      if (args[0] === '#notes') assert.equal(selection, '脚前[1]注脚');
       await compose();
       assert.equal(await current(), original); assert.equal(await undoCount(), 0);
       assert.equal(await page.evaluate(() => getSelection().toString()), selection);
