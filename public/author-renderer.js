@@ -16,6 +16,23 @@
   /** @param {Element|null} node @param {Context} ctx */
   const sourcePath = (node, ctx) => ctx.sourcePaths ? (node ? ctx.sourcePaths.get(node) : undefined) : xmlNodePath(node);
 
+  // Suppress indentation only at block boundaries. The source patcher retains
+  // the original XML gaps, including line endings and indentation.
+  const blocks = new Set(['p', 'section', 'title', 'table', 'fig', 'note', 'pre', 'codeblock', 'ul', 'ol', 'dl', 'example']);
+  /** @param {Node} node */
+  function indentation(node) {
+    if (node.nodeType !== 3 || !/^[ \t]*[\r\n][ \t\r\n]*$/.test(/** @type {Text} */ (node).data)) return false;
+    const parent = node.parentNode;
+    if (!parent || !isElement(parent) || !['body', 'conbody', 'refbody', 'taskbody', 'section', 'entry'].includes(parent.localName)) return false;
+    const before = node.previousSibling, after = node.nextSibling;
+    if (!before && !after) return false;
+    for (const side of [before, after]) if (side && (!isElement(side) || !blocks.has(side.localName))) return false;
+    for (let element = /** @type {Element|null} */ (parent); element; element = element.parentElement) {
+      if (element.getAttribute('xml:space') === 'preserve') return false;
+    }
+    return true;
+  }
+
   // Review decorations map displayed characters back to source text tokens.
   // Keep this identity off attributes so it can never enter serialized DITA.
   /** @param {Text} node @param {Document} documentRef @param {Context} ctx */
@@ -176,6 +193,7 @@
   /** @param {Node} node @param {Document} documentRef @param {Context} ctx @returns {HTMLElement|Text|null} */
   function renderAuthorNode(node, documentRef, ctx) {
     if (isText(node)) {
+      if (indentation(node)) return null;
       return authorText(node, documentRef, ctx);
     }
     if (!isElement(node)) return null;
@@ -241,10 +259,12 @@
     if (tag === 'table') {
       const wrapper = documentRef.createElement('div');
       wrapper.setAttribute('data-dita-source', 'table');
-      // Keep the original table structure available while editing cells. This
-      // lets the serializer retain colspecs, tgroup attributes, captions, and
-      // other DITA table metadata that has no direct HTML equivalent.
-      wrapper.setAttribute('data-dita-original', serializeXmlNode(node));
+      // The serializer reconstructs direct rows from the editable cells. Keep
+      // the surrounding CALS metadata without duplicating every cell's XML.
+      const group = elementChildren(node).find(child => child.localName === 'tgroup');
+      const sections = new Set(group ? elementChildren(group).filter(child => ['thead', 'tbody'].includes(child.localName)) : []);
+      wrapper.setAttribute('data-dita-original', serializeXmlNode(node, child =>
+        isElement(child) && child.localName === 'row' && !!child.parentNode && sections.has(/** @type {Element} */ (child.parentNode))));
       for (const attribute of Array.from(node.attributes || [])) setAuthorAttribute(wrapper, attribute.name, attribute.value);
       const sourceTitle = elementChildren(node).find(child => child.localName === 'title');
       if (sourceTitle) wrapper.appendChild(authorHeading(sourceTitle, documentRef, 'h3', ctx));
@@ -253,7 +273,7 @@
       /** @param {Element} current */
       const collectRows = (current, section = 'tbody') => {
         for (const child of Array.from(current.childNodes || [])) {
-          if (!isElement(child)) continue;
+          if (!isElement(child) || child.localName === 'table') continue;
           const nextSection = child.localName === 'thead' || child.localName === 'tbody' ? child.localName : section;
           if (child.localName === 'row') rows.push({ node: child, section: nextSection });
           else collectRows(child, nextSection);
@@ -277,7 +297,7 @@
         const row = item.node;
         const tr = documentRef.createElement('tr');
         tr.ditaSourcePath = sourcePath(row, ctx);
-        tr.setAttribute('data-dita-row-attrs', JSON.stringify(Object.fromEntries(Array.from(row.attributes || []).map(attribute => [attribute.name, attribute.value]))));
+        if (row.attributes.length) tr.setAttribute('data-dita-row-attrs', JSON.stringify(Object.fromEntries(Array.from(row.attributes || []).map(attribute => [attribute.name, attribute.value]))));
         tr.setAttribute('data-dita-section', item.section);
         const outputClass = row.getAttribute('outputclass');
         if (outputClass) tr.setAttribute('data-dita-outputclass', outputClass);
@@ -288,8 +308,9 @@
           const first = names.indexOf(entry.getAttribute('namest') || ''), last = names.indexOf(entry.getAttribute('nameend') || '');
           if (first >= 0 && last > first) cell.setAttribute('colspan', String(last - first + 1));
           if (/^\d+$/.test(entry.getAttribute('morerows') || '')) cell.setAttribute('rowspan', String(Number(entry.getAttribute('morerows')) + 1));
-          cell.setAttribute('data-dita-entry-attrs', JSON.stringify(Object.fromEntries(Array.from(entry.attributes || []).map(attribute => [attribute.name, attribute.value]))));
+          if (entry.attributes.length) cell.setAttribute('data-dita-entry-attrs', JSON.stringify(Object.fromEntries(Array.from(entry.attributes || []).map(attribute => [attribute.name, attribute.value]))));
           for (const child of entry.childNodes || []) {
+            if (indentation(child)) continue;
             const rendered = isText(child) && child.nodeType === 3
               ? authorText(child, documentRef, ctx, true)
               : renderDitaNode(child, documentRef, ctx);
