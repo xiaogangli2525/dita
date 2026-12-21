@@ -129,6 +129,35 @@ test('basic writing commands preserve content, structure, applicability and undo
     await select('#conditioned', 1, 2, '#different'); await paste('拒绝'); assert.equal(await current(), original); assert.match(await page.locator('#status').textContent(), /适用条件/);
     await select('#plain', 3, 3, '#tail'); await paste('外部\n文字', '<p><strong>外部</strong></p><p>文字</p>'); assert.match(await current(), /<p><b>外部<\/b><\/p>/); assert.match(await current(), /<ph id="tail">JKL<\/ph>/); await undo(); assert.equal(await current(), original);
   });
+  await t.test('dragging the column edge creates colspecs once, cancels cleanly and exports the edited ratio', async () => {
+    const cell = page.locator('#params th').first(), guide = page.locator('.column-guide');
+    await cell.evaluate(node => node.scrollIntoView({block:'center'}));
+    const bounds = await cell.boundingBox();
+    const x = bounds.x + bounds.width - 1, y = bounds.y + bounds.height/2;
+    async function start() {
+      await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+70,y,{steps:4});
+      await guide.waitFor(); assert.match(await guide.textContent(),/\*.*·.*\*/);
+    }
+    await start(); assert.equal(await current(), original);
+    await page.keyboard.press('Escape'); await page.mouse.up(); assert.ok(await guide.isHidden());
+    assert.equal(await undoCount(),0);
+    await start(); await page.mouse.up();
+    const changed = await current();
+    const widths = [...changed.matchAll(/colwidth="([\d.]+)\*"/g)].map(match=>Number(match[1]));
+    assert.equal(widths.length,2); assert.equal(widths[0]+widths[1],2); assert.ok(widths[0]>1);
+    assert.equal(changed.replace(/<colspec [^>]+colwidth="[^"]+"\/>/g,''),original);
+    assert.ok(Math.abs((await cell.boundingBox()).width-bounds.width-70)<2);
+    assert.equal(await undoCount(),1);
+    await undo(); assert.equal(await current(),original);
+    await page.click('#authorRedoButton'); assert.equal(await current(),changed);
+    const html = await page.evaluate(([xml,linked])=>window.DitaVisualCore.exportMapToHtml({
+      map:{title:'手册',children:[{type:'file',path:'a.dita'},{type:'file',path:'b.dita'}]}, files:new Map([['a.dita',{current:xml}],['b.dita',{current:linked}]])
+    }),[changed,other]);
+    assert.ok(html.includes('width:' + widths[0]/2*100 + '%'));
+    await undo(); assert.equal(await current(),original);
+    await page.click('#previewButton'); await cell.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.mouse.move(x,y); assert.ok(await guide.isHidden());
+  });
   await t.test('keyboard navigation retargets table actions before inserting a column', async () => {
     await select('#params td:first-child', 0);
     await require('./browser-ui').openProperties(page);

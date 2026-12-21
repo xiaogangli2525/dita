@@ -4,12 +4,17 @@
   /** @param {Element} node @param {string} name */
   const children = (node, name) => Array.from(node?.children || []).filter(child => child.localName === name);
   /** @param {Element} table */
-  function inspect(table) {
+  function inspect(table, allowUnnamed = false) {
     const groups = children(table, 'tgroup'), group = groups[0];
     if (groups.length !== 1 || table.querySelector('table,namest,spanspec') || table.querySelector('[namest],[nameend],[morerows],[spanname]')) throw new Error('合并单元格、嵌套表格或跨列定义暂不支持结构调整，请使用源码');
     const rows = Array.from(group.querySelectorAll('row')), count = Number(group.getAttribute('cols'));
     const specs = children(group, 'colspec');
-    if (!Number.isInteger(count) || count < 1 || !rows.length || rows.some(row => children(row, 'entry').length !== count) || specs.length && (specs.length !== count || new Set(specs.map(s => s.getAttribute('colname'))).size !== count || specs.some((s, i) => !s.getAttribute('colname') || s.hasAttribute('colnum') && Number(s.getAttribute('colnum')) !== i + 1))) throw new Error('此表格列定义不规则，请在源码中调整');
+    const names = specs.map(spec => spec.getAttribute('colname')).filter(Boolean);
+    const irregular = specs.length && (specs.length !== count || (!allowUnnamed && names.length !== count) ||
+      new Set(names).size !== names.length || specs.some((spec,i) => spec.hasAttribute('colnum') && Number(spec.getAttribute('colnum')) !== i + 1));
+    if (!Number.isInteger(count) || count < 1 || !rows.length || irregular || rows.some(row => children(row, 'entry').length !== count)) {
+      throw new Error('此表格列定义不规则，请在源码中调整');
+    }
     if (rows.some(row => children(row, 'entry').some((entry, i) => entry.hasAttribute('colname') && entry.getAttribute('colname') !== specs[i]?.getAttribute('colname')))) throw new Error('此表格使用非连续列定位，请在源码中调整');
     return { group, rows, count, specs };
   }
@@ -49,6 +54,37 @@
       group.setAttribute('cols', String(count + (removing ? -1 : 1)));
     } else throw new Error('未知表格操作');
   }
-  const api = { inspect, apply, children };
+  // CALS proportional weights and absolute lengths have different meanings.
+  // Preserve their sum in a common unit, retaining each original unit on write.
+  /** @param {Element} table @param {Element} cell */
+  function columnPair(table, cell) {
+    const {group, rows, count, specs} = inspect(table, true);
+    const row = cell.parentElement, index = row ? children(row,'entry').indexOf(cell) : -1;
+    if (!row || !rows.includes(row) || index < 0 || index + 1 >= count) throw Error('请选择两列之间的分隔线');
+    /** @type {Record<string,number>} */
+    const units = {'*':1,mm:96/25.4,cm:96/2.54,in:96,pt:96/72,pc:16,px:1};
+    /** @param {number} position */
+    function read(position) {
+      const raw = specs[position]?.getAttribute('colwidth')?.trim() || '1*';
+      const match = /^(\d+(?:\.\d+)?)(\*|mm|cm|in|pt|pc|px)$/.exec(raw === '*' ? '1*' : raw);
+      if (!match || !Number(match[1])) throw Error('请先在内容设置中指定有效列宽');
+      return {size:Number(match[1]) * units[match[2]], unit:match[2]};
+    }
+    const left = read(index), right = read(index+1), sum = left.size + right.size;
+    if ((left.unit === '*') !== (right.unit === '*')) throw Error('相邻列混用固定宽度和比例宽度，请在内容设置中分别调整');
+    /** @param {number} size @param {string} unit */
+    function format(size, unit) {
+      const rounded = Number((size / units[unit]).toFixed(6));
+      if (!Number.isFinite(rounded) || rounded <= 0 || rounded >= 1e21) throw Error('列宽超出可调整范围');
+      return rounded + unit;
+    }
+    /** @param {number} ratio */
+    function widths(ratio) {
+      if (!(ratio > 0 && ratio < 1)) throw Error('请为两列保留可见宽度');
+      return [format(sum * ratio,left.unit),format(sum * (1-ratio),right.unit)];
+    }
+    return {group, index, specs, count, widths};
+  }
+  const api = { inspect, apply, children, columnPair };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaTableCore = api;
 })(typeof window === 'undefined' ? globalThis : window);

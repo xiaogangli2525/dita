@@ -59,6 +59,38 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
       await page.setViewportSize({ width: 1440, height: 1000 });
     }
   });
+  await t.test('Map drag updates two widths only, survives save and targets the correct Topic', async () => {
+    const cell = page.locator('#params td').first();
+    const drag = async (node,delta) => {
+      await node.evaluate(el=>el.scrollIntoView({block:'center'}));
+      const {x,y,width,height} = await node.boundingBox();
+      await page.mouse.move(x+width-1,y+height/2); await page.mouse.down();
+      await page.mouse.move(x+width-1+delta,y+height/2,{steps:4}); await page.mouse.up();
+    };
+    const before = await current();
+    await drag(cell,55);
+    const changed = await current();
+    const pair = [...changed.matchAll(/colwidth="([\d.]+)\*"/g)].map(match=>Number(match[1]));
+    assert.ok(pair[0]>1 && pair[1]<2); assert.equal(pair[0]+pair[1],3);
+    assert.equal(changed,before.replace('colwidth="1*"','colwidth="' + pair[0] + '*"').replace('colwidth="2*"','colwidth="' + pair[1] + '*"'));
+    assert.equal(await page.evaluate(()=>window.DitaApp.state.activePath),'main.ditamap');
+    await undo(); assert.equal(await current(),before);
+    await page.click('#authorRedoButton'); assert.equal(await current(),changed);
+    await page.click('#saveButton'); await page.waitForSelector('#saveScopeDialog[open]'); await page.click('#saveScopeForm button[type=submit]');
+    await page.waitForFunction(() => !window.DitaApp.saving);
+    assert.equal(await fs.readFile(path.join(repo,'a.dita'),'utf8'),changed);
+    await undo(); assert.equal(await current(),before);
+    const fixed = page.locator('#fixed td').first();
+    const other = () => page.evaluate(()=>window.DitaApp.state.filesMap.get('b.dita').current);
+    const previous = await other();
+    await drag(fixed,45);
+    const absolute = (await other()).match(/colwidth="([\d.]+)mm"\/><colspec colwidth="([\d.]+)pt"/);
+    assert.ok(absolute && Number(absolute[1])>254 && Number(absolute[2])<1440);
+    assert.ok(Math.abs(Number(absolute[1])/25.4+Number(absolute[2])/72-30)<0.00001);
+    assert.equal(await current(),before);
+    await undo(); assert.equal(await other(),previous);
+    await drag(page.locator('#mixed td').first(),60); assert.equal(await other(),previous);
+  });
   await t.test('Map property edits reach the right buffer, undo/redo and filesystem save', async () => {
     await page.locator('#text').click(); await ui.openAdvancedProperties(page); const input = page.locator('input[data-attribute="product"]'); await input.fill('M200'); await input.press('Tab');
     assert.match(await current(), /id="text" product="M200"/); assert.equal(await page.evaluate(() => window.DitaApp.state.activePath), 'main.ditamap');
