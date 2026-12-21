@@ -17,7 +17,58 @@
     node.append(text.slice(start));
   }
 
-  /** @param {Document} document @param {{key:string, label:string, command?:string, summary:string, suggestion:string, state:string}} info */
+  const labels = { pending: '待核对', verified: '已核对', ignored: '已忽略', stale: '需重扫', applied: '已处理' };
+
+  // Each render owns its checkboxes. A filter or report change cannot leave
+  // hidden selections behind or affect suggestions on another page.
+  /** @param {HTMLElement} summary
+   * @param {(keys:string[], decision:'verified'|'ignored'|'pending')=>void} commit */
+  function createBatch(summary, commit) {
+    const doc = summary.ownerDocument;
+    const bar = doc.createElement('div'), count = doc.createElement('span');
+    bar.className = 'ai-scan-batch'; bar.hidden = true;
+    count.setAttribute('role', 'status');
+    bar.append(count);
+    /** @type {Map<string,HTMLInputElement>} */
+    const boxes = new Map();
+    const selected = () => [...boxes].filter(([, box]) => box.checked).map(([key]) => key);
+    function update() {
+      const size = selected().length;
+      count.textContent = '已选 ' + size + ' 条';
+      bar.hidden = !size;
+      all.textContent = size === boxes.size ? '取消全选' : '全选已显示';
+    }
+    /** @param {string} label @param {()=>void} action */
+    function button(label, action) {
+      const node = doc.createElement('button'); node.type = 'button'; node.textContent = label;
+      node.addEventListener('click', action);
+      return node;
+    }
+    const all = button('全选已显示', () => {
+      const select = selected().length !== boxes.size;
+      for (const box of boxes.values()) box.checked = select;
+      update();
+    });
+    all.title = '仅选择已显示且可标记的建议，不含已处理和需重扫项';
+    summary.append(all);
+    bar.append(button('标为已核对', () => commit(selected(), 'verified')),
+      button('忽略', () => commit(selected(), 'ignored')),
+      button('恢复待核对', () => commit(selected(), 'pending')),
+      button('取消', () => { for (const box of boxes.values()) box.checked = false; update(); all.focus(); }));
+    return {
+      bar,
+      /** @param {HTMLElement} node @param {string} key @param {string} title */
+      add(node, key, title) {
+        const box = doc.createElement('input'); box.type = 'checkbox';
+        box.setAttribute('aria-label', '选择建议 ' + title);
+        box.addEventListener('change', update);
+        boxes.set(key, box);
+        node.querySelector('.ai-scan-labels')?.prepend(box);
+      }
+    };
+  }
+
+  /** @param {Document} document @param {{key:string, label:string, command?:string, summary:string, suggestion:string, state:keyof typeof labels}} info */
   function card(document, { key, label, command, summary, suggestion, state }) {
     const node = document.createElement('article'); node.className = 'ai-scan-card'; node.dataset.finding = key;
     const header = document.createElement('div'), category = document.createElement('span');
@@ -31,8 +82,8 @@
     title.textContent = summary; advice.textContent = suggestion;
     if (state !== 'pending') {
       const badge = document.createElement('span'); badge.className = 'ai-scan-badge';
-      badge.classList.toggle('is-applied', state === 'applied');
-      badge.textContent = state === 'applied' ? '已处理' : '证据已变化 · 需重扫';
+      badge.classList.toggle('is-applied', state === 'applied' || state === 'verified');
+      badge.textContent = state === 'stale' ? '证据已变化 · 需重扫' : labels[state];
       title.append(badge);
     }
     const comparison = document.createElement('div'); comparison.className = 'ai-scan-comparison';
@@ -85,7 +136,7 @@
     function clear() { request++; last = undefined; redraw(); }
     return { register, begin, clear, redraw };
   }
-  const api = { card, evidence, createLocator };
+  const api = { card, evidence, createLocator, createBatch, labels };
   if (typeof module !== 'undefined') module.exports = api;
   else root.DitaAiScanView = api;
 })(typeof window === 'undefined' ? globalThis : window);

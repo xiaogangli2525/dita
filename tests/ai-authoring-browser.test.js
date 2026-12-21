@@ -402,6 +402,56 @@ test('AI authoring runs through the local provider, review and shared document h
     else assert.match(await surface.innerText(), /发起请求/);
     assert.equal(await fs.readFile(path.join(temporary, 'a.dita'), 'utf8'), original);
   });
+  await t.test('scan decisions apply only to selected findings, survive reload and never edit or send', async st => {
+    const page = await fresh(st);
+    await page.evaluate(() => window.DitaApp.openFile('main.ditamap'));
+    await page.locator('.map-topic-surface').first().waitFor();
+    await page.click('#aiButton'); await page.click('#aiScanButton'); await page.click('#aiScanStart');
+    const panel = page.locator('#aiScanPanel'), boxes = panel.locator('.ai-scan-card input[type=checkbox]');
+    const action = name => panel.getByRole('button', { name, exact: true }).click();
+    await boxes.first().waitFor();
+    const total = await boxes.count(), before = received.length;
+    assert.ok(total > 1);
+    await action('全选已显示');
+    assert.equal(await panel.locator('input:checked').count(), total);
+    await page.selectOption('#aiScanState', 'pending');
+    assert.equal(await panel.locator('input:checked').count(), 0);
+    await page.fill('#aiScanQuery', '配置证书后');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-scan-card').length === 1);
+    await boxes.first().check();
+    await action('忽略');
+    assert.equal(await boxes.count(), 0);
+    await page.fill('#aiScanQuery', '');
+    await boxes.first().waitFor();
+    assert.equal(await boxes.count(), total - 1);
+    await action('全选已显示');
+    await page.setViewportSize({ width: 390, height: 780 });
+    assert.ok(await panel.locator('.ai-scan-batch').evaluate(bar => bar.scrollWidth <= bar.clientWidth + 1));
+    await action('标为已核对');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await reloadTask(page, 'main.ditamap'); await page.click('#aiScanButton');
+    await panel.locator('.ai-scan-badge').first().waitFor();
+    await page.selectOption('#aiScanState', 'verified');
+    assert.equal(await boxes.count(), total - 1);
+    await page.selectOption('#aiScanState', 'ignored');
+    assert.equal(await boxes.count(), 1);
+    await action('全选已显示'); await action('恢复待核对');
+    await page.selectOption('#aiScanState', 'pending');
+    assert.equal(await boxes.count(), 1);
+    assert.match(await panel.locator('.ai-scan-card').innerText(), /配置证书后/);
+    await boxes.first().check();
+    await page.evaluate(() => {
+      const app = window.DitaApp, file = app.state.filesMap.get('b.dita');
+      app.setFileContent(file, file.current.replace('配置证书后', '已移除'));
+      document.querySelector('.ai-scan-batch button').click();
+    });
+    await page.selectOption('#aiScanState', 'stale');
+    assert.equal(await boxes.count(), 0);
+    assert.ok(await panel.locator('.ai-scan-card').count() >= 1);
+    assert.equal(received.length, before);
+    assert.equal(await fs.readFile(path.join(temporary, 'a.dita'), 'utf8'), original);
+    assert.equal(await fs.readFile(path.join(temporary, 'b.dita'), 'utf8'), second);
+  });
   await t.test('manual scan compares commands, validates evidence and hands a chosen passage to review', async st => {
     const page = await fresh(st);
     await page.evaluate(async () => {

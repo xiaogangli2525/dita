@@ -4,7 +4,7 @@
   /**
    * Keep the original evidence order when the applied row leaves the filter.
    * The next actionable result may be on a page that hasn't been rendered yet.
-   * @template {{key:string,state:'pending'|'applied'|'stale'}} T
+   * @template {{key:string,state:'pending'|'applied'|'stale'|'verified'|'ignored'}} T
    * @param {readonly T[]} rows
    * @param {{state:string, query:string, text:(row:T)=>string, shown:number, after?:string}} options
    */
