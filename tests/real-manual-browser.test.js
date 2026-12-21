@@ -199,6 +199,26 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
       const head = table.locator('thead').first();
       await head.waitFor();
       const before = await page.evaluate(topic => window.DitaApp.state.filesMap.get(topic).current, topic);
+      // This real AT table has a full-width command heading and section breaks.
+      // Drag only the normal syntax/response row; keep merged cells byte-for-byte.
+      const first = table.locator('tbody tr').first().locator('td').first();
+      await first.evaluate(cell => cell.scrollIntoView({block:'center'}));
+      const box = await first.boundingBox();
+      assert.ok(box);
+      const x = box.x + box.width - 1, y = box.y + box.height / 2;
+      await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+50,y,{steps:4});
+      assert.ok(await page.locator('.column-guide').isVisible());
+      await page.mouse.up();
+      const changed = await page.evaluate(topic => window.DitaApp.state.filesMap.get(topic).current,topic);
+      const widths = [...changed.matchAll(/colwidth="([\d.]+)\*"/g)].map(match => Number(match[1]));
+      assert.ok(widths[0] > 3 && widths[1] < 7 && Math.abs(widths[0]+widths[1]-10) < 1e-6);
+      assert.equal(changed,before.replace('colwidth="3*"','colwidth="' + widths[0] + '*"')
+        .replace('colwidth="7*"','colwidth="' + widths[1] + '*"'));
+      assert.equal(await head.locator('th').first().getAttribute('colspan'),'2');
+      assert.equal(await page.locator('[data-context-action="col-after"]').isDisabled(),true);
+      await page.click('#authorUndoButton');
+      await head.waitFor();
+      assert.equal(await page.evaluate(topic => window.DitaApp.state.filesMap.get(topic).current,topic),before);
       await table.evaluate(element => {
         const editor = document.getElementById('visualEditor');
         editor.scrollTop += element.getBoundingClientRect().top - editor.getBoundingClientRect().top + 450;

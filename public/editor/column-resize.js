@@ -23,7 +23,7 @@
       const second = first?.nextElementSibling;
       if (!(first instanceof HTMLTableCellElement) || !(second instanceof HTMLTableCellElement)) return;
       const table = first.closest('table');
-      if (!table || table.querySelector('[colspan],[rowspan],table') || getComputedStyle(table).direction !== 'ltr') return;
+      if (!table || first.parentElement?.querySelector('[colspan]') || table.querySelector('[rowspan],table') || getComputedStyle(table).direction !== 'ltr') return;
       return {first,second,table};
     }
     /** @param {NonNullable<ReturnType<typeof hit>>} edge @param {number} y */
