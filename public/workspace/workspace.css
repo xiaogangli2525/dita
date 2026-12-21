@@ -406,3 +406,16 @@ kbd { border:1px solid var(--border); border-radius:4px; padding:2px 4px; font-s
 #commandOptions [role=option] > span { font-size:12px; width:3em; font-weight:400; color:var(--muted); }
 #commandOptions kbd { margin-left:auto; }
 .command-help { justify-content:space-between; padding:10px 16px; border-top:1px solid var(--border); color:var(--muted); font-size:12px; }
+
+/* Keep the scroll location distinct from the target of structural Map actions. */
+.tree button.map-node[aria-current="location"] {
+  color:var(--accent); background:var(--accent-soft); box-shadow:inset 3px 0 var(--accent); font-weight:600;
+}
+.tree button.map-node.has-changes::after {
+  content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--accent); margin:.5em 2px 0 0;
+}
+#resumeDocument { color:var(--accent); margin-top:14px; max-width:100%; background:var(--accent-soft);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:8px 12px; text-align:left; }
+#resumeDocument:hover { text-decoration:underline; }
+.resume-pref { display:flex; gap:8px; align-items:center; margin:16px 0 0; cursor:pointer; color:var(--text); }
+.resume-pref input { width:16px; height:16px; accent-color:var(--accent); }

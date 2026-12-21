@@ -212,6 +212,7 @@
               <button type="button" id="welcomeOpen" class="primary-action" hidden>打开手册全文 <span aria-hidden="true">→</span></button>
             </div>
           </div>
+          <button id="resumeDocument" type="button" hidden></button>
           <div class="welcome-actions">
             <button id="welcomeFind" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>查找文件</button>
             <button id="welcomeNewButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3h10l4 4v14ZM14 3v5h5m-7 3v6m-3-3h6"/></svg>新建文档</button>
@@ -405,6 +406,7 @@
     <div class="appearance-heading"><div><p class="appearance-kicker">你的写作空间</p><div class="appearance-title-row"><h2 id="appearanceHeading">界面外观</h2><span id="appearanceCurrent" class="appearance-current" role="status"></span></div></div><button id="appearanceClose" type="button" aria-label="关闭外观设置">完成</button></div>
     <p id="appearanceIntro">选择一种舒服的风格，专注于手册本身。</p>
     <fieldset class="theme-options"><legend class="visually-hidden">选择界面风格</legend><div id="appearanceChoices" class="theme-choices"></div></fieldset>
+    <label class="resume-pref"><input type="checkbox" id="resumeOnLaunch">启动时继续上次编辑</label>
     <p id="appearanceHint" class="appearance-hint" role="status"></p>
     <p class="appearance-scope">仅改变工作台显示，导出的 HTML、PDF、Word 等手册保留交付版式。</p>
   </dialog>
@@ -891,6 +893,7 @@
   <script src="/workspace/workspace-controller.js"></script>
   <script src="/workspace/document-navigation.js"></script>
   <script src="/menu-controller.js"></script>
+  <script src="/workspace/reading-position.js"></script>
   <script src="/workspace/command-palette.js"></script>
   <script src="/app-actions.js"></script>
   <script src="/app.js"></script>

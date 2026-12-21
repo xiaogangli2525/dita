@@ -102,6 +102,7 @@
     refreshChrome: updateDocumentChrome,
     beforeModeChange: () => A.releaseExportPreview?.(),
     modeChanged: () => {
+      events.emit('mode:changed');
       A.tracking?.sync(); A.shell?.syncMode(); A.footnotes?.syncMode(); A.authorNotes?.syncMode();
       A.editorTools?.syncMode(); A.authorContext?.hide(); A.footnotes?.hidePeek();
     }
@@ -152,7 +153,7 @@
   }
   checkFeatures(A);
   window.DitaAppActions.createController({
-    state, dom, setStatus, validateXml, setFileContent, setMode, openFile,
+    state, dom, setStatus, validateXml, setFileContent, setMode, openFile, closeFile: navigation.closeFile,
     undoFile: editor.undoFile,
     redoFile: editor.redoFile,
     markDirty: editor.markDirty,
@@ -170,5 +171,7 @@
     exportMapToMarkdownFile: A.exportMapToMarkdownFile,
     openModelExport: A.openModelExport
   }, view);
-  workspace.initialize();
+  const position = window.DitaReadingPosition.bind({ state, events, dom, session, openFile, setMode,
+    selection: A.authorSelection, renderMapPicker, updateTree, setStatus });
+  workspace.initialize().then(position.start);
 })();
