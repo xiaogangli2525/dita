@@ -9,10 +9,10 @@
    * @param {{
    *   state: Pick<import('./data-contracts').WorkspaceState,'root'|'mode'> & {selectedVisualElement:Element|null},
    *   dom:{visualEditor:HTMLElement,attributesPanel:HTMLElement,contextToolbar:HTMLElement,inspectorElement:HTMLElement},
-   *   commands: Commands, editResource(element:Element):void, openNotes():void, status(message:string, error?:boolean):void
+   *   events:{on(name:string,callback:()=>void):unknown}, commands: Commands, editResource(element:Element):void, openNotes():void, status(message:string, error?:boolean):void
    * }} options
    */
-  function createController({ state, dom, commands, editResource, openNotes, status }) {
+  function createController({ state, dom, events, commands, editResource, openNotes, status }) {
     /** @type {Record<string,string>} */
     const names = { p: '段落', title: '标题', table: '表格', entry: '单元格', image: '图片', xref: '链接', note: '说明', li: '列表项', ul: '无序列表', ol: '有序列表', codeblock: '代码块', section: '章节', b: '粗体文字', i: '斜体文字', codeph: '行内代码', ph: '短语' };
     /** @type {Target|null} */
@@ -136,7 +136,7 @@
           const label = el('label', '当前列宽', 'content-setting-field'), input = el('input');
           input.value = grid.specs[index]?.getAttribute('colwidth') || '1*'; input.setAttribute('aria-label', '当前列宽'); input.placeholder = '例如 1*、2*、30mm';
           input.addEventListener('change', () => context('width', input.value.trim())); label.append(input); dom.attributesPanel.append(label);
-          hint('1* 表示等分列宽，2* 表示两倍比例，30mm 表示固定宽度。');
+          hint('可拖动正文中的列分隔线，按 Esc 取消。也可输入 1*、2* 等比例或 30mm 等固定宽度。');
         }
       } else if (resource) {
         const image = node.localName === 'image';
@@ -189,6 +189,7 @@
         status('修改已应用，可撤销；保存后写入工作区');
       });
     }
+    root.DitaColumnResize.bind({ editor:dom.visualEditor, state, events, commands, render, status });
     return { render, context };
   }
   const api = { createController };

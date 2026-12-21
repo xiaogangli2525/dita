@@ -138,8 +138,8 @@
       feature('authorCommands', 'DitaAuthorCommands', 'createController', 'state dom ditaCore authorSelection applyAuthorEdit validateXml', ['authorSelection'], {
         adapt: c => ({ state: c.state, dom: c.dom, core: c.ditaCore, selection: c.authorSelection, apply: c.applyAuthorEdit, validate: c.validateXml })
       }),
-      feature('inspector', 'DitaInspector', 'createController', 'state dom authorCommands resources shell setStatus', ['authorCommands'], {
-        adapt: c => ({ state: c.state, dom: c.dom, commands: c.authorCommands, editResource: (/** @type {Element} */ element) => invoke(c.resources, 'edit', element), openNotes: () => invoke(c.shell, 'openPanel', 'notes'), status: c.setStatus })
+      feature('inspector', 'DitaInspector', 'createController', 'state dom events authorCommands resources shell setStatus', ['authorCommands'], {
+        adapt: c => ({ state: c.state, dom: c.dom, events:c.events, commands: c.authorCommands, editResource: (/** @type {Element} */ element) => invoke(c.resources, 'edit', element), openNotes: () => invoke(c.shell, 'openPanel', 'notes'), status: c.setStatus })
       }),
       feature('resources', 'DitaResources', 'createResourceController', 'state dom api events ditaCore manual authorSelection authorCommands setFileContent setStatus', ['manual', 'authorSelection', 'authorCommands']),
       feature('footnotes', 'DitaFootnotes', 'createPanel', 'state dom api events manual notePresentation project noteRules authorSelection authorNotes bodyNavigation shell topicSurface openFile setFileContent setMode setStatus applyAuthorEdit', ['manual', 'project', 'notePresentation', 'authorSelection', 'bodyNavigation']),

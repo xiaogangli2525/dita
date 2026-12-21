@@ -93,6 +93,7 @@ declare global {
   var DitaDocumentTabs: typeof import('../public/workspace/document-tabs');
   var DitaAssetCore: typeof import('../public/asset-core');
   var DitaDocumentTemplates: typeof import('../public/document-templates');
+  var DitaColumnResize: typeof import('../public/editor/column-resize');
   var DitaTableCore: typeof import('../public/table-core');
   var DitaMapContext: typeof import('../public/map-context');
   var DitaAppDom: typeof import('../public/app-dom');

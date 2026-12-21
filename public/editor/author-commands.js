@@ -24,10 +24,10 @@
       const xmlPath = element.ditaSourcePath, document = core.parseXml(file.current), node = at(document.documentElement, xmlPath);
       return { file, surface, element, node, document, xmlPath, current: file.current, activePath: state.activePath, before: selection.bookmark(surface) };
     }
-    /** @param {ReturnType<typeof capture>} target @param {string} path @param {string} replacement @param {import('../data-contracts').AuthorBookmark|null} [after] */
-    function commit(target, path, replacement, after) {
+    /** @param {ReturnType<typeof capture>} target @param {string} path @param {string} replacement @param {import('../data-contracts').AuthorBookmark|null} [after] @param {XmlElement} [xml] */
+    function commit(target, path, replacement, after, xml) {
       if (state.activePath !== target.activePath || state.filesMap.get(target.file.path) !== target.file || target.file.current !== target.current || target.surface.ditaSourceContent !== target.current || !target.element.isConnected) throw new Error('正文已变化，请重新选择元素');
-      const span = spanAt(root.DitaXmlSource.inspectSource(target.current), path), end = span.close?.end ?? span.end;
+      const span = spanAt(xml || root.DitaXmlSource.inspectSource(target.current), path), end = span.close?.end ?? span.end;
       const content = target.current.slice(0, span.start) + replacement + target.current.slice(end);
       validate(content);
       apply(target.file, content, target.surface, { selectionBefore: target.before, selectionAfter: after || target.before });
@@ -74,7 +74,60 @@
     }
     /** @param {Element} node */
     function corePath(node) { const parts = []; while (node.parentElement) { parts.unshift(elements(node.parentElement).indexOf(node)); node = node.parentElement; } return parts.join('/'); }
-    return { capture, attribute, context, replace };
+    // Patch only colwidth values. Serializing the table would rewrite entities,
+    // line endings, comments and authoring markup unrelated to this gesture.
+    /** @param {string} opening @param {string} width */
+    function patchWidth(opening, width) {
+      for (const match of opening.matchAll(/\s+([^\s=]+)\s*=\s*("[^"]*"|'[^']*')/g)) {
+        if (match[1] !== 'colwidth') continue;
+        const start = match.index + match[0].length - match[2].length;
+        return opening.slice(0,start+1) + width + opening.slice(start+match[2].length-1);
+      }
+      return opening.replace(/\/?>$/, end => ' colwidth="' + width + '"' + end);
+    }
+    /** @param {HTMLTableCellElement} cell */
+    function planColumns(cell) {
+      const target = capture(cell), table = target.node.closest('table');
+      if (!table || target.node.localName !== 'entry') throw Error('请重新选择表格单元格');
+      const {group, index, specs, count, widths} = root.DitaTableCore.columnPair(table,target.node);
+      if (cell.cellIndex !== index || cell.parentElement?.children.length !== count) throw Error('表格显示与源文件不一致，请重新打开');
+      /** @param {number} ratio */
+      function resize(ratio) {
+        const pair = widths(ratio), source = target.current;
+        const xml = root.DitaXmlSource.inspectSource(source);
+        const span = spanAt(xml,corePath(group));
+        if (!span.close) throw Error('表格缺少正文');
+        const parts = source.slice(span.start,span.close.end);
+        let next = parts;
+        if (specs.length) {
+          for (const offset of [1,0]) {
+            const spec = spanAt(xml,corePath(specs[index+offset]));
+            const start = spec.start - span.start, end = spec.end - span.start;
+            next = next.slice(0,start) + patchWidth(parts.slice(start,end),pair[offset]) + next.slice(end);
+          }
+        } else {
+          const section = elements(group).find(node => ['thead','tbody'].includes(node.localName));
+          if (!section) throw Error('请检查表格行分组');
+          const start = spanAt(xml,corePath(section)).start - span.start;
+          let added = '';
+          for (let i=0; i<count; i++) {
+            const spec = target.document.createElement('colspec');
+            spec.setAttribute('colname','c' + (i+1));
+            spec.setAttribute('colwidth',pair[i-index] || '1*');
+            group.insertBefore(spec,section);
+            added += serialize(spec);
+          }
+          next = parts.slice(0,start) + added + parts.slice(start);
+        }
+        const path = corePath(target.node);
+        const after = specs.length && target.before ? target.before :
+          {start:{block:path,offset:0},end:{block:path,offset:0},scrollTop:dom.visualEditor.scrollTop,scrollLeft:dom.visualEditor.scrollLeft};
+        commit(target,corePath(group),next,after,xml);
+        return Array.from(target.surface.querySelectorAll('td,th')).find(node => node.ditaSourcePath === path);
+      }
+      return {widths,resize};
+    }
+    return { capture, attribute, context, replace, planColumns };
   }
   const api = { createController };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAuthorCommands = api;
