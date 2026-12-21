@@ -21,8 +21,8 @@ function renderMapPicker() {
   dom.mapPicker.replaceChildren();
   const label = document.createElement('div');
   label.className = 'map-label';
-  const heading = document.createElement('div'), caption = document.createElement('label');
-  heading.className = 'map-picker-heading'; caption.htmlFor = 'mapSelect'; caption.textContent = '当前手册';
+  const caption = document.createElement('label');
+  caption.className = 'visually-hidden'; caption.htmlFor = 'mapSelect'; caption.textContent = '当前手册';
   const select = document.createElement('select');
   select.id = 'mapSelect';
   for (const map of state.maps) {
@@ -50,8 +50,7 @@ function renderMapPicker() {
   openButton.title = '在 Author 编辑区打开整个 DITA Map';
   openButton.disabled=!state.maps.length;
   openButton.addEventListener('click', () => { Promise.resolve(openFile(select.value)).catch(error=>setStatus(error.message,true)); });
-  heading.append(caption, openButton);
-  label.append(heading, select);
+  label.append(caption, select, openButton);
   dom.mapPicker.append(label);
 }
 
