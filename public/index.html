@@ -53,7 +53,10 @@
         <input id="search" type="search" placeholder="过滤文件和节点" autocomplete="off" aria-label="过滤文件和节点" />
       </div>
       <div class="map-tree-options">
-      <label class="map-wrap"><input type="checkbox" id="mapWrap" aria-controls="tree">标题换行</label>
+      <div class="map-tree-display">
+        <label class="map-wrap"><input type="checkbox" id="mapCompact" aria-controls="tree">紧凑</label>
+        <label class="map-wrap"><input type="checkbox" id="mapWrap" aria-controls="tree">标题换行</label>
+      </div>
       <details class="map-structure-tools"><summary>目录结构工具</summary>
       <div id="mapToolbar" class="map-toolbar">
         <button id="moveMapUpButton" type="button" title="上移选中的 Map 节点">上移</button>

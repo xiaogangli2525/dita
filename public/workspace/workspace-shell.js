@@ -29,6 +29,16 @@
     let onLeaveAI = null;
     let navHidden = false, placement = 'auto', overlay = false;
     try { navHidden = root.localStorage.getItem('dita-lite:nav-hidden') === 'true'; placement = root.localStorage.getItem('dita-lite:panel-placement') || 'auto'; } catch { /* Browser preferences are optional. */ }
+    for (const id of ['mapCompact', 'mapWrap']) {
+      const checkbox = control(id, HTMLInputElement), key = 'dita-lite:' + id;
+      try {
+        const saved = root.localStorage.getItem(key);
+        if (saved !== null) checkbox.checked = saved === 'true';
+      } catch { /* Display preferences are optional. */ }
+      checkbox.addEventListener('change', () => {
+        try { root.localStorage.setItem(key, String(checkbox.checked)); } catch { /* Session only. */ }
+      });
+    }
     const workflow = () => panel !== null && ['review', 'ai-scan', 'ai-write'].includes(panel);
     const right = () => Boolean(panel) && wide.matches && (!workflow() || placement !== 'bottom');
     const collapsed = () => mobileNavigation.matches || navHidden || (right() && laptop.matches);
@@ -111,7 +121,7 @@
     }
     /** @param {Panel} name */
     function openPanel(name) {
-      const restore = !panel ? visibleAnchor() : null;
+      const restore = visibleAnchor();
       leaveAI(name); dismissNavigation(); opener = document.activeElement;
       if (name === 'review') { A.setMode('review'); return; }
       if (state.mode === 'review') A.setMode('visual');
@@ -196,20 +206,37 @@
     /** @param {HTMLElement} handle @param {string} property @param {number} initial
      * @param {number} min @param {number} max @param {1|-1} direction */
     function bindWidth(handle, property, initial, min, max, direction) {
-      const key = 'dita-lite:' + property;
+      const base = 'dita-lite:' + property;
+      /** @type {Map<string, number>} */
+      const preferences = new Map();
+      let key = '', defaultWidth = initial;
       const resizing = direction === 1 ? 'resizing-navigation' : 'resizing-inspector';
       let preferred = initial, applied = initial, limit = max;
       /** @type {Drag|null} */
       let drag = null;
-      try {
-        const saved = Number(root.localStorage.getItem(key));
-        if (Number.isFinite(saved) && saved > 0) preferred = Math.max(min, Math.min(max, Math.round(saved)));
-      } catch { /* Local preferences are optional. */ }
+      function selectPreference() {
+        const tool = direction === -1 ? panel : null;
+        const next = tool ? base + ':' + tool : base;
+        if (key === next) return;
+        key = next;
+        defaultWidth = tool === 'notes' ? 352 : tool === 'review' ? 376 :
+          tool === 'ai-write' || tool === 'ai-scan' ? 400 : initial;
+        preferred = defaultWidth;
+        const cached = preferences.get(key);
+        if (cached !== undefined) { preferred = cached; return; }
+        try {
+          // The former shared width is the fallback for existing installations.
+          const saved = Number(root.localStorage.getItem(key) ?? root.localStorage.getItem(base));
+          if (Number.isFinite(saved) && saved > 0) preferred = Math.max(min, Math.min(max, Math.round(saved)));
+        } catch { /* Local preferences are optional. */ }
+      }
       function remember() {
+        preferences.set(key, preferred);
         try { root.localStorage.setItem(key, String(preferred)); } catch { /* Session-only resize. */ }
       }
       /** @param {number} available */
       function render(available) {
+        selectPreference();
         limit = Math.max(min, Math.min(max, Math.floor(available)));
         applied = Math.min(preferred, limit);
         layout.style.setProperty('--' + property, applied + 'px');
@@ -243,7 +270,7 @@
         handle.addEventListener(event, e => { if (drag?.pointer === e.pointerId) finish(); });
       }
       handle.addEventListener('dblclick', () => {
-        const restore = visibleAnchor(); change(initial); remember(); restore?.();
+        const restore = visibleAnchor(); change(defaultWidth); remember(); restore?.();
       });
       handle.addEventListener('keydown', event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
