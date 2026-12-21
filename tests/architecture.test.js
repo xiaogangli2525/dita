@@ -43,6 +43,42 @@ test('Git service instances stay isolated and follow the selected workspace root
   await assert.rejects(moving.switchBranch('--detach'), error => error.status === 400);
 });
 
+test('concurrent Git reads share discovery but retain independent statuses and refresh nested roots', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-root-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'chapters');
+  await fs.mkdir(dir);
+  const write = (file, text) => fs.writeFile(path.join(dir, file), '<topic>' + text + '</topic>');
+  const commit = cwd => {
+    for (const args of [['init'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'initial']])
+      execFileSync('git', args, { cwd, stdio: 'ignore' });
+  };
+  await write('a.dita', 'old'); await write('b.dita', 'clean');
+  commit(root);
+  await write('a.dita', 'new');
+  await write('c.dita', 'added');
+  const service = createGitService({ getRoot: () => root, repositoriesRoot: root, checkedResolve: async name => path.join(dir, name) });
+  const proto = require('node:child_process').ChildProcess.prototype, spawn = proto.spawn;
+  const calls = [];
+  t.mock.method(proto, 'spawn', function (options) {
+    calls.push(options.args);
+    return spawn.call(this, options);
+  });
+  const [a, b, c] = await Promise.all(['a.dita', 'b.dita', 'c.dita'].map(service.gitInfo));
+  assert.equal(calls.filter(args => args.includes('rev-parse')).length, 1);
+  assert.ok(calls.filter(args => args.includes('--version')).length <= 1);
+  assert.equal(a.content, '<topic>old</topic>');
+  assert.equal(a.status.trim(), 'M');
+  assert.equal(b.status, 'clean');
+  assert.equal(c.status, '??');
+  assert.equal(c.available, false);
+  commit(dir);
+  const nested = await service.gitInfo('a.dita');
+  assert.equal(nested.content, '<topic>new</topic>');
+  assert.equal(nested.status, 'clean');
+  assert.equal(calls.filter(args => args.includes('rev-parse')).length, 2);
+});
+
 function editor() {
   const { document } = buildMockDom();
   const create = name => document.createElement(name);
