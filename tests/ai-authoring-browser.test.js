@@ -56,9 +56,13 @@ test('AI authoring runs through the local provider, review and shared document h
       input.instruction.includes('先润色') ? { summary: '已润色可确定的部分', questions: ['尚未提供超时值。'], edits: [{ id: first.id, before: first.text, after: first.text.replace('发送', '发起') }] } :
       { summary: input.instruction.includes('恶意') ? '<img src=x onerror=alert(1)>' : '使描述更清晰', questions: [], edits: [{ id: input.instruction.includes('非法') ? 'outside' : first.id, before: first.text, after: first.text.replace('发送', '发起') }] };
     if (input.instruction === '替换型号尾字母') result.edits = [{ id: first.id, before: first.text, after: 'G' }];
-    if (input.instruction === '混合提案') {
+    if (['混合提案', '批量核对'].includes(input.instruction)) {
       const part = input.document.parts.find(item => item.text.includes('120'));
       result.edits.push({ id: part.id, before: part.text, after: part.text.replace('120','60') });
+    }
+    if (input.instruction === '批量核对') {
+      const part = input.document.parts.find(item => item.text.includes('MN318'));
+      result.edits.push({ id: part.id, before: part.text, after: part.text.replace('MN318', 'MN319') });
     }
     const send = () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: input.instruction.includes('HTTP验收') ? '\x60\x60\x60json\n' + JSON.stringify(result) + '\n\x60\x60\x60' : JSON.stringify(result) } }] })); };
     if (input.instruction.includes('慢速')) { const timer = setTimeout(() => { timers.delete(timer); send(); }, 1200); timers.add(timer); } else send();
@@ -874,6 +878,47 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.waitForFunction(()=>document.getElementById('aiContextLabel').textContent.includes('b.dita'));await page.waitForSelector('.ai-change',{state:'attached'});
     assert.equal(await page.evaluate(()=>window.DitaApp.state.filesMap.get('a.dita').current),original);
     assert.ok(received.at(-1).document.parts.some(part=>part.text==='配置证书后发送请求。'));
+  });
+  await t.test('bulk review never confirms technical edits and navigates only unchecked changes', async st => {
+    const page = await fresh(st);
+    await page.click('#aiButton'); await page.fill('#aiReply', '批量核对'); await page.click('#aiSend');
+    const progress = page.locator('#aiReviewCount'), inputs = page.locator('.ai-change input');
+    await progress.waitFor();
+    const requests = received.length;
+    const checks = () => inputs.evaluateAll(nodes => nodes.map(node => node.checked));
+    const jump = async index => {
+      await page.click('#aiNextTechnical');
+      assert.ok(await inputs.nth(index).evaluate(node => node === document.activeElement));
+    };
+    assert.equal(await progress.innerText(), '已选 1/3 · 待核对 2');
+    await page.click('#aiClearSelection');
+    assert.deepEqual(await checks(), [false, false, false]);
+    assert.ok(await page.locator('#aiApply').isDisabled());
+    await jump(1);
+    await page.keyboard.press('ArrowUp');
+    assert.ok(await inputs.nth(2).evaluate(node => node === document.activeElement));
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await inputs.nth(1).evaluate(node => node === document.activeElement));
+    assert.deepEqual(await checks(), [false, false, false]);
+    await page.keyboard.press('Space');
+    await page.click('#aiSelectOrdinary');
+    assert.deepEqual(await checks(), [true, true, false]);
+    await jump(2); await page.keyboard.press('Space');
+    assert.ok(await page.locator('#aiNextTechnical').isDisabled());
+    await page.click('#aiClearSelection');
+    await page.click('#aiSelectOrdinary');
+    assert.deepEqual(await checks(), [true, false, false]);
+    await page.setViewportSize({ width: 1280, height: 768 });
+    await page.click('#aiPin');
+    assert.ok(await page.locator('#aiBatchReview').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.click('#aiApply');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-change').length === 2);
+    assert.equal(await progress.innerText(), '已选 0/2 · 待核对 2');
+    assert.ok(await page.locator('#aiSelectOrdinary').isHidden());
+    await jump(0);
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get('a.dita').current), original.replace('发送','发起'));
+    assert.equal(await fs.readFile(path.join(temporary, 'a.dita'), 'utf8'), original);
+    assert.equal(received.length, requests);
   });
   await t.test('apply one never includes another checked edit, then keeps the conversation open', async st => {
     const page = await fresh(st);

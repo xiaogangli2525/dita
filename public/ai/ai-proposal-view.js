@@ -32,7 +32,7 @@
     row.append(location);
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'checkbox';
-    label.append(input, change.reviewFlags.length ? '已核实 · ' + change.reviewFlags.join('、') : '采纳此处');
+    label.append(input, change.reviewFlags.length ? '核实并采纳 · ' + change.reviewFlags.join('、') : '采纳此处');
     const jump = document.createElement('button'); jump.type = 'button'; jump.textContent = '定位原文';
     location.append(label, jump);
     const one = multiple ? document.createElement('button') : null;
@@ -74,6 +74,48 @@
     const changes = get('aiChanges');
     /** @type {Set<string>} */
     const checked = new Set();
+    const batch = get('aiBatchReview'), count = get('aiReviewCount');
+    const ordinary = control('aiSelectOrdinary', HTMLButtonElement);
+    const clearSelection = control('aiClearSelection', HTMLButtonElement);
+    const nextTechnical = control('aiNextTechnical', HTMLButtonElement);
+    /** @type {{id:string, input:HTMLInputElement, technical:boolean}[]} */
+    const items = [];
+    let cursor = -1;
+    /** @param {boolean} selectOrdinary */
+    function selectBatch(selectOrdinary) {
+      if (batch.hidden || (selectOrdinary ? ordinary : clearSelection).disabled) return;
+      for (const { input, id, technical } of items) {
+        if (selectOrdinary && technical) continue;
+        input.checked = selectOrdinary;
+        if (selectOrdinary) checked.add(id); else checked.delete(id);
+      }
+      if (!selectOrdinary) cursor = -1;
+      actions.changed();
+    }
+    ordinary.addEventListener('click', () => selectBatch(true));
+    clearSelection.addEventListener('click', () => selectBatch(false));
+    function jumpTechnical(direction = 1) {
+      if (batch.hidden || nextTechnical.disabled) return;
+      for (let step = 1; step <= items.length; step++) {
+        const index = (cursor + step * direction + items.length) % items.length;
+        const { technical, id, input } = items[index];
+        if (!technical || checked.has(id)) continue;
+        cursor = index;
+        input.focus({ preventScroll: true });
+        input.scrollIntoView({ block: 'center', inline: 'nearest' });
+        return;
+      }
+    }
+    nextTechnical.addEventListener('click', () => jumpTechnical());
+    changes.addEventListener('keydown', event => {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || nextTechnical.disabled || batch.hidden) return;
+      const index = items.findIndex(item => item.input === event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      cursor = index;
+      jumpTechnical(event.key === 'ArrowDown' ? 1 : -1);
+    });
     let generation = 0;
     const back = dialog.ownerDocument.createElement('button');
     back.type = 'button'; back.className = 'ai-return'; back.textContent = '返回 AI 提案';
@@ -94,6 +136,9 @@
     function clear() {
       generation++;
       restoreReview();
+      items.length = 0;
+      cursor = -1;
+      batch.hidden = true;
       checked.clear();
       get('aiReview').hidden = true;
       changes.replaceChildren();
@@ -104,6 +149,14 @@
         if (!(node instanceof HTMLInputElement || node instanceof HTMLButtonElement)) return;
         node.disabled = locked || (node.dataset.applyOne !== undefined && !checked.has(node.dataset.applyOne));
       });
+      if (!batch.hidden) {
+        const remaining = items.filter(item => item.technical && !checked.has(item.id)).length;
+        const summary = '已选 ' + checked.size + '/' + items.length + (nextTechnical.hidden ? '' : ' · 待核对 ' + remaining);
+        if (count.textContent !== summary) count.textContent = summary;
+        ordinary.disabled = locked || !pending || !items.some(item => !item.technical && !checked.has(item.id));
+        clearSelection.disabled = locked || !pending || !checked.size;
+        nextTechnical.disabled = locked || !pending || !remaining;
+      }
       aiApply.textContent = '应用已选 ' + checked.size + ' 处';
       aiApply.disabled = locked || !checked.size || !pending;
     }
@@ -118,8 +171,12 @@
       get('aiReviewTitle').textContent = '修改提案 · ' + result.changes.length + ' 处';
       const flags = [...new Set(result.changes.flatMap(change => change.reviewFlags))];
       get('aiTechnicalReview').hidden = !flags.length; get('aiTechnicalReview').textContent = '请核对技术信息：' + flags.join('、') + '。请逐项核实后勾选。未选修改会保留。';
+      batch.hidden = result.changes.length < 2;
+      nextTechnical.hidden = !flags.length;
+      ordinary.hidden = result.changes.every(change => change.reviewFlags.length);
       for (const change of result.changes) {
         const { row, input, jump, one } = changeRow(dialog.ownerDocument, change, source, result.changes.length > 1);
+        items.push({ id: change.id, input, technical: change.reviewFlags.length > 0 });
         input.checked = !change.reviewFlags.length && (!restored || restored.includes(change.id));
         if (input.checked) checked.add(change.id);
         input.addEventListener('change', () => {
