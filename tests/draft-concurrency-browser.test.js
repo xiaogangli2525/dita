@@ -8,6 +8,7 @@ test('competing page drafts remain individually recoverable through refresh, sav
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dita-draft-tabs-')), repo = path.join(temp, 'docs'); await fs.mkdir(repo);
   const original = '<topic><title>Draft safety</title><body><p>BASE</p></body></topic>', content = label => original.replace('BASE', label);
   await fs.writeFile(path.join(repo, 'a.dita'), original); await fs.writeFile(path.join(repo, 'legacy.dita'), original);
+  await fs.writeFile(path.join(repo, 'quick.dita'), original);
   for (const args of [['init'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture']]) execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
   const port = await new Promise(resolve => { const server = net.createServer(); server.listen(0, '127.0.0.1', () => { const p = server.address().port; server.close(() => resolve(p)); }); });
   const server = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT: String(port), DOCS_ROOT: repo, REPOSITORIES_ROOT: temp, DITA_AI_CONFIG_FILE: path.join(temp, 'ai.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -57,6 +58,53 @@ test('competing page drafts remain individually recoverable through refresh, sav
     await b.click('#saveButton'); await b.waitForFunction(() => document.getElementById('status').textContent.includes('保存失败'));
     assert.equal(await fs.readFile(path.join(repo, 'a.dita'), 'utf8'), content('WINDOW_A'));
     assert.deepEqual((await backups(b)).map(draft => draft.current), [content('WINDOW_B')]);
+  });
+  await t.test('undo or save followed by immediate tab close retires only this page’s draft', async () => {
+    const page = await context.newPage();
+    await start(page);
+    try {
+      await edit(page, 'UNDO_THEN_CLOSE');
+      const clean = await page.evaluate(() => {
+        const app = window.DitaApp, file = app.state.filesMap.get('a.dita');
+        document.getElementById('undoButton').click();
+        document.querySelector('.tab[data-path="a.dita"] .close').click();
+        app.drafts.flush();
+        return !file.dirty && !app.state.filesMap.has(file.path);
+      });
+      assert.equal(clean, true);
+      assert.deepEqual((await backups(page)).map(d => d.current), [content('WINDOW_B')]);
+      await page.evaluate(() => window.DitaApp.openFile('a.dita'));
+      await edit(page, 'RETRY_CLEANUP');
+      const retried = await page.evaluate(() => {
+        const app = window.DitaApp, remove = Storage.prototype.removeItem;
+        let blocked = false;
+        Storage.prototype.removeItem = function (key) {
+          if (key.startsWith('dita.draft.v2:')) { blocked = true; throw Error('temporary failure'); }
+          return remove.call(this, key);
+        };
+        try {
+          document.getElementById('undoButton').click();
+          document.querySelector('.tab[data-path="a.dita"] .close').click();
+        } finally { Storage.prototype.removeItem = remove; }
+        app.drafts.flush();
+        return blocked;
+      });
+      assert.equal(retried, true);
+      assert.deepEqual((await backups(page)).map(d => d.current), [content('WINDOW_B')]);
+      await page.evaluate(() => window.DitaApp.openFile('quick.dita'));
+      await edit(page, 'QUICK_SAVE');
+      await page.evaluate(async () => {
+        const app = window.DitaApp;
+        document.getElementById('undoButton').click();
+        document.getElementById('redoButton').click();
+        app.drafts.flush();
+        await app.save.saveCurrent();
+        document.querySelector('.tab[data-path="quick.dita"] .close').click();
+        app.drafts.flush();
+      });
+      assert.equal(await fs.readFile(path.join(repo, 'quick.dita'), 'utf8'), content('QUICK_SAVE'));
+      assert.deepEqual((await backups(page)).map(d => d.current), [content('WINDOW_B')]);
+    } finally { await page.close(); }
   });
   await t.test('legacy backups stay readable and explicit discard affects only the selected snapshot', async () => {
     const legacyKey = await a.evaluate(original => {
