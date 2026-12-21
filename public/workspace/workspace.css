@@ -77,14 +77,23 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; back
 .workspace-actions { display:flex; gap:12px; }
 .workspace-actions button { padding:5px 0; font-size:12px; color:var(--muted); }
 .content { container:document / inline-size; min-width:0; min-height:0; display:flex; flex-direction:column; position:relative; }
-.document-heading { min-height:52px; flex:none; padding:7px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--panel); border-bottom:1px solid var(--border); }
+.document-heading { min-height:52px; flex:none; padding:5px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--panel); border-bottom:1px solid var(--border); }
 .document-heading > div { min-width:0; }
-.document-location { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.document-heading h1 { margin:2px 0 0; font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.document-identity { flex:1; }
+.document-heading h1 { margin:0; font-size:14px; line-height:19px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.document-path { display:flex; align-items:center; gap:4px; height:22px; color:var(--muted); }
+.document-location { display:flex; min-width:0; font:12px/1.4 "Cascadia Mono",Consolas,monospace; }
+.document-location > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#documentFolder { flex:0 1 auto; }
+#documentFilename { flex:none; max-width:100%; }
+#copyDocumentPath { display:grid; place-items:center; flex:none; width:24px; height:22px; border-radius:5px; padding:0; color:var(--muted); }
+#copyDocumentPath svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; }
+#copyDocumentPath:hover { color:var(--accent); background:var(--accent-soft); }
+#copyDocumentPath:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-1px; }
+#manualCopyPath { flex:1; min-width:0; padding:2px; font:12px monospace; height:22px; color:var(--text); background:var(--panel); }
 .document-actions { display:flex; align-items:center; gap:8px; flex-shrink:0; }
 .save-badge { font-size:12px; color:var(--muted); white-space:nowrap; }
-.save-badge[data-state="dirty"] { background:var(--warning-soft); border-radius:5px; padding:4px 7px; }
-.save-badge[data-state="dirty"] { color:var(--warning); }
+.save-badge[data-state="dirty"] { background:var(--warning-soft); color:var(--warning); border-radius:5px; padding:4px 7px; font-weight:600; }
 .save-badge[data-state="saving"] { color:var(--accent); }
 .editing-tools { position:relative; }
 .editing-tools summary { list-style:none; padding:7px 8px; color:var(--muted); border-radius:var(--radius); }
@@ -333,7 +342,6 @@ kbd { border:1px solid var(--border); border-radius:4px; padding:2px 4px; font-s
   background:var(--surface); border-color:var(--border);
 }
 #mapSelect { font-weight:600; }
-.document-location { font-family:"Cascadia Mono",Consolas,monospace; }
 .document-actions #saveButton {
   background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:600;
 }

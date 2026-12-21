@@ -365,6 +365,9 @@
 .authoring-actions :is(button,select):focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
 .authoring-actions #authorFindButton { padding-inline:8px; }
 .authoring-actions .note-create-action { padding:5px 10px; }
+@container document (max-width:710px) {
+  .authoring-context kbd { display:none; }
+}
 @container document (max-width:660px) {
   #authorFindButton span { display:none; }
   .authoring-actions { gap:2px; }
