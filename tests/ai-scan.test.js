@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path');
 const core = require('../public/ai/ai-scan-core');
-const { createScanStore, mergeResult, findingKey } = require('../public/ai/ai-scan-store');
+const { createScanStore, mergeResult, findingKey, decisionKey } = require('../public/ai/ai-scan-store');
 const { collectDemoFiles } = require('../scripts/demo-workspace');
 const { decodeXmlBuffer } = require('../lib/document-files');
 const file = (path, current) => ({ path, current });
@@ -446,4 +446,25 @@ test('review CSV preserves Chinese, quoted evidence and line breaks without acti
   const data = reviewCsv([[1, '中文,"证据"\n次行', '=1+2', '\t@cmd', ' +3', '-4', '\0＝5', 'AT+HTTP']]);
   assert.ok(data.startsWith('\uFEFF"建议编号"'));
   assert.ok(data.endsWith(`\r\n"1","中文,""证据""\n次行","'=1+2","'\t@cmd","' +3","'-4","'＝5","AT+HTTP"\r\n`));
+});
+
+test('manual review decisions survive reload only with matching advice and validated source batches', () => {
+  const { storage, run } = progressFixture();
+  const finding = run.outcomes.get(0).result.findings[0], key = decisionKey(finding);
+  const read = (snapshot = run.snapshot) => createScanStore(storage).load(snapshot, run.batches, run.profile).decisions;
+  for (const state of ['verified', 'ignored']) {
+    createScanStore(storage).save({ ...run, decisions: new Map([[key, state], ['unknown', 'verified']]) });
+    assert.deepEqual([...read()], [[key, state]]);
+    const files = new Map(run.snapshot.files);
+    files.set('b.dita', file('b.dita', 'unrelated'));
+    assert.deepEqual([...read({ ...run.snapshot, files })], [[key, state]]);
+    files.set('a.dita', file('a.dita', 'revised'));
+    assert.equal(read({ ...run.snapshot, files }).size, 0);
+    assert.equal(read({ ...run.snapshot, branch: 'other' }).size, 0);
+  }
+  createScanStore(storage).save({ ...run, decisions: new Map([[key, 'applied']]) });
+  assert.equal(read().size, 0);
+  finding.suggestion = 'Different advice';
+  createScanStore(storage).save({ ...run, decisions: new Map([[key, 'ignored']]) });
+  assert.equal(read().size, 0);
 });

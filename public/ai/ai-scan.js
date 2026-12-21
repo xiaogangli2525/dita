@@ -8,6 +8,7 @@
    * @typedef {ReturnType<typeof DitaAiScanCore.collect>['records'][number]} Fragment
    * @typedef {ReturnType<typeof DitaAiScanCore.indexRevision> & {source:string}} Revision
    * @typedef {Parameters<ReturnType<typeof DitaAiScanStore.createScanStore>['save']>[0] & {
+   * decisions:ReturnType<ReturnType<typeof DitaAiScanStore.createScanStore>['load']>['decisions'],
    * discarded:number, records:Map<string, Fragment>, byPath:Map<string, Fragment[]>, warnings:string[],errors:string[],
    * outcomes:ReturnType<ReturnType<typeof DitaAiScanStore.createScanStore>['load']>['outcomes'],
    * findings:Map<string,Finding>, applied:Map<string,{ref:Evidence,path:string,xmlPath:string,block:string[]}>,
@@ -81,7 +82,7 @@
       const match = revision(run, path).matches.get(ref.id);
       return match ? { ...match, source } : null;
     }
-    /** @param {Report} run @param {string} key @param {Finding} finding @returns {'stale'|'pending'|'applied'} */
+    /** @param {Report} run @param {string} key @param {Finding} finding @returns {keyof typeof view.labels} */
     function findingState(run, key, finding) {
       if (!contextCurrent(run)) return 'stale';
       const receipt = run.applied.get(key);
@@ -92,7 +93,8 @@
         if (!live || live.length !== receipt.block.length || live.some((value, i) => value !== receipt.block[i])) return 'stale';
         return finding.evidence.every(ref => ref.id === receipt.ref.id || resolve(run, ref)) ? 'applied' : 'stale';
       }
-      return finding.evidence.every(ref => resolve(run, ref)) ? 'pending' : 'stale';
+      if (!finding.evidence.every(ref => resolve(run, ref))) return 'stale';
+      return run.decisions.get(progress.decisionKey(finding)) || 'pending';
     }
     function controls() {
       const busy = Boolean(controller) || loading;
@@ -100,6 +102,7 @@
       if (download instanceof HTMLButtonElement) download.disabled = busy;
       scope.disabled = busy; start.disabled = busy || !available() || !targets?.[scope.value];
       start.textContent = report ? '重新扫描' : '开始扫描';
+      start.title = report ? '重新扫描会清空此范围的核对标记和扫描进度' : '';
       const sameScope = report?.snapshot.path === targets?.[scope.value];
       control('aiScanUpdate', HTMLButtonElement).hidden = !report || !sameScope || !outdated(report);
       control('aiScanUpdate', HTMLButtonElement).disabled = busy || !available();
@@ -144,10 +147,39 @@
         note.textContent = '正文或扫描配置已变化，完成数对应原快照。点击“更新扫描结果”检查最新内容，并保留可复用的已完成批次。';
         results.append(note);
       }
+      let batch;
       if (findings.length) {
-        const summary = document.createElement('p'); summary.className = 'ai-muted ai-scan-summary'; summary.setAttribute('role', 'status');
-        summary.textContent = count('pending') + ' 条待核对 · ' + count('applied') + ' 条已处理 · ' + count('stale') + ' 条需重扫';
-        if (queue.total !== findings.length) summary.textContent += ' · 匹配 ' + queue.total + ' 条';
+        const summary = document.createElement('div'), counts = document.createElement('span');
+        summary.className = 'ai-muted ai-scan-summary';
+        counts.setAttribute('role', 'status');
+        summary.append(counts);
+        counts.textContent = count('pending') + ' 条待核对 · ' + count('applied') + ' 条已处理 · ' + count('stale') + ' 条需重扫';
+        for (const decision of /** @type {const} */ (['verified', 'ignored'])) {
+          if (count(decision)) counts.textContent += ' · ' + count(decision) + ' 条' + view.labels[decision];
+        }
+        if (queue.total !== findings.length) counts.textContent += ' · 匹配 ' + queue.total + ' 条';
+        if (!controller && !loading && queue.items.some(row => row.state !== 'applied' && row.state !== 'stale')) {
+          batch = view.createBatch(summary, (keys, decision) => {
+            if (controller || loading || report !== run || !keys.length) return;
+            const chosen = new Set(keys);
+            const rows = queue.items.filter(row => chosen.has(row.key));
+            if (query !== filter.query || profile() !== run.profile || rows.length !== chosen.size ||
+              rows.some(row => row.state === 'applied' || row.state === 'stale' || findingState(run, row.key, row.finding) !== row.state)) {
+              render();
+              status.textContent = '证据或筛选范围已变化，请重新选择。';
+              return;
+            }
+            for (const { finding } of rows) {
+              const key = progress.decisionKey(finding);
+              if (decision === 'pending') run.decisions.delete(key);
+              else run.decisions.set(key, decision);
+            }
+            checkpoint(run);
+            render();
+            status.textContent = rows.length + ' 条建议已标为“' + view.labels[decision] + '”，正文未修改。';
+            filter.focusState();
+          });
+        }
         if (queue.total) {
           const button = document.createElement('button');
           button.type = 'button'; button.className = 'ai-scan-download';
@@ -163,7 +195,7 @@
               return;
             }
             try {
-              const labels = { pending: '待核对', applied: '已处理', stale: '需重扫' };
+              const labels = view.labels;
               const rows = queue.filtered.flatMap(({ number, finding, state }) => finding.evidence.map(ref => {
                 const record = required(run.records, ref.id);
                 const { path, conditions } = record.input;
@@ -179,6 +211,7 @@
           summary.append(button);
         }
         results.append(summary);
+        if (batch) results.append(batch.bar);
       }
       const warnings = [...report.warnings, ...report.errors];
       const omitted = [...run.outcomes.values()].reduce((total, item) => total + (item.result?.omitted || 0), 0);
@@ -202,6 +235,7 @@
       for (const { key, finding, state } of queue.items) {
         const { node: card, comparison } = view.card(results.ownerDocument, { key, state, label: core.categories[finding.category],
           command: finding.command, summary: finding.summary, suggestion: finding.suggestion });
+        if (state !== 'applied' && state !== 'stale') batch?.add(card, key, finding.summary);
         /** @param {Evidence} ref */
         const current = ref => {
           const item = resolve(run, ref);
@@ -209,7 +243,7 @@
           return item;
         };
         const check = () => {
-          if (report !== run || findingState(run, key, finding) !== 'pending') throw Error('这条建议的证据已变化，请重新扫描。');
+          if (report !== run || findingState(run, key, finding) !== state) throw Error('这条建议的证据已变化，请重新扫描。');
         };
         for (const ref of finding.evidence) {
           const original = required(run.records, ref.id), path = original.input.path;
@@ -218,7 +252,7 @@
           const line = core.line(source, core.quoteRange(record, ref.quote).start);
           const { row, actions } = view.evidence(results.ownerDocument, record.input, line, ref.quote, finding.category === 'technical');
           const locate = document.createElement('button'); locate.type = 'button'; locate.textContent = '定位原文';
-          locate.disabled = state !== 'pending';
+          locate.disabled = state === 'stale' || state === 'applied';
           if (!locate.disabled) locator.register(ref, row);
           locate.addEventListener('click', async () => {
             try {
@@ -369,7 +403,7 @@
         const { batches, warnings: planWarnings } = core.plan(records, scope.value === 'manual', { all: true });
         warnings.push(...planWarnings);
         const model = profile();
-        const cached = reset ? { outcomes: new Map(), restored: false, discarded: 0 } : scanStore.load(snapshot, batches, model);
+        const cached = reset ? { outcomes: new Map(), decisions: new Map(), restored: false, discarded: 0 } : scanStore.load(snapshot, batches, model);
         /** @type {Report['byPath']} */
         const byPath = new Map();
         for (const record of records) {
@@ -379,7 +413,7 @@
         }
         if (cached.discarded) warnings.push(cached.discarded + ' 个旧批次的原文或配置已变化，已重新列为待扫描。');
         shown = 30;
-        report = { snapshot, profile: model, batches, outcomes: cached.outcomes, discarded: cached.discarded || 0,
+        report = { snapshot, profile: model, batches, outcomes: cached.outcomes, decisions: cached.decisions, discarded: cached.discarded || 0,
           records: new Map(records.map(item => [item.input.id, item])), byPath, warnings, errors: [], findings: new Map(),
           applied: new Map(), live: new Map(), disk: new Map(Array.from(snapshot.buffers, ([path, file]) => [path, file.disk])) };
         updateReport(report);

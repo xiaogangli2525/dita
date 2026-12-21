@@ -95,8 +95,12 @@
 .ai-scan-results { display:grid; align-content:start; gap:10px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:10px 12px; overflow-wrap:anywhere; }
 .ai-scan-results h3 { margin:0; font-size:14px; }
 .ai-scan-summary { margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
-.ai-scan-summary .ai-scan-download { margin-inline-start:auto; padding:4px 7px; font-size:12px; border:1px solid var(--border); color:var(--accent); }
-.ai-scan-download:focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
+.ai-scan-summary button, .ai-scan-batch button { padding:4px 7px; font-size:12px; border:1px solid var(--border); color:var(--accent); }
+.ai-scan-summary button:first-of-type { margin-inline-start:auto; }
+.ai-scan-batch:not([hidden]) { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:6px; border:1px solid var(--border); background:var(--panel); border-radius:7px; font-size:12px; }
+.ai-scan-labels input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
+.ai-scan-card:has(.ai-scan-labels input:checked) { border-color:var(--accent); }
+.ai-scan-results :is(button,input):focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
 .ai-scan-freshness { margin:0; padding:8px 10px; min-height:0; border-left:2px solid var(--warning); border-radius:5px; color:var(--warning); background:var(--warning-soft); }
 .ai-scan-results details { color:var(--muted); font-size:12px; }
 .ai-scan-card { padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--surface); }

@@ -15,6 +15,11 @@
   const findingKey = finding => JSON.stringify([finding.category, finding.summary,
     finding.evidence.map(ref => JSON.stringify([ref.id, ref.quote])).sort()]);
 
+  // A retried batch can keep the same evidence but return different advice.
+  /** @param {Finding} finding */
+  const decisionKey = finding => JSON.stringify([findingKey(finding), finding.suggestion]);
+  /** @typedef {Map<string,'verified'|'ignored'>} Decisions */
+
   /** @param {Batch} batch @param {unknown} result @param {ScanResult|null} [previous] @returns {ScanResult} */
   function mergeResult(batch, result, previous = null) {
     if (!record(result) || !Array.isArray(result.findings) || result.findings.length > core.limits.items * 10) throw Error('扫描建议格式无效');
@@ -59,14 +64,16 @@
     function load(snapshot, batches, profile) {
       /** @type {Map<number,Outcome>} */
       const outcomes = new Map();
+      /** @type {Decisions} */
+      const decisions = new Map();
       let discarded = 0;
       try {
         const raw = memory.get(key(snapshot)) || storage?.getItem(key(snapshot));
-        if (!raw) return { outcomes, discarded, restored: false };
+        if (!raw) return { outcomes, decisions, discarded, restored: false };
         const saved = /** @type {unknown} */ (JSON.parse(raw));
         if (!record(saved) || saved.schema !== 1 || !Array.isArray(saved.outcomes) || !Array.isArray(saved.sources)) throw Error('扫描进度格式无效');
         if (saved.context !== context(snapshot) || saved.profile !== profile) {
-          return { outcomes, discarded: saved.outcomes.length, restored: true };
+          return { outcomes, decisions, discarded: saved.outcomes.length, restored: true };
         }
         /** @type {Map<string,string>} */
         const sources = new Map();
@@ -89,21 +96,32 @@
             outcomes.set(index, { result, error, status: result && !error && !result.failures.length ? 'done' : 'failed' });
           } catch (error) { discarded++; failed(error); }
         });
-        return { outcomes, discarded: saved.outcomes.length - outcomes.size, restored: true };
-      } catch (error) { failed(error); return { outcomes, discarded, restored: false }; }
+        if (Array.isArray(saved.decisions)) {
+          const allowed = new Set();
+          for (const outcome of outcomes.values()) {
+            for (const finding of outcome.result?.findings || []) allowed.add(decisionKey(finding));
+          }
+          for (const pair of saved.decisions) {
+            if (Array.isArray(pair) && allowed.has(pair[0]) && (pair[1] === 'verified' || pair[1] === 'ignored')) {
+              decisions.set(pair[0], pair[1]);
+            }
+          }
+        }
+        return { outcomes, decisions, discarded: saved.outcomes.length - outcomes.size, restored: true };
+      } catch (error) { failed(error); return { outcomes, decisions, discarded, restored: false }; }
     }
-    /** @param {{snapshot:Snapshot, profile:string, outcomes:ReadonlyMap<number,Outcome>, batches:readonly Batch[]}} run */
+    /** @param {{snapshot:Snapshot, profile:string, decisions?:Decisions, outcomes:ReadonlyMap<number,Outcome>, batches:readonly Batch[]}} run */
     function save(run) {
       try {
         const sources = [...run.snapshot.files].map(([path, file]) => [path, file.current]);
         const outcomes = [...run.outcomes].map(([index, outcome]) => ({ batch: run.batches[index], ...outcome }));
-        const raw = JSON.stringify({ schema: 1, context: context(run.snapshot), profile: run.profile, sources, outcomes });
+        const raw = JSON.stringify({ schema: 1, context: context(run.snapshot), profile: run.profile, sources, outcomes, decisions: [...(run.decisions || [])] });
         memory.set(key(run.snapshot), raw);
         storage?.setItem(key(run.snapshot), raw);
       } catch (error) { failed(error); }
     }
     return { load, save, get warning() { return warning; } };
   }
-  const api = { createScanStore, mergeResult, findingKey };
+  const api = { createScanStore, mergeResult, findingKey, decisionKey };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAiScanStore = api;
 })(typeof window === 'undefined' ? globalThis : window);
