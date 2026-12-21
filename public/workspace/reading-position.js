@@ -42,9 +42,29 @@
     let pending = null;
     let timer = 0, frame = 0, revision = 0;
     const isMap = () => state.mode !== 'editor' && /\.ditamap$/i.test(state.activePath);
+    // Prefer an explicit editing target until the reader scrolls to a different position.
+    /** @type {HTMLElement|null} */
+    let picked = null;
+    let pickedTop = -1;
+    function selectionChanged() {
+      const node = root.getSelection()?.focusNode;
+      if (node && body.contains(node)) {
+        const element = node instanceof Element ? node : node.parentElement;
+        const chapter = element?.closest('section.map-topic');
+        picked = chapter instanceof HTMLElement ? chapter : null;
+        pickedTop = body.scrollTop;
+        track();
+      }
+      schedule();
+    }
     function currentChapter() {
       if (!isMap() || !chapters[0]?.isConnected) return;
-      const guide = body.getBoundingClientRect().top + 80;
+      const bounds = body.getBoundingClientRect();
+      if (picked?.isConnected && body.scrollTop === pickedTop) {
+        const box = picked.getBoundingClientRect();
+        if (box.top < bounds.bottom && box.bottom > bounds.top) return picked;
+      }
+      const guide = bounds.top + bounds.height / 3;
       let low = 0, high = chapters.length;
       while (low < high) {
         const middle = (low + high) >>> 1;
@@ -167,7 +187,7 @@
       if (pending && pending.mode !== state.mode) pending = null;
       apply(); track();
     });
-    function cancel() { revision++; pending = null; clearTimeout(timer); }
+    function cancel() { picked = null; revision++; pending = null; clearTimeout(timer); }
     events.on('file:opening', cancel);
     events.on('file:opened', () => { schedule(); track(); });
     events.on('file:closed', () => {
@@ -179,7 +199,7 @@
     events.on('workspace:willChange', () => { save(); cancel(); chapters = []; });
     body.addEventListener('scroll', track);
     for (const pane of [body, editor]) pane.addEventListener('scroll', schedule);
-    document.addEventListener('selectionchange', schedule);
+    document.addEventListener('selectionchange', selectionChanged);
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
     root.addEventListener('pagehide', save);
     return { start() { if (revision === 1 && auto.checked && !resume.hidden) return reopen(); } };

@@ -42,6 +42,9 @@
     /** @type {HTMLElement|null} */
     let peekMarker = null;
     const peek = $('footnotePeek');
+    let hoverTimer = 0, leaveTimer = 0, transient = false;
+    /** @type {HTMLElement|null} */
+    let hovering = null;
     const picker = root.DitaNoteScope.createPicker(A, 'footnote', 'footnoteEditForm', 'footnoteProducts');
     function resetFilters() {
       composing = false;
@@ -125,6 +128,8 @@
       }
     }
     function hidePeek({ restoreFocus = false } = {}) {
+      clearTimeout(hoverTimer); clearTimeout(leaveTimer);
+      hovering = null; transient = false;
       const marker = peekMarker; peek.hidden = true; peekNote = peekMarker = null; peekGeneration++;
       if (restoreFocus && marker?.isConnected) marker.focus({ preventScroll: true });
     }
@@ -136,8 +141,12 @@
     }
     peek.addEventListener('toggle', positionPeek, true);
     /** @param {HTMLElement} marker */
-    async function previewMarker(marker) {
+    async function previewMarker(marker, hover = false) {
+      if (!hover && marker === peekMarker && !peek.hidden) {
+        clearTimeout(leaveTimer); transient = false; hovering = null; return;
+      }
       hidePeek();
+      if (hover) { hovering = marker; transient = true; }
       if (A.state.mode !== 'visual' || document.querySelector('dialog[open]:not(.ai-docked)')) return;
       const ticket = peekGeneration, workspace = A.api.token, active = A.state.activePath;
       if (!marker.ditaSourcePath) return;
@@ -154,14 +163,45 @@
         $('footnotePeekEdit').textContent = note.reused ? '编辑公共源' : '编辑内容与型号';
         peek.hidden = false;
         positionPeek();
-      } catch (e) { A.setStatus(messageOf(e), true); }
+      } catch (e) { if (!hover && ticket === peekGeneration) A.setStatus(messageOf(e), true); }
     }
+    // Let the pointer cross the gap into the card. Click and keyboard previews stay open.
+    A.dom.visualEditor.addEventListener('pointerover', event => {
+      if (event.pointerType !== 'mouse' || event.buttons || A.state.mode !== 'visual' || (!peek.hidden && !transient)) return;
+      const marker = event.target instanceof Element && event.target.closest('.fn-ref');
+      if (!(marker instanceof HTMLElement)) return;
+      clearTimeout(leaveTimer);
+      if (marker === hovering) return;
+      hidePeek();
+      hovering = marker;
+      hoverTimer = window.setTimeout(() => {
+        if (marker.isConnected && marker.matches(':hover')) void previewMarker(marker, true);
+      }, 320);
+    });
+    function leave() {
+      clearTimeout(hoverTimer); clearTimeout(leaveTimer);
+      if (!transient) { hovering = null; return; }
+      leaveTimer = window.setTimeout(() => {
+        if (!peek.matches(':hover, :focus-within') && !hovering?.matches(':hover')) hidePeek();
+      }, 220);
+    }
+    A.dom.visualEditor.addEventListener('pointerout', event => {
+      if (hovering && event.target instanceof Node && hovering.contains(event.target) &&
+          !(event.relatedTarget instanceof Node && hovering.contains(event.relatedTarget))) leave();
+    });
+    peek.addEventListener('pointerenter', () => clearTimeout(leaveTimer));
+    peek.addEventListener('pointerleave', leave);
+    peek.addEventListener('focusin', () => { clearTimeout(leaveTimer); transient = false; hovering = null; });
     A.dom.visualEditor.addEventListener('click', event => { const marker = event.target instanceof Element && event.target.closest('.fn-ref'); if (marker instanceof HTMLElement) previewMarker(marker); });
     A.dom.visualEditor.addEventListener('keydown', event => { if (event.key === ' ' && event.target instanceof HTMLElement && event.target.matches('.fn-ref')) { event.preventDefault(); previewMarker(event.target); } });
     $('footnotePeekClose').addEventListener('click', () => hidePeek({ restoreFocus: true }));
     $('footnotePeekEdit').addEventListener('click', () => { const note = peekNote; hidePeek(); if (note) beginEdit(note); });
     document.addEventListener('pointerdown', event => { if (event.target instanceof Element && !peek.contains(event.target) && !event.target.closest('.fn-ref')) hidePeek(); });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !peek.hidden) { event.preventDefault(); hidePeek({ restoreFocus: peek.contains(document.activeElement) }); } });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || (peek.hidden && !hovering)) return;
+      if (!peek.hidden) { event.preventDefault(); event.stopPropagation(); }
+      hidePeek({ restoreFocus: peek.contains(document.activeElement) });
+    }, true);
     document.addEventListener('focusin', event => { if (event.target instanceof Node && !peek.hidden && !peek.contains(event.target) && !A.dom.visualEditor.contains(event.target)) hidePeek(); });
     root.addEventListener('resize', () => hidePeek());
     document.addEventListener('scroll', event => { if (!(event.target instanceof Node) || !peek.contains(event.target)) hidePeek(); }, true);

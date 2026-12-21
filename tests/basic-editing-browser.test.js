@@ -174,6 +174,15 @@ test('basic writing commands preserve content, structure, applicability and undo
     const initial = await top();
     const ui = require('./browser-ui');
     await ui.openProperties(page);
+    const width = () => page.locator('#params').evaluate(table => table.getBoundingClientRect().width);
+    const narrow = await width();
+    await page.click('.table-expand');
+    await page.waitForSelector('.layout.table-focus');
+    assert.ok(await width() > narrow + 200);
+    assert.ok(await cell.evaluate(node => node.contains(getSelection().focusNode)));
+    assert.equal(await current(), source);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.table-expand');
+    assert.equal(await width(), narrow);
     assert.ok(Math.abs(await top() - initial) <= 2);
     await ui.closePanel(page);
     assert.ok(Math.abs(await top() - initial) <= 2);
