@@ -7,7 +7,7 @@
    * @param {{state:Pick<import('../data-contracts').WorkspaceState,'mode'|'activePath'> & {selectedVisualElement:Element|null},
    * dom:Record<'inspector'|'inspectorTitle'|'attributesPanel'|'inspectorElement'|'contextToolbar'|'reviewButton'|'visualEditor',HTMLElement>,
    * events:{on(name:string,fn:()=>void):unknown}, setMode(mode:'visual'|'review'):void,
-   * footnotes:{setVisible(visible:boolean):void},inspector:{render():void}}} A */
+   * footnotes:{setVisible(visible:boolean):void,followMarker(marker:HTMLElement|null):void},inspector:{render():void}}} A */
   function createController(A) {
     const { state, dom } = A;
     const { required: get, control } = root.DitaAppDom;
@@ -101,7 +101,39 @@
     });
     shortcutHelp.addEventListener('close', () => { if (!shortcutHelp.open) region('[data-menu="help"]').focus({ preventScroll: true }); });
     A.events.on('workspace:willChange', () => shortcutHelp.close());
+    const followButton = control('inspectorFollow', HTMLButtonElement);
+    const followKey = 'dita-lite:inspector-follow';
+    let following = false;
+    try { following = root.localStorage.getItem(followKey) === 'true'; } catch { /* Session preference only. */ }
+    function syncFollowButton() {
+      followButton.setAttribute('aria-pressed',String(following));
+      followButton.title = following ? '正在跟随正文选择，单击切回手动切换' : '跟随正文选择，在内容设置和型号注脚之间自动切换';
+      followButton.hidden = workflow() || state.mode !== 'visual';
+    }
+    function followSelection(refresh = false) {
+      const element = state.selectedVisualElement;
+      if (!following || focused || state.mode !== 'visual' || !element || !dom.visualEditor.contains(element) ||
+          (panel !== 'properties' && panel !== 'notes') || document.querySelector('dialog[open]:not(.ai-docked)')) return;
+      const marker = element.closest('.fn-ref,[data-dita-source="fn"]');
+      const next = marker ? 'notes' : 'properties';
+      if (panel !== next) {
+        const restore = visibleAnchor();
+        panel = next;
+        if (refresh && panel === 'properties') A.inspector.render();
+        renderPanel();
+        restore?.();
+      }
+      if (marker instanceof HTMLElement) A.footnotes.followMarker(marker);
+    }
+    followButton.addEventListener('click', () => {
+      following = !following;
+      try { root.localStorage.setItem(followKey,String(following)); } catch { /* Session preference only. */ }
+      syncFollowButton();
+      if (following) followSelection(true);
+      else A.footnotes.followMarker(null);
+    });
     function renderPanel() {
+      syncFollowButton();
       dom.inspector.hidden = !panel;
       layout.classList.toggle('panel-open', Boolean(panel));
       dom.inspector.classList.toggle('notes-open', panel === 'notes');
@@ -330,7 +362,7 @@
     };
     const observer = new ResizeObserver(measure); observer.observe(header); observer.observe(footer);
     measure(); renderPanel();
-    return { openPanel, closePanel, syncMode, sidebar, showShortcuts, onLeaveAI(/** @type {()=>void} */ callback) { onLeaveAI = callback; } };
+    return { openPanel, closePanel, syncMode, sidebar, showShortcuts, followSelection, onLeaveAI(/** @type {()=>void} */ callback) { onLeaveAI = callback; } };
   }
   const api = { createController };
   if (typeof module !== 'undefined') module.exports = api;

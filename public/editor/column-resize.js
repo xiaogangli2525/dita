@@ -51,7 +51,12 @@
       const {left,right,min,start,plan} = drag;
       const x = Math.max(left+min,Math.min(right-min,start+event.clientX-drag.x));
       const ratio = (x-left)/(right-left);
-      try { label.textContent = plan.widths(ratio).join('  ·  '); }
+      try {
+        label.textContent = plan.widths(ratio).map(width => {
+          const size = parseFloat(width);
+          return size < 0.01 ? width : width.replace(/^[\d.]+/, String(Number(size.toFixed(2))));
+        }).join('  ·  ');
+      }
       catch (error) { clear(); status(String(error),true); return; }
       guide.style.left = x + 'px';
       const half = label.offsetWidth/2 + 8;

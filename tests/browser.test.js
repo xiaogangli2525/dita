@@ -532,7 +532,12 @@ test('real browser editing, reading and review workflow', async t => {
     await undo(); assert.equal(await current(), oxygen);
   });
   await t.test('undoing an earlier manual decision preserves a later accepted Topic and its body marks', async () => {
-    await open('history.ditamap'); await page.waitForFunction(() => window.DitaApp.state.filesMap.has('history-b.dita'));
+    await open('history.ditamap');
+    // Topics load in parallel. Either request can finish first, and file registration
+    // precedes rendering. Start review only after both editable surfaces are mounted.
+    for (const name of ['a', 'b']) {
+      await page.locator('.map-topic-surface[data-map-topic-path="history-' + name + '.dita"]').waitFor({state:'attached'});
+    }
     await page.evaluate(() => { const app = window.DitaApp; for (const name of ['a', 'b']) { const file = app.state.filesMap.get('history-' + name + '.dita'); app.setFileContent(file, file.current.replace('original', 'changed')); } });
     await page.click('#reviewButton');
     const section = name => page.locator('#diff .map-review-topic').filter({ has: page.locator('.map-review-topic-header', { hasText: 'history-' + name + '.dita' }) });

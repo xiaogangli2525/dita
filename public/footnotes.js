@@ -46,6 +46,32 @@
     /** @type {HTMLElement|null} */
     let hovering = null;
     const picker = root.DitaNoteScope.createPicker(A, 'footnote', 'footnoteEditForm', 'footnoteProducts');
+    /** @type {Note|null} */
+    let followed = null;
+    let followRequest = 0;
+    function revealFollowed() {
+      const found = cards.highlight(followed);
+      $('footnoteFollowHint').textContent = followed && !found && available && !$('footnoteFilterClear').hidden
+        ? '当前注脚不在筛选结果中。清空筛选后可查看。' : '';
+    }
+    /** @param {HTMLElement|null} marker */
+    function followMarker(marker) {
+      const request = ++followRequest;
+      if (!marker && !followed) return;
+      followed = null;
+      revealFollowed();
+      if (!shown || !marker?.ditaSourcePath) return;
+      hidePeek();
+      const topic = marker.closest('.map-topic-surface');
+      const path = topic?.getAttribute('data-map-topic-path') || A.state.activePath;
+      const valid = () => request === followRequest && shown && marker.isConnected && A.state.mode === 'visual';
+      A.notePresentation.resolve(path,marker.ditaSourcePath).then(note => {
+        if (!valid()) return;
+        if (!note) { A.setStatus('未找到对应注脚，请检查注脚引用', true); return; }
+        followed = note;
+        revealFollowed();
+      }).catch(reason => { if (valid()) A.setStatus(messageOf(reason), true); });
+    }
     function resetFilters() {
       composing = false;
       search.value = query = '';
@@ -93,6 +119,7 @@
       const changed = shown !== value;
       shown = value; syncMode();
       if (shown && changed) refresh(true);
+      if (!shown && changed) followMarker(null);
     }
     function syncMode() { panel.hidden = !shown || A.state.mode === 'review'; }
     /** @param {string} message */
@@ -107,6 +134,7 @@
       $('footnoteUnassigned').textContent = String(notes.filter(note => note.unmarked).length);
       $('footnoteResultCount').textContent = filtered ? '匹配 ' + matches.length + ' / ' + notes.length + ' 条' : notes.filter(note => note.common).length + ' 条已确认通用';
       cards.render(matches, term, notes.length, preserve);
+      if (followed) revealFollowed();
       syncMode();
     }
     /** @param {Editable} note */
@@ -205,6 +233,9 @@
     document.addEventListener('focusin', event => { if (event.target instanceof Node && !peek.hidden && !peek.contains(event.target) && !A.dom.visualEditor.contains(event.target)) hidePeek(); });
     root.addEventListener('resize', () => hidePeek());
     document.addEventListener('scroll', event => { if (!(event.target instanceof Node) || !peek.contains(event.target)) hidePeek(); }, true);
+    for (const name of ['workspace:willChange', 'file:opening', 'file:closed', 'document:changed', 'project:changed', 'author:rendered', 'mode:changed']) {
+      A.events.on(name, () => { if (shown) followMarker(null); });
+    }
     let editRequest = 0;
     for (const name of ['workspace:willChange', 'file:opening', 'file:closed']) A.events.on(name, () => { editRequest++; });
     for (const name of ['workspace:willChange', 'file:opening', 'file:closed', 'document:changed', 'project:changed', 'author:rendered']) A.events.on(name, () => hidePeek());
@@ -351,7 +382,7 @@
         await beginEdit(note);
       } catch (e) { A.setStatus(messageOf(e), true); }
     }
-    return { scheduleRefresh, syncMode, show, setVisible, setScope, editAt, hidePeek };
+    return { scheduleRefresh, syncMode, show, setVisible, setScope, editAt, hidePeek, followMarker };
   }
   const api = { createPanel };
   if (typeof module !== 'undefined') module.exports = api;

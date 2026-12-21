@@ -44,7 +44,7 @@
         const text = note.text || (note.referenced ? '引用注脚，请在引用源中维护。' : '（空注脚）');
         const excerpt = Array.from(text.split('\n').slice(0, 3).join('\n')).slice(0, 150).join('').trimEnd();
         const key = JSON.stringify([note.path, note.xmlPath, note.publicationPath]);
-        card.dataset.note = key;
+        card.dataset.note = key; card.dataset.noteIndex = String(note.index);
         card.setAttribute('aria-label', '注脚 ' + (note.label || String(note.index + 1)));
         let body = marked('p', 'footnote-text', text);
         card.append(header, body);
@@ -95,7 +95,18 @@
       const target = anchor && Array.from(list.children).find(child => child.getAttribute('data-note') === anchor.getAttribute('data-note'));
       list.scrollTop = target ? list.scrollTop + target.getBoundingClientRect().top - top - offset : scroll;
     }
-    return { render, clear };
+    /** @param {Note|null} note */
+    function highlight(note) {
+      list.querySelector('[aria-current="location"]')?.removeAttribute('aria-current');
+      if (!note) return false;
+      const card = list.querySelector('[data-note-index="' + note.index + '"]');
+      if (!card || card.getAttribute('data-note') !== JSON.stringify([note.path,note.xmlPath,note.publicationPath])) return false;
+      card.setAttribute('aria-current','location');
+      const area = list.getBoundingClientRect(), box = card.getBoundingClientRect();
+      if (box.top < area.top || box.bottom > area.bottom) list.scrollTop += box.top - area.top - 3;
+      return true;
+    }
+    return { render, clear, highlight };
   }
   const api = { createList };
   if (typeof module !== 'undefined') module.exports = api;

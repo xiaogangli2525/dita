@@ -27,7 +27,7 @@
    * documents:ReturnType<typeof DitaDocuments.createDocumentController>,editorTools:{openFind():void},
    * maps:ReturnType<typeof DitaMapController.createMapController>,workspace:{busy:boolean,selectBranch():void,selectRepository():void},
    * inspector:Inspector, footnotes:{syncMode():void}, drafts:Panel,knowledgeBase:Panel,appearance:Panel,project:Panel,
-   * aiAuthoring:Panel & {configure():void},shell:{showShortcuts():void,sidebar(open:boolean):void},
+   * aiAuthoring:Panel & {configure():void},shell:{showShortcuts():void,followSelection():void,sidebar(open:boolean):void},
    * previewMapHtml():void,exportMapToHtmlFile():void,previewMapMd():void,exportMapToMarkdownFile():void,openModelExport():void}} A
    * @param {Pick<ReturnType<typeof DitaWorkspaceView.createView>,'setActiveView'|'renderWorkspaceSearch'>} view */
   function createController(A, view) {
@@ -46,7 +46,10 @@
       return element;
     }
 
-    function renderInspector(element = state.selectedVisualElement) { A.inspector?.render(element); }
+    function renderInspector(element = state.selectedVisualElement) {
+      A.inspector.render(element);
+      if (element) A.shell.followSelection();
+    }
     /** @type {Parameters<Inspector['context']>[0][]} */
     const actions = ['row-before', 'row-after', 'row-delete', 'col-before', 'col-after', 'col-delete',
       'header', 'delete', 'remove', 'open-notes', 'edit-resource'];
