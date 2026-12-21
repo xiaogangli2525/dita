@@ -262,8 +262,8 @@
     return gaps;
   }
 
-  // A full serialization establishes the exact source interval for one leaf.
-  // Keep it only while all subsequent mutations belong to that same Text node.
+  // A full serialization verifies just one interval. A freshly mounted surface
+  // also has stable source paths until its first structural or mixed edit.
   /** @typedef {{text:Text, start:number, end:number}} Leaf */
   /** @type {WeakMap<Element, (source:string | undefined) => string | undefined>} */
   const continuations = new WeakMap();
@@ -301,7 +301,9 @@
   function watchLeaf(surface, source, leaf) {
     continuations.get(surface)?.(undefined);
     if (typeof MutationObserver === 'undefined' || (leaf && (!surface.isConnected || !surface.contains(leaf.text)))) return;
-    let text = leaf?.text;
+    const mounted = !leaf;
+    /** @type {Text|undefined} */
+    let pending;
     /** @type {string|null} */
     let before = null;
     function discard() {
@@ -312,20 +314,26 @@
     function observe(records) {
       for (const record of records) {
         if ((record.target === surface && record.type === 'attributes') || presentationOnly(record)) continue;
-        if (record.type !== 'characterData' || !isText(record.target) || (text && record.target !== text)) return discard();
-        if (!text) { text = record.target; before = record.oldValue; }
+        if (record.type !== 'characterData' || !isText(record.target)) return discard();
+        if ((pending && record.target !== pending) || (!mounted && record.target !== leaf?.text)) return discard();
+        if (!pending) { pending = record.target; before = record.oldValue; }
       }
     }
     const observer = new MutationObserver(observe);
-    observer.observe(surface, { attributes: true, characterData: true, characterDataOldValue: !leaf, childList: true, subtree: true });
+    observer.observe(surface, { attributes: true, characterData: true, characterDataOldValue: mounted, childList: true, subtree: true });
     continuations.set(surface, current => {
       observe(observer.takeRecords());
+      const text = pending || leaf?.text;
       if (!continuations.has(surface) || current !== source || !text || !surface.contains(text) || !plain(text)) { discard(); return; }
-      leaf ??= initialLeaf(source, text, before);
+      // Earlier replacements can shift every later offset. Resolve a new cell
+      // against the latest XML and require the exact pre-edit value at its path.
+      if (leaf?.text !== text) leaf = initialLeaf(source, text, before);
       if (!leaf) { discard(); return; }
       const escaped = serializeXmlNode(text);
       source = current.slice(0, leaf.start) + escaped + current.slice(leaf.end);
       leaf.end = leaf.start + escaped.length;
+      pending = undefined;
+      before = null;
       return source;
     });
   }

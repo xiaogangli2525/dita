@@ -178,6 +178,44 @@ test('reliable writing commands, clipboard, templates and body navigation', asyn
     });
     assert.equal(exact, true);
   });
+  await t.test('mounted table edits recheck shifted paths and reject mixed mutations in the same input', async t => {
+    const result = await page.evaluate(async () => {
+      const core = window.DitaVisualCore, surface = document.createElement('div'), dom = { visualEditor: surface };
+      document.body.append(surface);
+      const rows = Array.from({ length: 1200 }, (_, i) => '<row><entry>重复</entry><entry>值' + i + '</entry><entry>重复</entry></row>');
+      const body = () => '<topic><title>长表</title><body>\r\n<p>重复</p><!--保留--><table><tgroup cols="3"><tbody>' +
+        rows.join('') + '</tbody></tgroup></table></body></topic>';
+      let current = body(), parses = 0;
+      core.updateVisualFromXml(null, dom, current);
+      const parser = DOMParser.prototype.parseFromString, cells = surface.querySelectorAll('td');
+      DOMParser.prototype.parseFromString = function (...args) { parses++; return parser.apply(this, args); };
+      const sync = () => { current = core.updateCurrentFromVisual(null, dom, current); };
+      const samples = [];
+      try {
+        for (const index of [600, 3, 1199, 400, 21, 990, 500, 7, 11, 820]) {
+          const text = cells[index * 3 + 2].firstChild;
+          text.appendData('甲');
+          await Promise.resolve();
+          text.appendData('&<>');
+          const start = performance.now();
+          sync();
+          samples.push(performance.now() - start);
+          rows[index] = rows[index].replace('重复</entry></row>', '重复甲&amp;&lt;&gt;</entry></row>');
+          if (current !== body()) throw Error('Incorrect row ' + index);
+        }
+        const fastParses = parses;
+        cells[0].firstChild.appendData('一');
+        await Promise.resolve();
+        cells[2].firstChild.appendData('二');
+        sync();
+        rows[0] = '<row><entry>重复一</entry><entry>值0</entry><entry>重复二</entry></row>';
+        return { fastParses, fallback: parses > fastParses, exact: current === body(), samples };
+      } finally { DOMParser.prototype.parseFromString = parser; surface.remove(); }
+    });
+    assert.equal(result.fastParses, 0);
+    assert.ok(result.fallback && result.exact);
+    t.diagnostic('1200-row table, edits in different cells (ms) ' + JSON.stringify(result.samples));
+  });
   await t.test('continued edits in a 400-row CALS table reuse only the verified plain cell', async () => {
     const result = await page.evaluate(() => {
       const core = window.DitaVisualCore;

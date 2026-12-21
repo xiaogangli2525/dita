@@ -96,6 +96,8 @@ The inspector presents context-specific content settings and collapsed advanced 
 
 `author-input.js` owns structural `beforeinput` operations and context-sensitive Tab behavior. It edits detached DOM copies through `author-selection`, then uses `applyAuthorEdit` and the shared document store for one undo transaction. Ordinary text/IME input continues through `input-history` and the source-preserving projection. A rejected projection restores the acknowledged Topic surface rather than leaving unsaved visual-only content in place.
 
+On freshly rendered surfaces, `author-source` observes edits from mount time. It can patch one plain paragraph or table cell per input. Moving to another text node requires locating its original path in the latest XML and matching the exact pre-edit text. A mixed mutation, structural edit, stale source or tracked edit falls back to full serialization. After that, only the single interval proven by serialization can be reused until a fresh render.
+
 `editor-format` handles inline markup, selection restoration and toolbar state through the shared selection service. `editor-tools` routes block insertion and source edits and provides the error handler.
 
 `author-blocks.js` owns the table insertion dialog and paragraph/list/note/code conversions. `editor-tools` delegates visual table creation to it; source snippets remain separate. `author-selection` centralizes source-aware range capture, contiguous-paragraph validation, applicability comparisons, cross-paragraph deletion and duplicate-ID cleanup. Clipboard conversion uses the same range boundary rather than implementing a second cross-paragraph editor.
