@@ -41,11 +41,12 @@
     }
     const focusButton = control('focusButton', HTMLButtonElement);
     let focused = false;
-    function focusMode(enabled = !focused) {
+    function focusMode(enabled = !focused, table = false) {
       if (enabled === focused || (enabled && focusButton.disabled)) return;
       const restore = visibleAnchor();
       focused = enabled; overlay = false;
       layout.classList.toggle('writing-focus', focused);
+      layout.classList.toggle('table-focus', focused && table);
       focusButton.setAttribute('aria-pressed', String(focused));
       const label = focusButton.querySelector('span');
       if (label) label.textContent = focused ? '退出专注' : '专注';
@@ -53,6 +54,17 @@
       restore?.();
     }
     focusButton.addEventListener('click', () => focusMode());
+    dom.attributesPanel.addEventListener('click', event => {
+      if (!(event.target instanceof Element) || !event.target.closest('button.table-expand')) return;
+      const cell = state.selectedVisualElement?.closest('td, th');
+      if (!cell || !dom.visualEditor.contains(cell) || state.mode !== 'visual') return;
+      focusMode(true, true);
+      const surface = cell.closest('.map-topic-surface') || dom.visualEditor;
+      if (surface instanceof HTMLElement) surface.focus({preventScroll:true});
+      if (!cell.contains(root.getSelection()?.focusNode || null)) root.getSelection()?.collapse(cell,0);
+      const bounds = dom.visualEditor.getBoundingClientRect(), box = cell.getBoundingClientRect();
+      if (box.top < bounds.top || box.bottom > bounds.bottom) cell.scrollIntoView({block:'center',inline:'nearest'});
+    });
     const workflow = () => panel !== null && ['review', 'ai-scan', 'ai-write'].includes(panel);
     const right = () => Boolean(panel) && wide.matches && (!workflow() || placement !== 'bottom');
     const collapsed = () => mobileNavigation.matches || navHidden || (right() && laptop.matches);

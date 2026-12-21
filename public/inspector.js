@@ -97,6 +97,10 @@
         const visual = cell && element.closest('td,th');
         const section = visual?.parentElement?.parentElement;
         if (visual instanceof HTMLTableCellElement && section instanceof HTMLTableSectionElement) {
+          const expand = el('button', '展开宽表格', 'table-expand');
+          expand.type = 'button';
+          expand.title = '收起两侧面板，使用整个编辑区对照表格。按 Esc 还原';
+          dom.attributesPanel.append(expand);
           const info = tableContext.describe(visual, section, Boolean(grid));
           activeHeadings.push(...info.headings);
           location.textContent = info.label;

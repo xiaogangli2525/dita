@@ -471,8 +471,10 @@ test('workspace shell preserves editing state across panels and delivery steps',
       await nav.goto(page.url()); await nav.click('#welcomeOpen');
       const topic = nav.locator('section.map-topic[data-map-topic-path="topics/mqtt-connect.dita"]');
       await topic.locator('.map-topic-surface').waitFor();
-      await topic.evaluate(node => node.scrollIntoView({block:'start'}));
       const current = nav.locator('button.map-node[aria-current="location"][data-path="topics/mqtt-connect.dita"]');
+      await topic.locator('td').first().click();
+      await current.waitFor();
+      await topic.evaluate(node => node.scrollIntoView({block:'start'}));
       await current.waitFor();
       const top = await topic.evaluate(node => node.getBoundingClientRect().top);
       assert.equal(await nav.evaluate(() => window.DitaApp.state.selectedMapSourcePath), '');

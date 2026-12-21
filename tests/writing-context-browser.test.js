@@ -90,6 +90,21 @@ test('contextual writing and model note details preserve source and editing cont
     await select(page, '#first', 1); await page.evaluate(() => window.DitaApp.setMode('editor')); assert.equal(await page.locator('#authorQuickTools').isVisible(), false);
     assert.equal(await page.evaluate(() => [...window.DitaApp.state.filesMap.values()].some(f => f.dirty)), false);
   });
+  await t.test('hover opens a temporary note without stealing focus and Escape dismisses only that note', async subtest => {
+    const page = await fresh(subtest);
+    await page.click('#focusButton');
+    const note = page.locator('#visualEditor .fn-ref[data-dita-source=xref]').last();
+    const peek = page.locator('#footnotePeek');
+    await note.hover(); await peek.waitFor();
+    assert.match(await peek.innerText(), /SHARED_TEXT/);
+    assert.equal(await peek.evaluate(node => node.contains(document.activeElement)), false);
+    await peek.hover(); await page.mouse.move(2,2); await peek.waitFor({state:'hidden'});
+    await note.click(); await peek.waitFor();
+    await page.mouse.move(2,2);
+    await page.keyboard.press('Escape'); await peek.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#focusButton').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => [...window.DitaApp.state.filesMap.values()].some(f => f.dirty)), false);
+  });
   await t.test('single click previews shared content, source and real usage count without dirtying documents', async subtest => {
     const page = await fresh(subtest);
     await page.locator('#visualEditor .fn-ref[data-dita-source=xref]').last().click(); await page.waitForSelector('#footnotePeek:not([hidden])');

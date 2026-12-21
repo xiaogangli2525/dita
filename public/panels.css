@@ -536,3 +536,22 @@
 .table-reference dt { font-weight:650; color:var(--accent); }
 .table-reference dd { margin:2px 0 10px; }
 .table-reference dd:last-child { margin-bottom:0; }
+
+.attributes-panel .table-expand {
+  width:100%; min-height:34px; margin:0 0 10px; border:1px solid var(--border); border-radius:6px;
+  background:var(--panel); color:var(--accent); font-weight:600;
+}
+.attributes-panel .table-expand:hover { background:var(--accent-soft); border-color:var(--accent); }
+.table-expand:focus-visible, #resumeDocument:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+.footnote-peek .note-peek-heading { color:var(--accent); font-size:13px; }
+.footnote-peek .note-peek-text { margin:10px 0 12px; padding:0 0 12px; border-bottom:1px solid var(--border); }
+.footnote-peek .note-peek-heading button { width:30px; height:30px; border-radius:6px; }
+.footnote-peek .note-peek-heading button:hover { background:var(--surface); color:var(--text); }
+.inspector .diff :is(.diff-block,.oxy-change) { scroll-margin-block:12px; }
+.inspector .diff :is(.diff-block,.oxy-change):hover { box-shadow:0 2px 8px var(--shadow-color); }
+.inspector .diff .diff-line .num { font-size:12px; font-variant-numeric:tabular-nums; padding-inline:2px 6px; }
+.inspector .diff .diff-line.old .num { color:var(--remove); background:var(--danger-soft); }
+.inspector .diff .diff-line.new .num { color:var(--add); background:var(--success-soft); }
+.inspector .diff .oxy-content { font-size:14px; line-height:1.75; margin-top:8px; }
+.inspector .diff .diff-actions button { min-height:32px; }
+.inspector .diff .diff-actions button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
