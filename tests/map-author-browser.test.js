@@ -172,9 +172,16 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
         assert.equal(await page.locator('.map-topic-surface,[data-map-title]').count(), 0);
         assert.equal(await page.locator('.map-topic-preview[inert]').count(), index);
         await page.evaluate(() => { window.firstPreview = document.querySelector('.map-topic-preview'); });
+        assert.equal(await page.locator('.map-load-progress').getAttribute('aria-valuenow'), String(index));
         if (index === 5) {
           assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.has('chapter-18.dita')), false);
           await open('book.ditamap');
+        } else {
+          await page.evaluate(() => {
+            const chapter = window.readingChapter = document.querySelectorAll('.map-topic-preview')[12];
+            chapter.scrollIntoView({ block: 'center', behavior: 'instant' });
+            window.readingTop = chapter.getBoundingClientRect().top;
+          });
         }
       } finally {
         release();
@@ -187,6 +194,8 @@ test('Map title writing preserves real HTTP sources, chapter surfaces and shared
       } else {
         await page.waitForSelector('[data-map-title]');
         assert.equal(await page.evaluate(() => window.firstPreview === document.querySelector('.map-topic-surface') && !window.firstPreview.inert), true);
+        const shift = await page.evaluate(() => window.readingChapter.getBoundingClientRect().top - window.readingTop);
+        assert.ok(Math.abs(shift) < 2, 'chapter moved ' + shift + 'px when editing became available');
         assert.deepEqual(await page.locator('.map-topic-surface[contenteditable=true]').evaluateAll(nodes => nodes.map(n => n.dataset.mapTopicPath)), chapters);
       }
     }

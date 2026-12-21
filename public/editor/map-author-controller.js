@@ -185,7 +185,10 @@
         if (progress) {
           heading.contentEditable = 'false';
           progress.className = 'map-load-progress';
-          progress.setAttribute('role', 'status');
+          progress.setAttribute('role', 'progressbar');
+          progress.setAttribute('aria-label', mode === 'visual' ? '章节加载进度，全部加载后可编辑' : '章节加载进度');
+          progress.setAttribute('aria-valuemax', String(entries.length));
+          progress.setAttribute('aria-valuenow', '0');
           progress.textContent = '正在加载 Map 全文…';
           fragment.append(progress);
           dom.visualEditor.replaceChildren(fragment);
@@ -236,11 +239,12 @@
           if (progress) {
             dom.visualEditor.append(topic);
             const count = index + 1;
-            if (count === 1 || count % windowSize === 0) {
-              progress.textContent = `正在加载第 ${count} / ${entries.length} 章` +
-                (mode === 'visual' ? ' · 全部加载后可编辑' : '');
-              // Cached reads also need to yield for paint and tab switches.
-              if (count < entries.length) await new Promise(resolve => setTimeout(resolve, 0));
+            progress.setAttribute('aria-valuenow', String(count));
+            progress.textContent = `已加载 ${count} / ${entries.length} 章` +
+              (mode === 'visual' ? ' · 全部加载后可编辑' : '');
+            // Cached reads also need to yield for paint and tab switches.
+            if (count < entries.length && (count === 1 || count % windowSize === 0)) {
+              await new Promise(resolve => setTimeout(resolve, 0));
             }
           } else fragment.append(topic);
         }
