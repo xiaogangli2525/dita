@@ -106,7 +106,17 @@
 
     <section class="content" aria-label="文档编辑区">
       <div class="document-heading">
-        <div><div id="documentLocation" class="document-location">选择一个文档，开始专注写作</div><h1 id="documentTitle">你的文档工作台</h1><button id="returnWritingPosition" type="button" class="return-writing-position" hidden>← 返回编写位置</button></div>
+        <div class="document-identity">
+          <h1 id="documentTitle">你的文档工作台</h1>
+          <div class="document-path">
+            <span id="documentLocation" class="document-location"><span id="documentFolder"></span><bdi id="documentFilename">选择一个文档，开始专注写作</bdi></span>
+            <button id="copyDocumentPath" type="button" title="复制相对路径" aria-label="复制当前文档的相对路径" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>
+            </button>
+            <input id="manualCopyPath" type="text" aria-label="当前文档的相对路径" readonly hidden>
+          </div>
+          <button id="returnWritingPosition" type="button" class="return-writing-position" hidden>← 返回编写位置</button>
+        </div>
         <div class="document-actions">
           <span id="documentSaveState" class="save-badge" data-state="saved" role="status">本地工作区</span>
           <button id="trackingButton" type="button" class="outline-action" aria-pressed="false" title="设置 Oxygen 兼容修订跟踪及作者">跟踪修订：关</button>

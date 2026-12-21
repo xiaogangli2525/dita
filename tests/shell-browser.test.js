@@ -32,6 +32,7 @@ test('workspace shell preserves editing state across panels and delivery steps',
   await page.waitForFunction(() => window.DitaApp?.state.root);
 
   await t.test('the start page reflects the selected manual and brings file search into view on mobile', async () => {
+    assert.ok(await page.locator('#copyDocumentPath').isHidden());
     assert.match(await page.locator('#welcomeTitle').innerText(), /MQTT 应用指南/);
     assert.equal(await page.locator('#welcomePath').innerText(), await page.locator('#mapSelect').inputValue());
     await page.setViewportSize({ width: 390, height: 720 });
@@ -56,6 +57,49 @@ test('workspace shell preserves editing state across panels and delivery steps',
     assert.equal(await page.locator('#tabs').isVisible(), false);
     await page.click('#sourceButton'); assert.equal(await page.locator('#editor').isVisible(), true);
     await page.click('#visualButton'); await page.waitForSelector('.map-topic-surface');
+  });
+  await t.test('the heading keeps the filename visible and offers a keyboard fallback when clipboard access fails', async () => {
+    const copy = page.locator('#copyDocumentPath'), field = page.locator('#manualCopyPath');
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async value => { window.copiedPath = value; }
+      } });
+    });
+    try {
+      await copy.press('Enter');
+      assert.equal(await page.evaluate(() => window.copiedPath), 'main.ditamap');
+      await page.evaluate(() => window.DitaApp.openFile('topics/mqtt-overview.dita'));
+      await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error('denied'); }; });
+      await copy.click();
+      assert.equal(await field.inputValue(), 'topics/mqtt-overview.dita');
+      assert.ok(await field.evaluate(el => el === document.activeElement && el.selectionStart === 0 && el.selectionEnd === el.value.length));
+      await field.press('Escape');
+      assert.ok(await field.isHidden());
+      assert.ok(await copy.evaluate(el => el === document.activeElement));
+      for (const width of [1024, 390]) {
+        await page.setViewportSize({ width, height: 720 });
+        const layout = await page.evaluate(() => {
+          const dir = document.querySelector('#documentFolder'), file = document.querySelector('#documentFilename');
+          const folder = dir.textContent;
+          dir.textContent = 'long-folder/'.repeat(20);
+          const result = [dir.scrollWidth > dir.clientWidth, file.scrollWidth <= file.clientWidth,
+            file.getBoundingClientRect().right <= document.querySelector('#copyDocumentPath').getBoundingClientRect().left];
+          dir.textContent = folder;
+          return result;
+        });
+        assert.deepEqual(layout, [true, true, true]);
+      }
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.evaluate(() => { navigator.clipboard.writeText = () => new Promise((_, reject) => { window.denyCopy = reject; }); });
+      await copy.click();
+      await page.evaluate(() => window.DitaApp.openFile('main.ditamap'));
+      await page.waitForSelector('.map-topic-surface');
+      await page.evaluate(() => window.denyCopy(Error('denied')));
+      assert.ok(await field.isHidden());
+      assert.equal(await page.locator('#documentLocation').textContent(), 'main.ditamap');
+    } finally {
+      await page.evaluate(() => { delete navigator.clipboard; delete window.copiedPath; delete window.denyCopy; });
+    }
   });
   await t.test('panels share one state, resize by keyboard and leave buffers intact', async () => {
     const contents = () => page.evaluate(() => [...window.DitaApp.state.filesMap].map(([path, file]) => [path, file.current]));

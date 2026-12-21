@@ -1,6 +1,67 @@
 // @ts-check
 'use strict';
 (function (root) {
+  /** @param {()=>import('../data-contracts').DocumentState|undefined} activeFile
+   * @param {(message:string)=>void} toast */
+  function bindHeading(activeFile, toast) {
+    const { required: get, control } = root.DitaAppDom;
+    const title = get('documentTitle'), location = get('documentLocation');
+    const folder = get('documentFolder'), filename = get('documentFilename');
+    const copyPath = control('copyDocumentPath', HTMLButtonElement);
+    const manualPath = control('manualCopyPath', HTMLInputElement);
+    function closePathInput() {
+      manualPath.hidden = true;
+      manualPath.value = '';
+      location.hidden = false;
+    }
+    manualPath.addEventListener('blur', closePathInput);
+    manualPath.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        copyPath.focus();
+      }
+    });
+    copyPath.addEventListener('click', async () => {
+      const file = activeFile();
+      if (!file) return;
+      const path = file.path;
+      const current = () => activeFile() === file && file.path === path;
+      try {
+        await navigator.clipboard.writeText(path);
+        if (current()) toast('已复制相对路径');
+      } catch {
+        // A delayed permission decision must never move focus out of a new edit.
+        if (!current()) return;
+        if (document.activeElement !== copyPath && document.activeElement !== document.body) {
+          toast('未能自动复制，请重新选择路径');
+          return;
+        }
+        location.hidden = true;
+        manualPath.value = path;
+        manualPath.hidden = false;
+        manualPath.select();
+        toast('路径已选中，请按 Ctrl/Cmd+C 复制');
+      }
+    });
+    /** @type {string|undefined} */
+    let displayedPath;
+    /** @param {string} label @param {string} path */
+    return function renderHeading(label, path) {
+      if (title.textContent !== label) title.textContent = label;
+      if (title.title !== label) title.title = label;
+      if (displayedPath !== path) {
+        displayedPath = path;
+        closePathInput();
+        const split = path.lastIndexOf('/') + 1;
+        location.title = path;
+        folder.textContent = path.slice(0, split);
+        filename.textContent = path ? path.slice(split) : '选择一个文档，开始专注写作';
+        copyPath.hidden = !path;
+      }
+    };
+  }
+
   /** @typedef {import('../data-contracts').MapEntry} Entry
    * @typedef {import('../data-contracts').DocumentState} FileState
    * @typedef {{status:HTMLElement,visualEditor:HTMLElement,tabs:HTMLElement,viewTabs:Iterable<HTMLElement>,branchSelect:HTMLSelectElement,
@@ -21,14 +82,12 @@
       for (const node of document.querySelectorAll('.app-header,.layout')) if (node instanceof HTMLElement) node.inert = busy;
       document.querySelector('.layout')?.setAttribute('aria-busy', String(busy));
     }
+    const renderHeading = bindHeading(() => state.filesMap.get(state.activePath), toast);
     function updateDocumentChrome() {
       const file = state.filesMap.get(state.activePath);
-      const title = document.getElementById('documentTitle');
-      const location = document.getElementById('documentLocation');
       const badge = document.getElementById('documentSaveState');
       const empty = document.getElementById('welcomePanel');
-      if (title) title.textContent = file ? A.documentLabel(file) : '你的文档工作台';
-      if (location) location.textContent = file ? file.path : '选择一个文档，开始专注写作';
+      renderHeading(file ? A.documentLabel(file) : '你的文档工作台', file?.path || '');
       if (badge) {
         const scope = new Set([state.activePath, ...(/\.ditamap$/i.test(state.activePath) ? state.mapAuthorPaths || [] : [])]);
         const dirty = [...scope].filter(path => state.filesMap.get(path)?.dirty).length;
