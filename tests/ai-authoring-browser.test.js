@@ -449,6 +449,18 @@ test('AI authoring runs through the local provider, review and shared document h
         results.querySelector('h4').getBoundingClientRect().bottom <= results.getBoundingClientRect().bottom;
     }));
     await page.setViewportSize({ width: 1440, height: 1000 });
+    const exportCsv = async () => {
+      const ready = page.waitForEvent('download');
+      await page.getByRole('button', { name: '导出 1 条 CSV' }).click();
+      const download = await ready;
+      assert.equal(download.suggestedFilename(), 'main.ditamap-扫描核对表.csv');
+      return fs.readFile(await download.path(), 'utf8');
+    };
+    const csv = await exportCsv();
+    assert.equal(csv.trimEnd().split('\r\n').length, 3);
+    assert.match(csv, /"待核对".*"AT\+MHTTPREQUEST".*"a.dita".*"超时单位为秒"/);
+    assert.match(csv, /"待核对".*"b.dita".*"示例使用毫秒"/);
+    assert.doesNotMatch(csv, /核对证书步骤表述|虚构建议/);
     await page.fill('#aiScanQuery', 'cm_unrelated');
     await page.getByRole('button', { name: '显示全部建议' }).click();
     assert.equal(await page.inputValue('#aiScanCategory'), 'all');
@@ -508,7 +520,9 @@ test('AI authoring runs through the local provider, review and shared document h
     await page.selectOption('#aiScanState', 'stale');
     assert.equal(await dependent.count(), 1);
     assert.equal(await independent.count(), 0);
+    assert.match(await exportCsv(), /"需重扫".*"补充示例前置条件"/);
     await page.selectOption('#aiScanState', 'applied');
+    assert.match(await exportCsv(), /"已处理".*"超时单位写法不一致"/);
     assert.equal(await conflict.count(), 1);
     await page.selectOption('#aiScanState', 'pending');
     await page.fill('#aiScanQuery', '配置证书后');
