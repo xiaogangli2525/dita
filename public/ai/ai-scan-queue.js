@@ -22,8 +22,20 @@
       }
     }
     const limit = Math.max(shown, next + 1);
-    return { items: filtered.slice(0, limit), total: filtered.length, next, limit };
+    return { filtered, items: filtered.slice(0, limit), total: filtered.length, next, limit };
   }
-  const api = { select };
+  /** @param {string|number} value */
+  function cell(value) {
+    // Both model output and quoted document text are untrusted in spreadsheets.
+    const text = String(value).replaceAll('\0', '');
+    const guard = /^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]/u.test(text) ? "'" : '';
+    return '"' + guard + text.replaceAll('"', '""') + '"';
+  }
+  /** @param {(string|number)[][]} rows */
+  function reviewCsv(rows) {
+    const header = ['建议编号', '状态', '类型', '命令', '问题', '建议', '文件', '扫描时行号', '适用条件', '扫描时原文', '复核意见'];
+    return '\uFEFF' + [header, ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+  }
+  const api = { select, reviewCsv };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaAiScanQueue = api;
 })(typeof window === 'undefined' ? globalThis : window);

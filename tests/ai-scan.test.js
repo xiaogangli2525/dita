@@ -277,6 +277,8 @@ test('review continues across pages, filtered-out receipts and the end of a scan
   const first = select(rows, options);
   assert.equal(first.items[first.next].key, 'item-55');
   assert.equal(first.total, 64);
+  assert.equal(first.filtered.length, 64);
+  assert.equal(first.filtered.at(-1).key, 'item-63');
   const pending = select(rows, { ...options, state: 'pending' });
   assert.equal(pending.total, 2);
   assert.equal(pending.items[pending.next].key, 'item-55');
@@ -437,4 +439,11 @@ test('a single long topic joins AT parameter evidence without allowing unrelated
   value.input.conditions = ['product=ML307G']; example.input.conditions = ['product=ML307N'];
   assert.equal(core.validateFindings({ findings: [finding] }, batch).findings.length, 0);
   assert.ok(mergeResult(batch, { findings: [], covered: ['e1'] }).failures.length);
+});
+
+test('review CSV preserves Chinese, quoted evidence and line breaks without active spreadsheet formulas', () => {
+  const { reviewCsv } = require('../public/ai/ai-scan-queue');
+  const data = reviewCsv([[1, '中文,"证据"\n次行', '=1+2', '\t@cmd', ' +3', '-4', '\0＝5', 'AT+HTTP']]);
+  assert.ok(data.startsWith('\uFEFF"建议编号"'));
+  assert.ok(data.endsWith(`\r\n"1","中文,""证据""\n次行","'=1+2","'\t@cmd","' +3","'-4","'＝5","AT+HTTP"\r\n`));
 });

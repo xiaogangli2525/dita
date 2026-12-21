@@ -96,6 +96,8 @@
     }
     function controls() {
       const busy = Boolean(controller) || loading;
+      const download = results.querySelector('button.ai-scan-download');
+      if (download instanceof HTMLButtonElement) download.disabled = busy;
       scope.disabled = busy; start.disabled = busy || !available() || !targets?.[scope.value];
       start.textContent = report ? '重新扫描' : '开始扫描';
       const sameScope = report?.snapshot.path === targets?.[scope.value];
@@ -119,13 +121,14 @@
       /** @type {Map<string, ReturnType<typeof DitaAiEditCore.inspect>>} */
       const editableBlocks = new Map();
       const findings = [...run.findings.entries()].sort(([, a], [, b]) => Number(a.category === 'wording') - Number(b.category === 'wording'))
-        .map(([key, finding]) => ({ key, finding, state: findingState(run, key, finding) }));
+        .map(([key, finding], index) => ({ key, finding, number: index + 1, state: findingState(run, key, finding) }));
       /** @param {string} state */
       const count = state => findings.filter(entry => entry.state === state).length;
       filters.hidden = !findings.length;
+      const query = filter.query;
       const matching = findings.filter(({ finding }) => filter.category === 'all' || filter.category === finding.category);
       const queue = root.DitaAiScanQueue.select(matching, {
-        query: filter.query, state: filter.state, shown, after,
+        query, state: filter.state, shown, after,
         text: ({ finding }) => [core.categories[finding.category], finding.command, finding.summary, finding.suggestion,
           ...finding.evidence.flatMap(ref => {
             const { input, commands } = required(run.records, ref.id);
@@ -145,6 +148,36 @@
         const summary = document.createElement('p'); summary.className = 'ai-muted ai-scan-summary'; summary.setAttribute('role', 'status');
         summary.textContent = count('pending') + ' 条待核对 · ' + count('applied') + ' 条已处理 · ' + count('stale') + ' 条需重扫';
         if (queue.total !== findings.length) summary.textContent += ' · 匹配 ' + queue.total + ' 条';
+        if (queue.total) {
+          const button = document.createElement('button');
+          button.type = 'button'; button.className = 'ai-scan-download';
+          button.disabled = Boolean(controller) || loading;
+          button.textContent = `导出 ${queue.total} 条 CSV`;
+          button.title = '导出全部匹配的建议，每条证据占一行，原文和行号取自扫描时的文档';
+          button.addEventListener('click', () => {
+            if (controller || loading || report !== run) return;
+            // Do not export an earlier filter during debounce, or stale review states.
+            if (query !== filter.query || matching.some(row => row.state !== findingState(run, row.key, row.finding))) {
+              render();
+              status.textContent = '结果已更新，请核对筛选范围后重新导出。';
+              return;
+            }
+            try {
+              const labels = { pending: '待核对', applied: '已处理', stale: '需重扫' };
+              const rows = queue.filtered.flatMap(({ number, finding, state }) => finding.evidence.map(ref => {
+                const record = required(run.records, ref.id);
+                const { path, conditions } = record.input;
+                const source = required(run.snapshot.files, path).current;
+                const line = core.line(source, core.quoteRange(record, ref.quote).start);
+                return [number, labels[state], core.categories[finding.category], finding.command || record.commands.join('、'),
+                  finding.summary, finding.suggestion, path, line, conditions.join('、'), ref.quote, ''];
+              }));
+              const name = run.snapshot.path.split('/').pop() + '-扫描核对表.csv';
+              root.DitaBrowserFiles.downloadText(root.DitaAiScanQueue.reviewCsv(rows), name, 'text/csv;charset=utf-8');
+            } catch (error) { status.textContent = '核对表导出失败：' + messageOf(error); }
+          });
+          summary.append(button);
+        }
         results.append(summary);
       }
       const warnings = [...report.warnings, ...report.errors];
