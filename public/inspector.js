@@ -93,7 +93,19 @@
         dom.contextToolbar.append(location);
         for (const [action, label] of [['row-before', '上方插行'], ['row-after', '下方插行'], ['row-delete', '删除行'], ['col-before', '左侧插列'], ['col-after', '右侧插列'], ['col-delete', '删除列'], ['header', cell?.parentElement?.parentElement?.localName === 'thead' ? '改为正文行' : '设为表头']]) actionButton(action, label, reason);
         actionButton('delete', '删除表格');
-        if (blocked) hint(blocked);
+        if (blocked) {
+          const row = cell?.parentElement;
+          const entries = row ? root.DitaTableCore.children(row,'entry') : [];
+          const edge = entries.at(-1) === cell ? entries.at(-2) : cell;
+          let message = blocked;
+          if (edge && table.querySelector('[namest]')) {
+            try {
+              root.DitaTableCore.columnPair(table,edge);
+              message = '整行标题会保持跨列。可拖动普通行中的列分隔线调整宽度，插入和删除行列仍受限。';
+            } catch { /* Keep the structural restriction if there is no usable pair. */ }
+          }
+          hint(message);
+        }
         const visual = cell && element.closest('td,th');
         const section = visual?.parentElement?.parentElement;
         if (visual instanceof HTMLTableCellElement && section instanceof HTMLTableSectionElement) {

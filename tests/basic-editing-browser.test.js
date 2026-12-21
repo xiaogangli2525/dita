@@ -241,6 +241,22 @@ test('basic writing commands preserve content, structure, applicability and undo
     assert.equal(await location.innerText(), '正文第 2 行 · 第 2 列 · 默认值');
     assert.ok(await page.locator('[data-context-action="col-delete"]').isDisabled());
     assert.equal(await page.locator('[aria-label="当前列宽"]').count(), 0);
+    const canResize = await page.evaluate(content => {
+      const table = new DOMParser().parseFromString(content,'application/xml').querySelector('#merged');
+      const probe = () => {
+        try { window.DitaTableCore.columnPair(table,table.querySelector('thead entry')); return true; }
+        catch { return false; }
+      };
+      const vertical = probe();
+      const tbody = table.querySelector('tbody');
+      tbody.lastElementChild.remove();
+      tbody.querySelector('entry').removeAttribute('morerows');
+      const partial = probe();
+      tbody.querySelector('entry').remove();
+      tbody.querySelector('entry').setAttribute('namest','c1');
+      return [vertical,partial,probe()];
+    },source);
+    assert.deepEqual(canResize,[false,false,true]);
     await select('#plain', 1); assert.equal(await heading.count(), 0);
     assert.equal(await current(), source);
     await require('./browser-ui').closePanel(page);

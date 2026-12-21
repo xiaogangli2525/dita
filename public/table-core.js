@@ -4,18 +4,33 @@
   /** @param {Element} node @param {string} name */
   const children = (node, name) => Array.from(node?.children || []).filter(child => child.localName === name);
   /** @param {Element} table */
-  function inspect(table, allowUnnamed = false) {
+  function inspect(table, resizing = false) {
     const groups = children(table, 'tgroup'), group = groups[0];
-    if (groups.length !== 1 || table.querySelector('table,namest,spanspec') || table.querySelector('[namest],[nameend],[morerows],[spanname]')) throw new Error('合并单元格、嵌套表格或跨列定义暂不支持结构调整，请使用源码');
+    // A full-width AT heading does not change the column mapping in other rows.
+    // Only width edits may pass these rows, never row/column structure commands.
+    const spanned = table.querySelector('[namest],[nameend]');
+    if (groups.length !== 1 || table.querySelector('table,namest,spanspec,[morerows],[spanname]') || (spanned && !resizing)) {
+      throw new Error('合并单元格、嵌套表格或跨列定义暂不支持结构调整，请使用源码');
+    }
     const rows = Array.from(group.querySelectorAll('row')), count = Number(group.getAttribute('cols'));
     const specs = children(group, 'colspec');
     const names = specs.map(spec => spec.getAttribute('colname')).filter(Boolean);
-    const irregular = specs.length && (specs.length !== count || (!allowUnnamed && names.length !== count) ||
+    const irregular = specs.length && (specs.length !== count || (!resizing && names.length !== count) ||
       new Set(names).size !== names.length || specs.some((spec,i) => spec.hasAttribute('colnum') && Number(spec.getAttribute('colnum')) !== i + 1));
-    if (!Number.isInteger(count) || count < 1 || !rows.length || irregular || rows.some(row => children(row, 'entry').length !== count)) {
-      throw new Error('此表格列定义不规则，请在源码中调整');
+    if (!Number.isInteger(count) || count < 1 || !rows.length || irregular) throw Error('此表格列定义不规则，请在源码中调整');
+    for (const row of rows) {
+      const entries = children(row,'entry');
+      if (spanned && row.querySelector('[namest],[nameend]')) {
+        const heading = entries[0];
+        if (count > 1 && names.length === count && entries.length === 1 &&
+            heading.getAttribute('namest') === names[0] && heading.getAttribute('nameend') === names[count-1]) continue;
+        throw Error('表格包含不规则跨列，请在源码中调整');
+      }
+      if (entries.length !== count) throw Error('此表格列定义不规则，请在源码中调整');
+      if (entries.some((entry,i) => entry.hasAttribute('colname') && entry.getAttribute('colname') !== specs[i]?.getAttribute('colname'))) {
+        throw Error('此表格使用非连续列定位，请在源码中调整');
+      }
     }
-    if (rows.some(row => children(row, 'entry').some((entry, i) => entry.hasAttribute('colname') && entry.getAttribute('colname') !== specs[i]?.getAttribute('colname')))) throw new Error('此表格使用非连续列定位，请在源码中调整');
     return { group, rows, count, specs };
   }
   /** @param {Element} table @param {Element} cell @param {'row-before'|'row-after'|'row-delete'|'col-before'|'col-after'|'col-delete'|'header'|'width'} action @param {string} [value] */
@@ -60,7 +75,7 @@
   function columnPair(table, cell) {
     const {group, rows, count, specs} = inspect(table, true);
     const row = cell.parentElement, index = row ? children(row,'entry').indexOf(cell) : -1;
-    if (!row || !rows.includes(row) || index < 0 || index + 1 >= count) throw Error('请选择两列之间的分隔线');
+    if (!row || !rows.includes(row) || children(row,'entry').length !== count || index < 0 || index + 1 >= count) throw Error('请选择两列之间的分隔线');
     /** @type {Record<string,number>} */
     const units = {'*':1,mm:96/25.4,cm:96/2.54,in:96,pt:96/72,pc:16,px:1};
     /** @param {number} position */
