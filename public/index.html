@@ -364,7 +364,15 @@
     <div id="aiWelcome" class="ai-welcome"><strong>从一句修改要求开始</strong><p>可以先讨论修改方案，也可以直接粘贴测试反馈。明确的修改先做成提案，未确定的地方再一起核对。</p><div class="ai-starters"><button type="button" data-ai-start="先帮我看看当前内容有哪些地方可以改进，给出修改方案。">先讨论修改方案</button><button type="button" data-ai-start="润色当前内容，让表达更简洁，保留命令、参数和技术含义。">润色当前内容</button></div></div>
     <div id="aiCandidates" class="ai-candidates" aria-label="需要明确的修改位置"></div>
     <section id="aiConversation" class="ai-conversation" aria-label="本次修改对话" hidden></section>
-    <section id="aiReview" class="ai-review" hidden aria-labelledby="aiReviewTitle"><div class="ai-proposal-heading"><h3 id="aiReviewTitle">修改提案</h3><button id="aiApply" type="button" class="primary-action" disabled>应用修改</button></div><p id="aiTechnicalReview" class="ai-technical-review" hidden></p><details id="aiDiff"><summary>查看原文与修改对照</summary><div id="aiChanges"></div></details>
+    <section id="aiReview" class="ai-review" hidden aria-labelledby="aiReviewTitle"><div class="ai-proposal-heading"><h3 id="aiReviewTitle">修改提案</h3><button id="aiApply" type="button" class="primary-action" disabled>应用修改</button></div><p id="aiTechnicalReview" class="ai-technical-review" hidden></p><details id="aiDiff"><summary>查看原文与修改对照</summary>
+        <div id="aiBatchReview" class="ai-batch-review" role="group" aria-label="批量核对修改" hidden>
+          <span id="aiReviewCount" role="status"></span>
+          <button id="aiSelectOrdinary" type="button" title="勾选全部普通修改，保持技术修改的选择不变">勾选普通修改</button>
+          <button id="aiClearSelection" type="button">清空选择</button>
+          <button id="aiNextTechnical" type="button" title="焦点在勾选框时，按上下方向键切换待核对项，按空格确认">下一处待核对</button>
+        </div>
+        <div id="aiChanges"></div>
+      </details>
       <div id="aiAcceptArea"><div class="ai-review-actions"><button id="aiReject" type="button">放弃提案</button></div><p class="ai-muted">请核对技术事实与型号范围。应用后可撤销，正常保存才写入文件。</p></div>
     </section>
     <div id="aiComposer" class="ai-composer"><p id="aiReplyStatus" class="ai-status" role="status" aria-live="polite"></p>
