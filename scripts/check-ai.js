@@ -31,6 +31,11 @@ async function main(args = process.argv.slice(2)) {
     for (const item of report.cases) console.log(item.status + ' · ' + item.id + ' · ' + item.title + (item.reason ? ' · ' + item.reason : ''));
     const checks = report.modelChecks;
     if (settings.live) console.log(`模型可评分用例通过 ${checks.passed}/${checks.scored}，请求失败用例 ${checks.requestFailures}，需复核技术变化 ${checks.flaggedChanges} 处。`);
+    const scans = report.scanChecks;
+    if (scans.scored) {
+      const percent = value => value === null ? '无分母' : (value * 100).toFixed(1) + '%';
+      console.log(`扫描验收 ${scans.scored} 项，命中 ${scans.hits}，额外建议 ${scans.extra}，漏报 ${scans.missed}，无效引文 ${scans.omitted}。查准率 ${percent(scans.precision)}，召回率 ${percent(scans.recall)}。`);
+    }
     console.log(settings.live ? `模型验收：${report.passed} 项通过，${report.failed} 项失败，${report.notRun} 项未运行，${report.requests} 次逻辑请求；仍需人工核对技术事实。` :
       `用例预检：${report.ready}/${report.cases.length} 项准备就绪；未调用模型，未验证模型准确率。`);
   }

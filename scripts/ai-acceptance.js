@@ -8,8 +8,43 @@ const xml = require('../public/xml-source');
 const { decodeXmlBuffer } = require('../lib/document-files');
 const corpus = require('../tests/fixtures/ai-http-acceptance.json');
 const defaultDirectory = path.join(__dirname, '../examples/http_httpsusermanual');
-const kinds = new Set(['edit', 'clarify', 'blocked', 'guard', 'scan-exceptions', 'scan-conflict']);
+const kinds = new Set(['edit', 'clarify', 'blocked', 'guard', 'scan-exceptions', 'scan-conflict', 'scan-parameter']);
 const fail = message => { throw new Error(message); };
+
+// Use the production parameter plan. Only the test example is synthesized.
+function parameterCase(spec, records) {
+  const batches = scan.plan(records, true, { all: true }).batches.filter(batch =>
+    batch.phase === 'parameter' && batch.command === spec.command &&
+    batch.evidence.some(item => item.text.startsWith(spec.anchor)));
+  if (batches.length !== 1 || typeof spec.conflict !== 'boolean' || !spec.range || !spec.anchor.includes(spec.range) ||
+      typeof spec.example !== 'string' || !spec.example.startsWith(spec.command + '=')) fail('参数验收用例缺少明确的对照组');
+  const inputs = batches[0].evidence;
+  const syntax = inputs.find(item => item.text.startsWith(spec.command + '=') && spec.example.startsWith(item.text.split('[')[0]));
+  const definitions = inputs.filter(item => item.text.startsWith(spec.anchor));
+  if (!syntax || definitions.length !== 1) fail('参数验收语法或定义不唯一');
+  const evidence = [{ ...syntax, id: 'e0' }, { ...definitions[0], id: 'e1' },
+    { ...syntax, id: 'e2', text: spec.example }];
+  return { batch: scan.validateBatch({ phase: 'parameter', command: spec.command, evidence }),
+    expectedRefs: spec.conflict ? { e1: spec.range, e2: spec.example.split(',').at(-1) } : null };
+}
+
+// Each controlled scan has zero or one expected conflict. An extra or duplicate
+// finding still costs a reviewer time, even when the first finding was right.
+function scoreScan(findings, expectedRefs, omitted) {
+  const hit = expectedRefs && findings.some(finding => finding.category === 'technical' &&
+    Object.entries(expectedRefs).every(([id, value]) =>
+      finding.evidence.some(ref => ref.id === id && ref.quote.includes(value)))) ? 1 : 0;
+  return { hits: hit, extra: findings.length - hit, missed: Number(Boolean(expectedRefs)) - hit, omitted };
+}
+
+function scanMetrics(cases) {
+  const completed = cases.filter(item => item.scanScore);
+  const sum = key => completed.reduce((total, item) => total + item.scanScore[key], 0);
+  const hits = sum('hits'), extra = sum('extra'), missed = sum('missed');
+  return { scored: completed.length, hits, extra, missed, omitted: sum('omitted'),
+    precision: hits + extra ? hits / (hits + extra) : null,
+    recall: hits + missed ? hits / (hits + missed) : null };
+}
 
 // The oracle consists of literal, explicitly requested edits to real source.
 // It never asks a second model to grade the first or writes a manual file.
@@ -20,9 +55,10 @@ function prepare(spec, directory = defaultDirectory) {
   const root = fs.realpathSync(directory), absolute = fs.realpathSync(path.resolve(root, spec.path));
   if (!absolute.startsWith(root + path.sep)) fail('验收文档必须位于指定文档库内');
   const source = decodeXmlBuffer(fs.readFileSync(absolute));
-  if (!source.includes(spec.anchor)) fail('原文锚点已变化，请更新验收用例');
+  if (spec.kind !== 'scan-parameter' && !source.includes(spec.anchor)) fail('原文锚点已变化，请更新验收用例');
   if (spec.kind.startsWith('scan-')) {
     const { records } = scan.collect([{ path: spec.path, current: source }]);
+    if (spec.kind === 'scan-parameter') return { spec, source, ...parameterCase(spec, records) };
     let evidence = records.filter(record => record.input.text.includes(spec.anchor)).map(record => record.input);
     if (spec.kind === 'scan-conflict') {
       if (evidence.length !== 1 || !Array.isArray(spec.variant) || spec.variant.length !== 2 ||
@@ -32,7 +68,8 @@ function prepare(spec, directory = defaultDirectory) {
         text: evidence[0].text.replace(spec.variant[0], () => spec.variant[1]) }];
     } else if (evidence.length !== 2) fail('型号例外用例应包含主文和型号注脚两处证据');
     const batch = scan.validateBatch({ phase: spec.kind === 'scan-conflict' ? 'cross' : 'section', command: spec.command, evidence });
-    return { spec, source, batch };
+    const expectedRefs = spec.kind === 'scan-conflict' ? { e0: spec.variant[0], e1: spec.variant[1] } : null;
+    return { spec, source, batch, expectedRefs };
   }
   const blocks = core.inspect(source);
   let scope, start, end;
@@ -93,9 +130,9 @@ async function evaluate({ directory = defaultDirectory, cases = corpus.cases, pr
           const result = await call('scan', prepared.batch);
           const checked = scan.validateFindings(result, prepared.batch);
           item.findings = checked.findings; item.omitted = checked.omitted + (result.omitted || 0);
-          if (checked.omitted || result.omitted || result.failures?.length) fail('扫描结果存在未通过引文校验或未完成的内容');
-          if (spec.kind === 'scan-exceptions' ? checked.findings.length !== 0 :
-            !checked.findings.some(finding => finding.category === 'technical' && finding.evidence.some(ref => ref.id === 'e0') && finding.evidence.some(ref => ref.id === 'e1'))) fail('扫描未满足预期的型号例外或人工冲突判断，请人工核对');
+          if (result.failures?.length) fail('扫描未完成，未计入引文评分');
+          item.scanScore = scoreScan(item.findings, prepared.expectedRefs, item.omitted);
+          if (item.omitted || item.scanScore.extra || item.scanScore.missed) fail('扫描有额外建议、遗漏冲突或无效引文，请人工核对');
         } else {
           const thread = conversation.create(prepared.scope);
           for (const [index, turn] of spec.turns.entries()) {
@@ -127,6 +164,7 @@ async function evaluate({ directory = defaultDirectory, cases = corpus.cases, pr
   // Guard cases and failed connections provide no evidence of model quality.
   const scored = report.cases.filter(item => item.requests > 0 && !item.requestFailed);
   const passed = scored.filter(item => item.status === 'pass').length;
+  report.scanChecks = scanMetrics(report.cases);
   report.modelChecks = {
     scored: scored.length, passed, passRate: scored.length ? passed / scored.length : null,
     requestFailures: report.cases.filter(item => item.requestFailed).length,
