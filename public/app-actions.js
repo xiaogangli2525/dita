@@ -21,7 +21,7 @@
    * & Pick<ReturnType<typeof DitaAppDom.createDom>,'saveAsButton'|'downloadButton'|'exportHtmlButton'|'previewHtmlButton'|'exportMdButton'|'previewMdButton'>} Controls
    * @param {{state:Pick<import('./data-contracts').WorkspaceState,'activePath'|'filesMap'|'mode'|'selectedMap'> & {selectedVisualElement:Element|null},
    * dom:Controls, setStatus(text:string,error?:boolean):void,setFileContent(file:FileState,content:string):boolean,
-   * setMode(mode:Mode):void,openFile(path:string):Promise<unknown>,undoFile():void,redoFile():void,markDirty(event:Event):void,
+   * setMode(mode:Mode):void,openFile(path:string):Promise<unknown>,closeFile(path:string):void,undoFile():void,redoFile():void,markDirty(event:Event):void,
    * syncVisualToModel(event:Event):void,renderDiff(file:FileState|undefined):void,renderMapReview(file:FileState):void,
    * reviewAll(accept:boolean):void,validateXml(content:string):{message:string},save:{saveCurrent():Promise<unknown>},
    * documents:ReturnType<typeof DitaDocuments.createDocumentController>,editorTools:{openFind():void},
@@ -53,7 +53,7 @@
 
     /** @type {Parameters<typeof DitaMenuController.createController>[0]['definitions']} */
     const menuDefinitions = {
-      file: [['恢复草稿', () => A.drafts.show()], ['交付记录', () => root.DitaAppDom.required('releasesButton').click()], ['发布知识库', () => A.knowledgeBase.show()], ['新建文档', () => createNewDocument()], ['保存', () => saveFile(), 'Ctrl+S'], ['另存为', () => saveAsFile()], ['下载', () => downloadFile()]],
+      file: [['恢复草稿', () => A.drafts.show()], ['交付记录', () => root.DitaAppDom.required('releasesButton').click()], ['发布知识库', () => A.knowledgeBase.show()], ['新建文档', () => createNewDocument()], ['保存', () => saveFile(), 'Ctrl+S'], ['另存为', () => saveAsFile()], ['下载', () => downloadFile()], ['关闭当前文档', () => A.closeFile(state.activePath)]],
       edit: [['撤销', () => undoFile(), 'Ctrl+Z'], ['重做', () => redoFile(), 'Ctrl+Y'], ['查找和替换', () => openFindReplace(), 'Ctrl+F'], ['AI 辅助写作', () => A.aiAuthoring.show()], ['AI 模型连接', () => A.aiAuthoring.configure()], ['格式化 XML', () => dom.formatButton?.click()]],
       view: [['源码编辑', () => setMode('editor')], ['编写', () => setMode('visual')], ['阅读（只读）', () => setMode('preview')], ['文档导航', () => { A.shell.sidebar(true); setActiveView('map'); }], ['文档大纲', () => { A.shell.sidebar(true); setActiveView('outline'); }],
         ['切换专注模式', () => root.DitaAppDom.required('focusButton').click(), 'Alt+Shift+F', () => Boolean(state.activePath)],
@@ -63,7 +63,7 @@
     };
 
     for(const group of Object.values(menuDefinitions))for(const item of group){
-      if(['保存','另存为','下载','查找和替换','源码编辑','编写','阅读（只读）','XML 语法校验'].includes(item[0]))item[3]=()=>Boolean(state.activePath);
+      if(['保存','另存为','下载','关闭当前文档','查找和替换','源码编辑','编写','阅读（只读）','XML 语法校验'].includes(item[0]))item[3]=()=>Boolean(state.activePath);
       if(item[0]==='撤销')item[3]=()=>!dom.undoButton.disabled;
       if(item[0]==='重做')item[3]=()=>!dom.redoButton.disabled;
       if(item[0]==='格式化 XML')item[3]=()=>Boolean(state.activePath)&&!dom.formatButton.disabled;

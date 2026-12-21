@@ -69,6 +69,7 @@ declare global {
   var DitaProject: typeof import('../public/project');
   var DitaDrafts: typeof import('../public/drafts');
   var DitaDraftStore: typeof import('../public/draft-store');
+  var DitaReadingPosition: typeof import('../public/workspace/reading-position');
   var DitaCommandPalette: typeof import('../public/workspace/command-palette');
   var DitaMenuController: typeof import('../public/menu-controller');
   var DitaWorkspaceController: typeof import('../public/workspace/workspace-controller');

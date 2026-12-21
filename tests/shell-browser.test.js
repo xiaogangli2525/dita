@@ -463,5 +463,46 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.click('#sidebarToggleButton'); assert.ok(await page.locator('#workspaceSidebar').isVisible());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   });
+  await t.test('resume follows the visible chapter, remembers positions without text and respects explicit close', async () => {
+    const nav = await browser.newPage({viewport:{width:1366,height:670}});
+    nav.setDefaultTimeout(6000);
+    nav.on('pageerror', error => errors.push(error.message));
+    try {
+      await nav.goto(page.url()); await nav.click('#welcomeOpen');
+      const topic = nav.locator('section.map-topic[data-map-topic-path="topics/mqtt-connect.dita"]');
+      await topic.locator('.map-topic-surface').waitFor();
+      await topic.evaluate(node => node.scrollIntoView({block:'start'}));
+      const current = nav.locator('button.map-node[aria-current="location"][data-path="topics/mqtt-connect.dita"]');
+      await current.waitFor();
+      const top = await topic.evaluate(node => node.getBoundingClientRect().top);
+      assert.equal(await nav.evaluate(() => window.DitaApp.state.selectedMapSourcePath), '');
+      await nav.reload(); await nav.waitForSelector('#resumeDocument');
+      assert.equal(await nav.evaluate(() => window.DitaApp.state.activePath), '');
+      await nav.click('#resumeDocument'); await current.waitFor();
+      assert.ok(Math.abs(await topic.evaluate(node => node.getBoundingClientRect().top) - top) < 4);
+      await nav.click('#appearanceButton'); await nav.check('#resumeOnLaunch'); await nav.click('#appearanceClose');
+      await current.click(); await nav.click('#sourceButton');
+      await nav.locator('#editor').evaluate(el => { el.focus(); el.setSelectionRange(30,50); });
+      await nav.reload(); await nav.waitForSelector('#editor');
+      assert.deepEqual(await nav.locator('#editor').evaluate(el => [el.selectionStart, el.selectionEnd]), [30,50]);
+      await nav.locator('#editor').press('End'); await nav.keyboard.insertText('private draft');
+      await nav.waitForSelector('.map-node.has-changes[data-path="topics/mqtt-connect.dita"]');
+      await nav.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      const saved = await nav.evaluate(() => Object.entries(localStorage).find(([name]) => name.startsWith('dita-lite:position:'))[1]);
+      assert.doesNotMatch(saved, /private draft|MQTTOPEN|"start"/);
+      await nav.keyboard.press('Control+z');
+      await nav.waitForSelector('.map-node.has-changes', {state:'detached'});
+      await nav.click('[data-menu=file]'); await nav.getByRole('menuitem', {name:'关闭当前文档'}).click();
+      await nav.waitForSelector('#welcomeOpen'); await nav.reload(); await nav.waitForSelector('#welcomeOpen');
+      assert.equal(await nav.locator('#resumeDocument').isHidden(), true);
+      await nav.evaluate(() => {
+        const {root,currentBranch} = window.DitaApp.state;
+        localStorage.setItem('dita-lite:position:' + JSON.stringify([root,currentBranch]), JSON.stringify({path:'removed.dita',mode:'visual',top:0,left:0}));
+      });
+      await nav.reload(); await nav.waitForSelector('#welcomeOpen');
+      assert.equal(await nav.locator('#resumeDocument').isHidden(), true);
+    } finally { await nav.close(); }
+  });
+
   assert.deepEqual(errors, []);
 });
