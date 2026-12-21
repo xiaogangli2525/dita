@@ -55,7 +55,9 @@
     const menuDefinitions = {
       file: [['恢复草稿', () => A.drafts.show()], ['交付记录', () => root.DitaAppDom.required('releasesButton').click()], ['发布知识库', () => A.knowledgeBase.show()], ['新建文档', () => createNewDocument()], ['保存', () => saveFile(), 'Ctrl+S'], ['另存为', () => saveAsFile()], ['下载', () => downloadFile()]],
       edit: [['撤销', () => undoFile(), 'Ctrl+Z'], ['重做', () => redoFile(), 'Ctrl+Y'], ['查找和替换', () => openFindReplace(), 'Ctrl+F'], ['AI 辅助写作', () => A.aiAuthoring.show()], ['AI 模型连接', () => A.aiAuthoring.configure()], ['格式化 XML', () => dom.formatButton?.click()]],
-      view: [['源码编辑', () => setMode('editor')], ['编写', () => setMode('visual')], ['阅读（只读）', () => setMode('preview')], ['文档导航', () => setActiveView('map')], ['文档大纲', () => setActiveView('outline')], ['界面外观', () => A.appearance.show()]],
+      view: [['源码编辑', () => setMode('editor')], ['编写', () => setMode('visual')], ['阅读（只读）', () => setMode('preview')], ['文档导航', () => { A.shell.sidebar(true); setActiveView('map'); }], ['文档大纲', () => { A.shell.sidebar(true); setActiveView('outline'); }],
+        ['切换专注模式', () => root.DitaAppDom.required('focusButton').click(), 'Alt+Shift+F', () => Boolean(state.activePath)],
+        ['命令面板', () => root.DitaAppDom.required('commandButton').click(), 'Ctrl+Shift+P'], ['界面外观', () => A.appearance.show()]],
       dita: [['项目型号清单', () => A.project.show()], ['插入元素', () => dom.insertElementButton?.click()], ['XML 语法校验', () => dom.validateButton?.click()], ['审阅变更', () => setMode('review')]],
       help: [['快捷键', () => A.shell.showShortcuts()]]
     };
@@ -67,6 +69,7 @@
       if(item[0]==='格式化 XML')item[3]=()=>Boolean(state.activePath)&&!dom.formatButton.disabled;
       if(item[0]==='插入元素')item[3]=()=>Boolean(state.activePath)&&!dom.insertElementButton.disabled;
     }
+    const palette = root.DitaCommandPalette.bind(menuDefinitions, () => A.workspace.busy, setStatus);
     const menus = root.DitaMenuController.createController({ popup:dom.menuPopup, buttons:[...document.querySelectorAll('.main-menu [data-menu]')].filter(node => node instanceof HTMLButtonElement), definitions:menuDefinitions, setStatus });
     document.addEventListener('click', event => {
       const tools = document.querySelector('.editing-tools');
@@ -195,7 +198,15 @@
 
     document.addEventListener('keydown', event => {
       if (event.isComposing || event.keyCode === 229 || document.querySelector('dialog[open]:not(.ai-docked)')) return;
+      if (event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyF') {
+        event.preventDefault();
+        if (!event.repeat && !A.workspace.busy) root.DitaAppDom.required('focusButton').click();
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.shiftKey && event.key.toLowerCase() === 'p') {
+        event.preventDefault(); menus.close(); palette(); return;
+      }
       if(A.workspace.busy){event.preventDefault();return;}
       // Leave native undo/redo available for the workspace search and other
       // controls; the shared history applies to the source and visual editors.

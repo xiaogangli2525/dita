@@ -101,6 +101,40 @@ test('workspace shell preserves editing state across panels and delivery steps',
       await page.evaluate(() => { delete navigator.clipboard; delete window.copiedPath; delete window.denyCopy; });
     }
   });
+  await t.test('commands respect composition and modal scope, focus mode restores the same workflow and buffer', async () => {
+    const dialog = page.locator('#commandPalette'), input = page.locator('#commandSearch');
+    const before = await page.evaluate(() => window.DitaApp.state.filesMap.get(window.DitaApp.state.activePath).current);
+    await page.click('#footnotesButton');
+    await page.keyboard.press('Control+Shift+p'); await dialog.waitFor();
+    await input.fill('没有这个命令');
+    assert.equal(await page.locator('#commandOptions [role=option]').count(), 0);
+    await input.fill('专注');
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    assert.ok(await dialog.isVisible());
+    await input.press('Enter');
+    await page.locator('.layout.writing-focus').waitFor();
+    for (const selector of ['#inspector', '#workspaceSidebar', '.panel-rail']) assert.ok(await page.locator(selector).isHidden());
+    assert.ok((await page.locator('.content').boundingBox()).width >= 1360);
+    await page.keyboard.press('Control+Shift+p');
+    await input.fill('Ctrl+'); await input.press('ArrowDown');
+    assert.equal(await input.getAttribute('aria-activedescendant'), 'command-1');
+    await input.press('Escape');
+    assert.equal(await page.locator('#focusButton').getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#footnotesPanel').isVisible());
+    await page.click('#inspectorCloseButton');
+    await page.keyboard.press('Alt+Shift+f');
+    await page.click('#focusButton');
+    assert.ok(await page.locator('#workspaceSidebar').isVisible());
+    await page.setViewportSize({ width: 390, height: 720 });
+    await page.click('[data-menu=view]'); await page.getByRole('menuitem', { name: '命令面板' }).click();
+    await input.fill('快捷键'); await input.press('Enter');
+    await page.locator('#shortcutHelpDialog[open]').waitFor();
+    await page.keyboard.press('Control+Shift+p'); assert.ok(await dialog.isHidden());
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1366, height: 768 });
+    assert.equal(await page.evaluate(() => window.DitaApp.state.filesMap.get(window.DitaApp.state.activePath).current), before);
+  });
   await t.test('panels share one state, resize by keyboard and leave buffers intact', async () => {
     const contents = () => page.evaluate(() => [...window.DitaApp.state.filesMap].map(([path, file]) => [path, file.current]));
     const before = await contents();

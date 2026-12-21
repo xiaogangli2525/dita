@@ -27,6 +27,10 @@
       <button type="button" data-menu="dita" aria-label="DITA 菜单">DITA</button>
       <button type="button" data-menu="help" aria-label="帮助菜单">帮助</button>
     </nav>
+    <div class="header-tools">
+      <button id="commandButton" type="button" aria-label="命令面板" title="命令面板 (Ctrl+Shift+P)" aria-keyshortcuts="Control+Shift+P Meta+Shift+P" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 5 5 5-5 5m7 0h7"/></svg>命令</button>
+      <button id="focusButton" type="button" aria-pressed="false" aria-label="专注模式" title="切换专注模式 (Alt+Shift+F)" aria-keyshortcuts="Alt+Shift+F" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg><span>专注</span></button>
+    </div>
     <div class="mode-group" aria-label="编辑模式">
       <button id="visualButton" type="button" class="tool-button active" aria-label="Author 编辑模式">编写</button>
       <button id="previewButton" type="button" class="tool-button" title="阅读未筛选的原文（只读）">阅读</button>
@@ -405,11 +409,22 @@
     <p class="appearance-scope">仅改变工作台显示，导出的 HTML、PDF、Word 等手册保留交付版式。</p>
   </dialog>
 
+  <dialog id="commandPalette" aria-label="命令面板">
+    <div class="command-search"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m4 4 6 6-6 6"/></svg>
+      <input id="commandSearch" type="text" role="combobox" aria-expanded="true" aria-controls="commandOptions" aria-autocomplete="list" aria-label="搜索命令" placeholder="输入命令名称或快捷键" autocomplete="off" autofocus>
+      <button type="button" aria-label="关闭命令面板" id="commandClose">Esc</button>
+    </div>
+    <div id="commandOptions" role="listbox" aria-label="可用命令"></div>
+    <div class="command-help"><span id="commandCount" role="status"></span><span>↑ ↓ 选择　Enter 执行</span></div>
+  </dialog>
+
   <dialog id="shortcutHelpDialog" class="workspace-dialog shortcut-help-dialog" aria-labelledby="shortcutHelpHeading" aria-describedby="shortcutHelpIntro">
     <div class="shortcut-help-heading"><h2 id="shortcutHelpHeading">快捷键</h2><button id="shortcutHelpClose" type="button" aria-label="关闭快捷键帮助" autofocus>关闭</button></div>
     <p id="shortcutHelpIntro">Mac 使用 ⌘ 代替 Ctrl，Option 代替 Alt。正文工具仅在编写模式生效。</p>
     <h3>常用编辑</h3>
     <table><thead><tr><th scope="col">操作</th><th scope="col">快捷键</th></tr></thead><tbody>
+      <tr><td>命令面板</td><td><kbd>Ctrl / ⌘ + Shift + P</kbd></td></tr>
+      <tr><td>专注模式</td><td><kbd>Alt + Shift + F</kbd>，按 Esc 退出</td></tr>
       <tr><td>保存当前文档</td><td><kbd>Ctrl / ⌘ + S</kbd></td></tr>
       <tr><td>查找与替换</td><td><kbd>Ctrl / ⌘ + F</kbd> 或 <kbd>Ctrl / ⌘ + H</kbd></td></tr>
       <tr><td>撤销</td><td><kbd>Ctrl / ⌘ + Z</kbd></td></tr>
@@ -876,6 +891,7 @@
   <script src="/workspace/workspace-controller.js"></script>
   <script src="/workspace/document-navigation.js"></script>
   <script src="/menu-controller.js"></script>
+  <script src="/workspace/command-palette.js"></script>
   <script src="/app-actions.js"></script>
   <script src="/app.js"></script>
 </body>
