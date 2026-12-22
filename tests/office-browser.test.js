@@ -95,8 +95,11 @@ test('PDF and editable Word delivery', async t => {
     if (format === 'pdf') {
       assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
       assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length >= 3);
-      const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
-      assert.match(text.replace(/\s/g, ''), /重要限制说明与使用条件/);
+      // The Linux browser job installs Poppler. Windows verifies the native export separately.
+      if (process.platform !== 'win32') {
+        const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
+        assert.match(text.replace(/\s/g, ''), /重要限制说明与使用条件/);
+      }
     }
     else {
       const zip = unzipSync(bytes), xml = strFromU8(zip['word/document.xml']);
@@ -114,6 +117,12 @@ test('PDF and editable Word delivery', async t => {
       assert.match(xml, /UNSAVED_BINARY/); assert.match(xml, /<w:tbl>/); assert.match(xml, /<w:gridSpan w:val="2"/); assert.match(xml, /<w:vMerge/);
       assert.match(xml, /中文|参数范围/); assert.match(strFromU8(zip['word/styles.xml']), /<w:keepNext\/>/); assert.match(xml, /<w:tblHeader\/>/);
       assert.match(xml, /MERGED_CELL/);
+      const resized = xml.match(/<w:tbl>.*?<\/w:tbl>/gs).find(table => table.includes('AT+WIDTH'));
+      assert.match(resized, /重要限制说明与使用条件/);
+      const grid = [...resized.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m => Number(m[1]));
+      assert.equal(grid.length, 3);
+      const total = grid.reduce((sum, width) => sum + width, 0);
+      for (const [i, ratio] of [1.2, 0.8, 1].entries()) assert.ok(Math.abs(grid[i] - total * ratio / 3) <= 1);
       const rows = await page.evaluate(xml => {
         const doc = new DOMParser().parseFromString(xml, 'application/xml');
         const table = [...doc.getElementsByTagName('w:tbl')].find(item => item.textContent.includes('AT+TEST0'));
@@ -144,6 +153,15 @@ test('PDF and editable Word delivery', async t => {
     assert.equal(record.outputSha256, createHash('sha256').update(bytes).digest('hex'));
     assert.ok(record.unsavedPaths.includes('topics/connect.dita'));
     if (process.env.DITA_OFFICE_QA_DIR) { await fs.mkdir(process.env.DITA_OFFICE_QA_DIR, { recursive: true }); await fs.writeFile(path.join(process.env.DITA_OFFICE_QA_DIR, download.suggestedFilename()), bytes); }
+  });
+  await t.test('plain Word fits mixed length and relative columns to the printable page', async () => {
+    const bytes = await page.evaluate(async () => {
+      const html = '<html><head></head><body><table><colgroup><col style="width:25.4mm"><col style="width:25%"><col style="width:75%"></colgroup><tr><td>A</td><td>B</td><td>C</td></tr></table></body></html>';
+      const blob = await window.DitaOfficeExport.word(html);
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    const xml = strFromU8(unzipSync(Uint8Array.from(bytes))['word/document.xml']);
+    assert.deepEqual([...xml.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m => Number(m[1])), [1440,2190,6570]);
   });
   const baseTemplate = () => structuredClone(templateCore.builtins().find(pack => pack.id === 'enterprise-blue' && pack.version === '1.2.0'));
   const artwork = await page.evaluate(() => {

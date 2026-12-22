@@ -179,7 +179,7 @@ declare global {
   interface Window {
     DitaApp?: Record<string, unknown>;
     DitaOfficeExport: {printable(html:string):string; word(html:string,signal?:AbortSignal,publication?:ReturnType<typeof DitaTemplateCore.capture>|null):Promise<Blob>};
-    DitaTemplateWord: { render(options: {doc: Document, signal?: AbortSignal, convertContent: (html:string, styles?:Record<string,string>, width?:number) =>
+    DitaTemplateWord: { render(options: {doc: Document, signal?: AbortSignal, convertContent: (doc:Document, styles?:Record<string,string>, width?:number) =>
       {children:ReturnType<typeof import('docx/html').htmlToContent>, warnings:import('docx/html').HtmlWarning[]}}, publication: ReturnType<typeof DitaTemplateCore.capture>): Promise<Blob> };
     docxHtml: typeof import('docx/html');
     docx: typeof import('docx');

@@ -374,7 +374,7 @@
       th,thead td{background-color:${pack.colors.primary};color:#fff;}
       a,sup.fn-ref{color:${pack.colors.primary};}`;
     bodyDoc.head.append(style);
-    const body = convertContent(bodyDoc.documentElement.outerHTML, {
+    const body = convertContent(bodyDoc, {
       h1: 'Title', h2: 'Heading1', h3: 'Heading2', h4: 'Heading3', h5: 'Heading4', h6: 'Heading5'
     }, Math.floor(contentWidth / 15));
     validateWarnings(body.warnings);
