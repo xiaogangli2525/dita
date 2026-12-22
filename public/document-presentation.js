@@ -12,6 +12,18 @@
   }
   const bodies = new Set(['body', 'conbody', 'refbody', 'taskbody']);
   const preformatted = new Set(['codeblock', 'msgblock', 'screen', 'pre', 'lines']);
-  const api = { noteTypes, note, preformatted, bodies };
+  /** @type {Readonly<Record<string,number>>} */
+  const pixels = { px: 1, in: 96, mm: 96 / 25.4, cm: 96 / 2.54, pt: 96 / 72, pc: 16 };
+
+  // CALS defaults omitted columns, missing widths and a bare * to one share.
+  /** @param {string|null} [value] */
+  function columnWidth(value) {
+    const width = value?.trim() || '';
+    const match = /^(\d+(?:\.\d+)?)(mm|cm|in|pt|pc|px|\*)$/.exec(width);
+    const size = match ? Number(match[1]) : 0;
+    if (!match || !size || !Number.isFinite(size)) return { fixed: 0, weight: 1 };
+    return match[2] === '*' ? { fixed: 0, weight: size } : { fixed: size * pixels[match[2]], weight: 0 };
+  }
+  const api = { columnWidth, noteTypes, note, preformatted, bodies };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaDocumentPresentation = api;
 })(typeof window === 'undefined' ? globalThis : window);

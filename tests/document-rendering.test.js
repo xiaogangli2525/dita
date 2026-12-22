@@ -423,3 +423,16 @@ test('section headings and figure captions preserve IDs, links and inline comman
     assert.equal(html.split('href="#sec-0-node-t%2Fdest"').length, 3);
   }
 });
+
+test('delivery reserves a share for each implicit CALS column after a resize', async () => {
+  buildMockDom();
+  for (const specs of [
+    '<colspec colwidth="2*"/><colspec colwidth="1*"/><colspec colname="c"/>',
+    '<colspec colwidth="2*"/><colspec colnum="3" colwidth="*"/>',
+    '<colspec colwidth=" 2* "/><colspec colwidth="1*"/>'
+  ]) {
+    const current = `<topic id="t"><title>T</title><body><table><tgroup cols="3">${specs}<tbody><row><entry>A</entry><entry>B</entry><entry>C</entry></row></tbody></tgroup></table></body></topic>`;
+    const html = await core.exportMapToHtml({ map: { title: 'T', children: [{ type: 'file', path: 'a.dita' }] }, files: new Map([['a.dita', { current }]]) });
+    assert.deepEqual([...html.matchAll(/<col style="width:([\d.]+)%"/g)].map(m => Number(m[1])), [50,25,25]);
+  }
+});

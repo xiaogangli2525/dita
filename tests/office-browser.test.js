@@ -63,6 +63,10 @@ test('PDF and editable Word delivery', async t => {
   let publish = await fs.readFile(path.join(repo, 'topics/publish.dita'), 'utf8');
   const rows = Array.from({ length: 42 }, (_, i) => `<row><entry>AT+TEST${i}</entry><entry>参数范围 ${i} 到 ${i + 16}。模块返回 OK 后继续发送下一条命令。</entry></row>`).join('');
   publish = publish.replace('</body>', `<section><title>命令参数参考</title><table><tgroup cols="2"><colspec colname="c1"/><colspec colname="c2"/><thead><row><entry>命令</entry><entry>说明</entry></row></thead><tbody><row><entry namest="c1" nameend="c2">合并单元格 MERGED_CELL</entry></row><row><entry morerows="1">连接参数</entry><entry>第一项</entry></row><row><entry>第二项</entry></row>${rows}</tbody></tgroup></table></section></body>`);
+  // Dragging a divider updates just that pair, leaving the last named column implicit.
+  publish = publish.replace('</body>', `<table><tgroup cols="3"><colspec colname="a" colwidth="1.2*"/><colspec colname="b" colwidth="0.8*"/><colspec colname="c"/>
+    <thead><row><entry namest="a" nameend="c">AT+WIDTH</entry></row></thead>
+    <tbody><row><entry>参数</entry><entry>默认值</entry><entry>重要限制说明与使用条件</entry></row></tbody></tgroup></table></body>`);
   await fs.writeFile(path.join(repo, 'topics/publish.dita'), require('iconv-lite').encode(publish, 'gbk'));
   const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
   git('init'); git('add', '.'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture');
@@ -88,7 +92,12 @@ test('PDF and editable Word delivery', async t => {
     const download = await downloadPromise, bytes = await fs.readFile(await download.path());
     assert.equal(download.suggestedFilename(), `main-${model}-V3-0.${format}`);
     assert.ok(bytes.length > 5000);
-    if (format === 'pdf') { assert.equal(bytes.subarray(0, 5).toString(), '%PDF-'); assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length >= 3); }
+    if (format === 'pdf') {
+      assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+      assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length >= 3);
+      const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
+      assert.match(text.replace(/\s/g, ''), /重要限制说明与使用条件/);
+    }
     else {
       const zip = unzipSync(bytes), xml = strFromU8(zip['word/document.xml']);
       assert.match(strFromU8(zip['word/settings.xml']), /<w:updateFields(?: w:val="(?:true|1)")?\s*\/>/, 'request field refresh on open');

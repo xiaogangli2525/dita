@@ -134,9 +134,6 @@
     return marker;
   }
 
-  /** @type {Readonly<Record<string,number>>} */
-  const pixels = { px: 1, in: 96, mm: 96 / 25.4, cm: 96 / 2.54, pt: 96 / 72, pc: 16 };
-
   /** @param {Element} table */
   function columnSpecs(table) {
     const group = elementChildren(table).find(child => child.localName === 'tgroup') || table;
@@ -162,13 +159,7 @@
   // the original CALS values, including omitted widths (one relative unit).
   /** @param {(Element|null)[]} specs */
   function columnWidths(specs) {
-    const columns = specs.map(spec => {
-      const width = spec?.getAttribute('colwidth')?.trim() || '';
-      const match = /^(\d+(?:\.\d+)?)(mm|cm|in|pt|pc|px|\*)$/.exec(width);
-      const size = match && Number(match[1]);
-      if (!match || !size || !Number.isFinite(size)) return { fixed: 0, weight: 1 };
-      return match[2] === '*' ? { fixed: 0, weight: size } : { fixed: size * pixels[match[2]], weight: 0 };
-    });
+    const columns = specs.map(spec => presentation.columnWidth(spec?.getAttribute('colwidth')));
     const total = columns.reduce((sum, item) => sum + item.fixed, 0);
     const weights = columns.reduce((sum, item) => sum + item.weight, 0);
     const flexible = columns.filter(item => item.weight).length;
