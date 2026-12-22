@@ -5,7 +5,7 @@
   /** @typedef {import('../data-contracts').WorkspaceState} WorkspaceState */
   /** @typedef {import('../data-contracts').MapEntry} MapEntry */
   /**
-   * @param {{state: Pick<WorkspaceState, 'activePath' | 'filesMap' | 'maps' | 'mode' | 'selectedMap'>,
+   * @param {{state: Pick<WorkspaceState, 'activePath' | 'filesMap' | 'mapAuthorPaths' | 'maps' | 'mode' | 'selectedMap'>,
    * session: {activateDocument(path: string): void, closeDocument(path: string): void},
    * dom: {editor: HTMLTextAreaElement}, api: {readonly token: string},
    * events: {on(name: string, callback: () => void): unknown, emit(name: string, payload?: DocumentState | string): void},
@@ -65,8 +65,14 @@
     /** @param {string} path */
     function closeFile(path) {
       const file = state.filesMap.get(path);
-      if (file?.dirty && !confirm(`${path} \u5C1A\u672A\u4FDD\u5B58\uFF0C\u786E\u5B9A\u5173\u95ED\uFF1F`)) return;
       const wasActive = state.activePath === path;
+      const pending = wasActive && /\.ditamap$/i.test(path)
+        ? [...state.mapAuthorPaths].filter(name => name !== path && state.filesMap.get(name)?.dirty) : [];
+      const warning = [
+        file?.dirty ? `${path} 尚未保存，关闭将放弃该文件的修改。` : '',
+        pending.length ? `有 ${pending.length} 个章节尚未保存。关闭手册后，这些章节将保留在独立标签中。取消可返回手册统一保存。` : ''
+      ].filter(Boolean).join('\n');
+      if (warning && !confirm(warning + '\n确定关闭？')) return;
       if (file?.dirty) A.events.emit('file:discarded', file);
       session.closeDocument(path); A.events.emit('file:closed', path);
       if (wasActive) {

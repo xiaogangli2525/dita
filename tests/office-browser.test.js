@@ -63,6 +63,10 @@ test('PDF and editable Word delivery', async t => {
   let publish = await fs.readFile(path.join(repo, 'topics/publish.dita'), 'utf8');
   const rows = Array.from({ length: 42 }, (_, i) => `<row><entry>AT+TEST${i}</entry><entry>参数范围 ${i} 到 ${i + 16}。模块返回 OK 后继续发送下一条命令。</entry></row>`).join('');
   publish = publish.replace('</body>', `<section><title>命令参数参考</title><table><tgroup cols="2"><colspec colname="c1"/><colspec colname="c2"/><thead><row><entry>命令</entry><entry>说明</entry></row></thead><tbody><row><entry namest="c1" nameend="c2">合并单元格 MERGED_CELL</entry></row><row><entry morerows="1">连接参数</entry><entry>第一项</entry></row><row><entry>第二项</entry></row>${rows}</tbody></tgroup></table></section></body>`);
+  // Dragging a divider updates just that pair, leaving the last named column implicit.
+  publish = publish.replace('</body>', `<table><tgroup cols="3"><colspec colname="a" colwidth="1.2*"/><colspec colname="b" colwidth="0.8*"/><colspec colname="c"/>
+    <thead><row><entry namest="a" nameend="c">AT+WIDTH</entry></row></thead>
+    <tbody><row><entry>参数</entry><entry>默认值</entry><entry>重要限制说明与使用条件</entry></row></tbody></tgroup></table></body>`);
   await fs.writeFile(path.join(repo, 'topics/publish.dita'), require('iconv-lite').encode(publish, 'gbk'));
   const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
   git('init'); git('add', '.'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture');
@@ -88,7 +92,15 @@ test('PDF and editable Word delivery', async t => {
     const download = await downloadPromise, bytes = await fs.readFile(await download.path());
     assert.equal(download.suggestedFilename(), `main-${model}-V3-0.${format}`);
     assert.ok(bytes.length > 5000);
-    if (format === 'pdf') { assert.equal(bytes.subarray(0, 5).toString(), '%PDF-'); assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length >= 3); }
+    if (format === 'pdf') {
+      assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+      assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length >= 3);
+      // The Linux browser job installs Poppler. Windows verifies the native export separately.
+      if (process.platform !== 'win32') {
+        const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
+        assert.match(text.replace(/\s/g, ''), /重要限制说明与使用条件/);
+      }
+    }
     else {
       const zip = unzipSync(bytes), xml = strFromU8(zip['word/document.xml']);
       assert.match(strFromU8(zip['word/settings.xml']), /<w:updateFields(?: w:val="(?:true|1)")?\s*\/>/, 'request field refresh on open');
@@ -105,6 +117,12 @@ test('PDF and editable Word delivery', async t => {
       assert.match(xml, /UNSAVED_BINARY/); assert.match(xml, /<w:tbl>/); assert.match(xml, /<w:gridSpan w:val="2"/); assert.match(xml, /<w:vMerge/);
       assert.match(xml, /中文|参数范围/); assert.match(strFromU8(zip['word/styles.xml']), /<w:keepNext\/>/); assert.match(xml, /<w:tblHeader\/>/);
       assert.match(xml, /MERGED_CELL/);
+      const resized = xml.match(/<w:tbl>.*?<\/w:tbl>/gs).find(table => table.includes('AT+WIDTH'));
+      assert.match(resized, /重要限制说明与使用条件/);
+      const grid = [...resized.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m => Number(m[1]));
+      assert.equal(grid.length, 3);
+      const total = grid.reduce((sum, width) => sum + width, 0);
+      for (const [i, ratio] of [1.2, 0.8, 1].entries()) assert.ok(Math.abs(grid[i] - total * ratio / 3) <= 1);
       const rows = await page.evaluate(xml => {
         const doc = new DOMParser().parseFromString(xml, 'application/xml');
         const table = [...doc.getElementsByTagName('w:tbl')].find(item => item.textContent.includes('AT+TEST0'));
@@ -135,6 +153,33 @@ test('PDF and editable Word delivery', async t => {
     assert.equal(record.outputSha256, createHash('sha256').update(bytes).digest('hex'));
     assert.ok(record.unsavedPaths.includes('topics/connect.dita'));
     if (process.env.DITA_OFFICE_QA_DIR) { await fs.mkdir(process.env.DITA_OFFICE_QA_DIR, { recursive: true }); await fs.writeFile(path.join(process.env.DITA_OFFICE_QA_DIR, download.suggestedFilename()), bytes); }
+  });
+  await t.test('mixed CALS columns fit small screens and print while Word uses the selected page width', async () => {
+    const { html, print, bytes } = await page.evaluate(async () => {
+      async function exportTable(mm) {
+        const current = `<topic id="t"><title>T</title><body><table><tgroup cols="3">
+          <colspec colname="a" colwidth="${mm}mm"/><colspec colname="b"/><colspec colname="c" colwidth="3*"/>
+          <tbody><row><entry>A</entry><entry>B</entry><entry>C</entry></row></tbody></tgroup></table></body></topic>`;
+        return window.DitaVisualCore.exportMapToHtml({ map: { title: 'T', children: [{ type: 'file', path: 't.dita' }] }, files: new Map([['t.dita', { current }]]) });
+      }
+      const html = await exportTable(200);
+      const blob = await window.DitaOfficeExport.word(await exportTable(25.4));
+      return { html, print: window.DitaOfficeExport.printable(html), bytes: Array.from(new Uint8Array(await blob.arrayBuffer())) };
+    });
+    const preview = await browser.newPage();
+    try {
+      for (const [media, width, content] of [['screen',390,html], ['print',620,print]]) {
+        await preview.setViewportSize({ width, height: 800 });
+        await preview.emulateMedia({ media });
+        await preview.setContent(content);
+        const sizes = await preview.locator('td').evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+        assert.equal(sizes.length, 3);
+        assert.ok(sizes.every(size => size > 30) && sizes.reduce((a,b) => a+b) <= width);
+        assert.ok(Math.abs(sizes[1] * 3 - sizes[2]) < 2);
+      }
+    } finally { await preview.close(); }
+    const xml = strFromU8(unzipSync(Uint8Array.from(bytes))['word/document.xml']);
+    assert.deepEqual([...xml.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m => Number(m[1])), [1440,2190,6570]);
   });
   const baseTemplate = () => structuredClone(templateCore.builtins().find(pack => pack.id === 'enterprise-blue' && pack.version === '1.2.0'));
   const artwork = await page.evaluate(() => {

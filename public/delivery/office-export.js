@@ -51,11 +51,37 @@
   }
   /** @param {AbortSignal} [signal] */
   function cancelled(signal) { if (signal?.aborted) throw new Error('已取消'); }
-  /** @param {string} html @param {Record<string,string>} [styleMap] */
-  function convertContent(html, styleMap = { 'h1': 'Title' }, maxImageWidth = 624) {
+  // The Word importer only builds a custom tblGrid when every col has a
+  // pixel width. Resolve percentages on this detached Word copy only.
+  /** @param {Document} doc @param {number} available */
+  function fitWordColumns(doc, available) {
+    for (const group of doc.querySelectorAll('table > colgroup')) {
+      const columns = Array.from(group.querySelectorAll('col'), col => {
+        const width = col.getAttribute('data-dita-colwidth') || col.style.width;
+        const size = root.DitaDocumentPresentation.columnWidth(width.replace(/%$/, '*'));
+        return { col, ...size };
+      });
+      const fixedTotal = columns.reduce((sum, c) => sum + c.fixed, 0);
+      const weights = columns.reduce((sum, c) => sum + c.weight, 0);
+      // Preserve fixed lengths where possible. On narrow pages reserve space
+      // for flexible columns and scale all fixed columns by the same factor.
+      const flexible = columns.filter(c => c.weight).length;
+      const reserve = flexible * Math.min(48, available / columns.length);
+      const fixedSpace = weights ? Math.min(fixedTotal, available - reserve) : available;
+      for (const { col, fixed, weight } of columns) {
+        const pixels = fixed ? fixedSpace * fixed / fixedTotal : (available - fixedSpace) * weight / weights;
+        col.setAttribute('width', pixels.toFixed(4));
+      }
+    }
+  }
+  /** @param {Document} doc @param {Record<string,string>} [styleMap] @param {number} [contentWidth] */
+  function convertContent(doc, styleMap = { 'h1': 'Title' }, contentWidth) {
+    // Plain Letter layout has 10200 twips of body width and a separate image cap.
+    fitWordColumns(doc, contentWidth ?? 10200 / 15);
+    const maxImageWidth = contentWidth ?? 624;
     /** @type {import('docx/html').HtmlWarning[]} */
     const warnings = [];
-    const children = root.docxHtml.htmlToContent(html, {
+    const children = root.docxHtml.htmlToContent(doc.documentElement.outerHTML, {
       maxImageWidth, styleMap, onWarning: warning => warnings.push(warning)
     });
     return { children, warnings };
@@ -107,7 +133,7 @@
       if (!root.DitaTemplateWord?.render) throw new Error('Word 企业模板组件未加载，请刷新页面后重试。');
       return root.DitaTemplateWord.render({ doc, convertContent, signal }, publication);
     }
-    const converted = convertContent(doc.documentElement.outerHTML);
+    const converted = convertContent(doc);
     assertWarnings(converted.warnings);
     const children = converted.children;
     const documentFile = new D.Document({

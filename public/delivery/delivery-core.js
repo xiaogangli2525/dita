@@ -118,15 +118,21 @@ function htmlAttributes(node, ctx) {
 function htmlChildren(node, ctx) {
   return Array.from(node.childNodes).map(child => ditaToHtml(child, ctx)).join('');
 }
-/** @param {Group['specs']} specs @returns {string} */
-function htmlColumns(specs) {
-  const widths = specs.map(spec => spec?.getAttribute('colwidth') || '');
-  const relative = /^\d+(?:\.\d+)?\*$/;
-  const total = widths.reduce((sum, width) => sum + (relative.test(width) ? parseFloat(width) : 0), 0);
-  return specs.length ? '<colgroup>' + widths.map(width => {
-    const size = /^\d+(?:\.\d+)?(?:mm|cm|in|pt|pc|px)$/.test(width) ? width : relative.test(width) && total ? (parseFloat(width) / total * 100) + '%' : '';
-    return '<col' + (size ? ' style="width:' + size + '"' : '') + '/>';
-  }).join('') + '</colgroup>' : '';
+/**
+ * @param {Group['specs']} specs
+ * @param {number} columns
+ */
+function htmlColumns(specs, columns) {
+  if (!specs.length) return { markup: '', mixed: false };
+  const full = Array.from({ length: columns }, (_, index) => specs[index] || null);
+  const widths = presentation.columnWidths(full);
+  const mixed = widths.some(column => column.fixed);
+  const markup = '<colgroup>' + widths.map(({ width, fixed }) => {
+    // Word resolves physical lengths against the selected paper, without CSS containers.
+    const length = fixed ? ' data-dita-colwidth="' + fixed + 'px"' : '';
+    return '<col style="width:' + width + '"' + length + '/>';
+  }).join('') + '</colgroup>';
+  return { markup, mixed };
 }
 /** @param {Element} node @param {Context} ctx @returns {string} */
 function htmlTable(node, ctx, { title, groups } = structure.table(node)) {
@@ -142,11 +148,14 @@ function htmlTable(node, ctx, { title, groups } = structure.table(node)) {
       return '<tr' + htmlAttributes(row.node, ctx) + '>' + cells.join('') + '</tr>';
     }).join('');
   }
-  return description + groups.map(({ group, specs, head, headers, body, rows: data }, index) => {
+  return description + groups.map(({ group, specs, columns, head, headers, body, rows: data }, index) => {
     const header = headers.length ? '<thead' + htmlAttributes(head, ctx) + '>' + rows(headers, 'th') + '</thead>' : '';
     const content = '<tbody' + htmlAttributes(body, ctx) + '>' + rows(data, 'td') + '</tbody>';
-    const table = '<table' + (index ? '' : htmlAttributes(node, ctx)) + '>' + (index ? '' : caption) + htmlColumns(specs) + header + content + '</table>';
-    return group !== node && publicationAnchor(group, ctx) ? '<div' + htmlAttributes(group, ctx) + '>' + table + '</div>' : table;
+    const { markup, mixed } = htmlColumns(specs, columns);
+    const table = '<table' + (index ? '' : htmlAttributes(node, ctx)) + '>' + (index ? '' : caption) + markup + header + content + '</table>';
+    const attrs = group !== node && publicationAnchor(group, ctx) ? htmlAttributes(group, ctx) : '';
+    const container = mixed ? ' style="container-type:inline-size"' : '';
+    return attrs || container ? '<div' + attrs + container + '>' + table + '</div>' : table;
   }).join('');
 }
 

@@ -269,6 +269,12 @@ test('real HTTP manual survives visual editing, review, save and two-model deliv
   await stage('the active document stays in the tab strip and the switcher filters by title or path', async () => {
     await open(mapPath);
     await page.locator('.map-topic-surface').first().waitFor();
+    // Exercise overflow with intentionally opened tabs, independent of prefetch.
+    await page.evaluate(async () => {
+      const app = window.DitaApp;
+      for (const path of [...app.state.mapAuthorPaths].slice(0, 10)) await app.openFile(path);
+    });
+    await open('topics/r_at_mhttpcfg.dita');
     await open(editedPath);
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.waitForFunction(() => {
