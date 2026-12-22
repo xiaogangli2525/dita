@@ -71,7 +71,7 @@
    * 'sourceButton'|'visualButton'|'previewButton'|'reviewButton'|'exportMenuButton',HTMLButtonElement>
    * & Pick<ReturnType<typeof DitaAppDom.createDom>,'saveAsButton'|'downloadButton'>} ViewElements
    * @param {{state:import('../data-contracts').WorkspaceState & {activeView:string},dom:ViewElements,ditaCore:typeof DitaVisualCore,
-   * documentLabel(file:FileState):string,saving:boolean,authorNotes?:{syncMode():void},footnotes?:{scheduleRefresh():void}}} A
+   * isOpen(path:string):boolean,documentLabel(file:FileState):string,saving:boolean,authorNotes?:{syncMode():void},footnotes?:{scheduleRefresh():void}}} A
    * @param {{openFile(path:string):Promise<FileState|null>,closeFile(path:string):void,setMode(mode:'visual'|'preview'):void}} actions */
   function createView(A, { openFile, closeFile, setMode }) {
     const { state, dom, ditaCore } = A;
@@ -324,7 +324,7 @@
     }
 
     const tabs = root.DitaDocumentTabs.create({
-      state, tabs: dom.tabs, label: A.documentLabel, openFile, closeFile,
+      state, tabs: dom.tabs, isOpen: A.isOpen, label: A.documentLabel, openFile, closeFile,
       report: message => setStatus(message, true)
     });
     function renderTabs() {

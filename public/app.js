@@ -48,7 +48,7 @@
   const dom = window.DitaAppDom.createDom(document);
   const documentLabel = window.DitaDocumentLabel.documentLabel;
   const view = window.DitaWorkspaceView.createView({
-    state, dom, ditaCore, documentLabel,
+    state, dom, ditaCore, documentLabel, isOpen: session.isOpen,
     get saving() { return A.saving; },
     get authorNotes() { return A.authorNotes; },
     get footnotes() { return A.footnotes; }

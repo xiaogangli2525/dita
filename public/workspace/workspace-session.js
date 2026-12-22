@@ -25,6 +25,10 @@
       repositories: [], branches: [], currentBranch: '', capabilities: { persistence: 'filesystem', git: true },
       activePath: '', historyTargetPath: '', mode: 'visual', ...state };
     const files = new Map(state.filesMap || []);
+    // Loading a chapter into the manual cache does not open a tab.
+    const opened = new Set(files.keys());
+    /** @param {string} path */
+    function isOpen(path) { return opened.has(path); }
     let authorPaths = new Set(state.mapAuthorPaths || []);
     const { detached: copy } = typeof module !== 'undefined' ? require('../snapshot-data') : root.DitaSnapshotData;
     const readonlyMap = Object.freeze(/** @satisfies {ReadonlyMap<string,DocumentState>} */ ({ get: key => files.get(key), has: key => files.has(key),
@@ -84,7 +88,7 @@
     /** @param {unknown} result */
     function replaceWorkspace(result) {
       assertDirectory(result); updateDirectory(result);
-      files.clear(); authorPaths = new Set(); values.activePath = ''; values.historyTargetPath = '';
+      files.clear(); opened.clear(); authorPaths = new Set(); values.activePath = ''; values.historyTargetPath = '';
     }
     /** @param {DocumentState} file @returns {DocumentState} */
     function registerDocument(file) {
@@ -96,13 +100,30 @@
     }
     /** @param {string} path */
     function closeDocument(path) {
-      files.delete(path); authorPaths.delete(path);
-      if (values.activePath === path) { values.activePath = [...files.keys()].pop() || ''; values.historyTargetPath = values.activePath; }
-      else if (values.historyTargetPath === path) values.historyTargetPath = values.activePath;
+      files.delete(path); opened.delete(path); authorPaths.delete(path);
+      if (values.activePath === path) {
+        let pending = '';
+        if (/\.ditamap$/i.test(path)) {
+          const otherManual = [...opened].some(name => /\.ditamap$/i.test(name));
+          for (const name of authorPaths) {
+            if (files.get(name)?.dirty) {
+              opened.add(name);
+              if (!pending || name === values.historyTargetPath) pending = name;
+            } else if (!otherManual && !opened.has(name)) files.delete(name);
+          }
+          authorPaths.clear();
+        }
+        // A background manual may already have been closed while another
+        // tab was active. Its unsaved buffers must remain reachable too.
+        for (const file of files.values()) if (file.dirty && !opened.has(file.path)) opened.add(file.path);
+        values.activePath = pending || [...opened].pop() || '';
+        values.historyTargetPath = values.activePath;
+      } else if (values.historyTargetPath === path) values.historyTargetPath = values.activePath;
     }
     /** @param {string} path */
     function activateDocument(path) {
       if (!files.has(path)) throw Error('文档尚未加载：' + path);
+      opened.delete(path); opened.add(path);
       values.activePath = path; values.historyTargetPath = path;
     }
     /** @param {MapEntry} map */
@@ -114,7 +135,7 @@
     }
     return Object.freeze({ validateWorkspace, replaceWorkspace,
       refreshDirectory(/** @type {unknown} */ result) { assertDirectory(result); updateDirectory(result, true); },
-      registerDocument, closeDocument, activateDocument, upsertMap,
+      isOpen, registerDocument, closeDocument, activateDocument, upsertMap,
       updateMapTitle(/** @type {string} */ path, /** @type {string} */ title) { const map = values.maps.find(item => item.path === path); if (map) upsertMap({ ...map, title }); },
       ensureFile(/** @type {MapEntry} */ entry) { if (!values.files.some(file => file.path === entry.path)) values.files = copy([...values.files, entry]); },
       setRepositories(/** @type {WorkspaceState['repositories']} */ repositories) { if (!Array.isArray(repositories) || repositories.some(item => !item || typeof item.path !== 'string' || typeof item.name !== 'string')) throw TypeError('仓库列表无效'); values.repositories = copy(repositories); },

@@ -22,10 +22,10 @@
   }
   /**
    * @param {{state: Pick<import('../data-contracts').WorkspaceState, 'filesMap'|'activePath'|'mapAuthorPaths'>,
-   *   tabs: HTMLElement, label(file: DocumentState): string, openFile(path: string): Promise<DocumentState | null>,
+   *   isOpen(path: string): boolean, tabs: HTMLElement, label(file: DocumentState): string, openFile(path: string): Promise<DocumentState | null>,
    *   closeFile(path: string): void, report(message: string): void}} ports
    */
-  function create({ state, tabs, label, openFile, closeFile, report }) {
+  function create({ state, tabs, isOpen, label, openFile, closeFile, report }) {
     const strip = tabs.parentElement;
     const trigger = document.getElementById('switchDocument'), count = document.getElementById('tabCount');
     const dialog = document.getElementById('switchDialog'), query = document.getElementById('switchQuery');
@@ -178,6 +178,7 @@
       const childDirty = activeMap && Array.from(state.mapAuthorPaths).some(path => state.filesMap.get(path)?.dirty);
       const entries = [];
       for (const file of state.filesMap.values()) {
+        if (!isOpen(file.path) && !file.dirty) continue;
         if (activeMap && state.mapAuthorPaths.has(file.path)) continue;
         const modified = file.dirty || (childDirty && file.path === state.activePath);
         entries.push({ path: file.path, name: label(file), modified });

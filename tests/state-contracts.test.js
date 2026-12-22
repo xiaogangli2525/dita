@@ -89,3 +89,23 @@ test('lint enforces document, workspace and review mutation ownership', async ()
   const [storeResult] = await lint.lintText(source, { filePath: 'public/document-store.js' });
   assert.equal(storeResult.errorCount, 0);
 });
+
+test('closing a manual prefers the last edited chapter and ignores late background reads', () => {
+  const { state, session } = fixture();
+  const map = 'main.ditamap';
+  for (const path of [map, 'a.dita', 'b.dita', 'c.dita']) session.registerDocument(document(path));
+  session.activateDocument(map);
+  session.setAuthorPaths(['a.dita', 'b.dita', 'c.dita', 'late.dita']);
+  for (const path of ['a.dita', 'b.dita']) store.editDocument(state.filesMap.get(path), '<edited/>');
+  session.setHistoryTarget('b.dita');
+  session.closeDocument(map);
+  assert.equal(state.activePath, 'b.dita');
+  assert.equal(state.filesMap.has('c.dita'), false);
+  session.registerDocument(document('late.dita'));
+  assert.equal(session.isOpen('late.dita'), false);
+  session.closeDocument('b.dita');
+  assert.equal(state.activePath, 'a.dita');
+  session.closeDocument('a.dita');
+  assert.equal(state.activePath, '');
+  assert.equal(state.historyTargetPath, '');
+});

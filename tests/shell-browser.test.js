@@ -463,6 +463,45 @@ test('workspace shell preserves editing state across panels and delivery steps',
     await page.click('#sidebarToggleButton'); assert.ok(await page.locator('#workspaceSidebar').isVisible());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   });
+  await t.test('closing a manual ignores preloaded chapters and preserves unsaved and explicitly opened tabs', async () => {
+    const nav = await browser.newPage();
+    nav.setDefaultTimeout(6000);
+    const open = async () => { await nav.click('#welcomeOpen'); await nav.waitForSelector('.map-topic-surface'); };
+    const close = async () => {
+      await nav.click('[data-menu=file]');
+      await nav.getByRole('menuitem', { name: '关闭当前文档' }).click();
+    };
+    const tabs = () => nav.locator('#tabs [role=tab]').evaluateAll(items => items.map(item => item.dataset.path));
+    const active = () => nav.evaluate(() => window.DitaApp.state.activePath);
+    const edited = 'topics/mqtt-overview.dita', previous = 'topics/mqtt-connect.dita';
+    try {
+      await nav.goto(page.url()); await open();
+      await nav.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await close(); await nav.waitForSelector('#welcomeOpen');
+      assert.deepEqual(await tabs(), []);
+      await nav.reload(); await nav.waitForSelector('#welcomeOpen');
+      assert.ok(await nav.locator('#resumeDocument').isHidden());
+      await nav.evaluate(path => window.DitaApp.openFile(path), previous);
+      await nav.evaluate(() => window.DitaApp.openFile('main.ditamap'));
+      const field = nav.locator(`section[data-map-topic-path="${edited}"] .map-topic-surface p`).first();
+      await field.click(); await nav.keyboard.press('End'); await nav.keyboard.insertText('保留本次修改');
+      await nav.waitForSelector('button.map-node.has-changes');
+      let prompt = '';
+      nav.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
+      await close();
+      assert.match(prompt, /1 个章节尚未保存/);
+      assert.equal(await active(), 'main.ditamap');
+      nav.once('dialog', dialog => dialog.accept());
+      await close();
+      assert.deepEqual((await tabs()).sort(), [edited, previous].sort());
+      assert.equal(await active(), edited);
+      assert.match(await nav.locator('#visualEditor').innerText(), /保留本次修改/);
+      await nav.click('#saveButton');
+      await nav.waitForFunction(path => !window.DitaApp.state.filesMap.get(path).dirty, edited);
+      await close(); assert.equal(await active(), previous);
+    } finally { await nav.close(); }
+  });
+
   await t.test('resume follows the visible chapter, remembers positions without text and respects explicit close', async () => {
     const nav = await browser.newPage({viewport:{width:1366,height:670}});
     nav.setDefaultTimeout(6000);
