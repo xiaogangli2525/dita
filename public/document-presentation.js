@@ -24,6 +24,26 @@
     if (!match || !size || !Number.isFinite(size)) return { fixed: 0, weight: 1 };
     return match[2] === '*' ? { fixed: 0, weight: size } : { fixed: size * pixels[match[2]], weight: 0 };
   }
-  const api = { columnWidth, noteTypes, note, preformatted, bodies };
+  // Fit both editing and publication to the available container. Source
+  // lengths remain unchanged in XML and in the column inspector.
+  /** @param {(Element|null)[]} specs */
+  function columnWidths(specs) {
+    const columns = specs.map(spec => columnWidth(spec?.getAttribute('colwidth')));
+    const total = columns.reduce((sum, item) => sum + item.fixed, 0);
+    const weights = columns.reduce((sum, item) => sum + item.weight, 0);
+    const flexible = columns.filter(item => item.weight).length;
+    const fraction = (columns.length - flexible) / columns.length;
+    return columns.map(({ fixed, weight }) => {
+      if (weight) return { width: weight / weights * 100 + '%', fixed: 0 };
+      const share = fixed / total;
+      if (!flexible) return { width: share * 100 + '%', fixed: 0 };
+      // Keep fixed lengths until the flexible columns have less than 6rem
+      // each on average. On phones reserve their share of the available space.
+      const width = 'min(' + fixed + 'px, max(' + fraction * share * 100 + 'cqi, ' + share * 100 + 'cqi - ' + flexible * share * 6 + 'rem))';
+      return { width, fixed };
+    });
+  }
+
+  const api = { columnWidths, columnWidth, noteTypes, note, preformatted, bodies };
   if (typeof module !== 'undefined') module.exports = api; else root.DitaDocumentPresentation = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -154,12 +154,30 @@ test('PDF and editable Word delivery', async t => {
     assert.ok(record.unsavedPaths.includes('topics/connect.dita'));
     if (process.env.DITA_OFFICE_QA_DIR) { await fs.mkdir(process.env.DITA_OFFICE_QA_DIR, { recursive: true }); await fs.writeFile(path.join(process.env.DITA_OFFICE_QA_DIR, download.suggestedFilename()), bytes); }
   });
-  await t.test('plain Word fits mixed length and relative columns to the printable page', async () => {
-    const bytes = await page.evaluate(async () => {
-      const html = '<html><head></head><body><table><colgroup><col style="width:25.4mm"><col style="width:25%"><col style="width:75%"></colgroup><tr><td>A</td><td>B</td><td>C</td></tr></table></body></html>';
-      const blob = await window.DitaOfficeExport.word(html);
-      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  await t.test('mixed CALS columns fit small screens and print while Word uses the selected page width', async () => {
+    const { html, print, bytes } = await page.evaluate(async () => {
+      async function exportTable(mm) {
+        const current = `<topic id="t"><title>T</title><body><table><tgroup cols="3">
+          <colspec colname="a" colwidth="${mm}mm"/><colspec colname="b"/><colspec colname="c" colwidth="3*"/>
+          <tbody><row><entry>A</entry><entry>B</entry><entry>C</entry></row></tbody></tgroup></table></body></topic>`;
+        return window.DitaVisualCore.exportMapToHtml({ map: { title: 'T', children: [{ type: 'file', path: 't.dita' }] }, files: new Map([['t.dita', { current }]]) });
+      }
+      const html = await exportTable(200);
+      const blob = await window.DitaOfficeExport.word(await exportTable(25.4));
+      return { html, print: window.DitaOfficeExport.printable(html), bytes: Array.from(new Uint8Array(await blob.arrayBuffer())) };
     });
+    const preview = await browser.newPage();
+    try {
+      for (const [media, width, content] of [['screen',390,html], ['print',620,print]]) {
+        await preview.setViewportSize({ width, height: 800 });
+        await preview.emulateMedia({ media });
+        await preview.setContent(content);
+        const sizes = await preview.locator('td').evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+        assert.equal(sizes.length, 3);
+        assert.ok(sizes.every(size => size > 30) && sizes.reduce((a,b) => a+b) <= width);
+        assert.ok(Math.abs(sizes[1] * 3 - sizes[2]) < 2);
+      }
+    } finally { await preview.close(); }
     const xml = strFromU8(unzipSync(Uint8Array.from(bytes))['word/document.xml']);
     assert.deepEqual([...xml.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m => Number(m[1])), [1440,2190,6570]);
   });

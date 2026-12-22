@@ -57,7 +57,7 @@
   function fitWordColumns(doc, available) {
     for (const group of doc.querySelectorAll('table > colgroup')) {
       const columns = Array.from(group.querySelectorAll('col'), col => {
-        const width = col.style.width;
+        const width = col.getAttribute('data-dita-colwidth') || col.style.width;
         const size = root.DitaDocumentPresentation.columnWidth(width.replace(/%$/, '*'));
         return { col, ...size };
       });
